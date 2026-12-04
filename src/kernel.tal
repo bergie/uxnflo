@@ -1,0 +1,129 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo Level 0 kernel skeleton — K0.
+  Included by a ROM after its device-page declarations. Provides:
+    - zero-page scratch + component ABI jump table (filled at init)
+    - @k-reset at 0x0100: init, build from gt tables, run to quiescence, call ROM main
+    - blocking primitives create/send/recv/drop/close + ipdata/state (SPEC 3.4, 5.4)
+    - scheduler with loop-based stack save/restore (SPEC 3.9)
+    - contract-violation freeze (SPEC 3.6)
+
+  ROM contract: a config block at 0xff00 (see layout below) with gt table
+  pointers, class table, main and meta addresses, plus kernel RAM structure
+  pointers (RAM lives in src/k-ram.tal or equivalent). gt tables per SPEC 9.3:
+    gt-nodes: count(1), records 5B: name-off(2) comp-off(2) comp-id(1)
+    gt-edges: count(1), records 5B: from-node from-port to-node to-port ring-cap
+    gt-iips:  count(1), records 7B: node port kind type len(1) data-off(2)
+    gt-names / gt-data: blobs
+  Kinds: 00 eos (recv result only), 01 data, 02 open, 03 close.
+  Types: 00 bang, 01 boolean, 02 int, 03 string, 04 buffer, 05 bracket.
+  Statuses: 00 INIT, 01 READY, 02 BLOCKED_SEND, 03 BLOCKED_RECV,
+            04 BLOCKED_CREATE, 05 DONE, 06 FAILED.
+
+  Config block layout (0xff00):
+    +00 gt-nodes* +02 gt-edges* +04 gt-iips* +06 gt-names* +08 gt-data*
+    +0a class-table* +0c main* +0e meta*
+    +10 k-pcbs* +12 k-conn* +14 k-arrays* +16 k-arena*
+
+  PCB stride 0x230: +00 entry* +02 status +03 wait-conn +04 wait-arg
+    +05 wst-len +06 rst-len +09 state $20 +29 wst-img $100 +129 rst-img $100
+  Connection stride 0x10: +00 head +01 count +02 cap +03 closed
+    +04 blocked-recv-pid +05 blocked-send-pid +06 ring $8
+  IP slot stride 0x104: +00 owner +01 kind +02 type +03 len +04 payload $100
+  k-arrays layout: +00 outcnt $8 +08 incnt $8 +10 obase $8 +18 ibase $8
+    +20 outconn $40 +60 inconn $40 )
+
+|0010 @k-jt-create $2
+@k-jt-send $2
+@k-jt-recv $2
+@k-jt-drop $2
+@k-jt-close $2
+@k-jt-ipdata $2
+@k-jt-state $2
+@k-cur $1
+@k-cpcb $2
+@k-scan $1
+@k-i $1
+@k-t $1
+@k-t2 $1
+@k-t3 $1
+@k-c $1
+@k-s1 $2
+@k-s2 $2
+@k-s3 $2
+@k-nc $1
+@k-ec $1
+@k-ic $1
+@k-syn $1
+@k-m $1
+@k-n $1
+@k-d1 $2
+@k-p-pcbs $2
+@k-p-conn $2
+@k-p-arrays $2
+@k-p-arena $2
+
+|0100 @k-reset ( -- )
+	( metadata pointer from config )
+	#ff0e LDA2 #06 DEO2
+	( fill the component ABI jump table )
+	;k-create .k-jt-create STZ2
+	;k-send .k-jt-send STZ2
+	;k-recv .k-jt-recv STZ2
+	;k-drop .k-jt-drop STZ2
+	;k-close .k-jt-close STZ2
+	;k-ipdata .k-jt-ipdata STZ2
+	;k-state .k-jt-state STZ2
+	( kernel RAM structure pointers from config )
+	#ff10 LDA2 .k-p-pcbs STZ2
+	#ff12 LDA2 .k-p-conn STZ2
+	#ff16 LDA2 .k-p-arena STZ2
+	#ff14 LDA2 .k-p-arrays STZ2
+	;k-init JSR2
+	;k-build JSR2
+	;k-sched JSR2
+@k-post ( -- )
+	( ROM main, if any )
+	#ff0c LDA2
+	DUP2 #0000 EQU2 ?&nomain
+	JSR2
+	&nomain POP2
+	BRK
+
+@k-freeze ( -- ; contract violation: halt network, set VM status, SPEC 3.6 )
+	#01 .System/state DEO
+	#00 .System/wst DEO
+	#00 .System/rst DEO
+	!k-post
+
+@k-init ( -- )
+	( port maps default unmapped = 0xff; connection blocked fields = 0xff )
+	#00 .k-i STZ
+	&om
+		.k-i LDZ #40 LTH ?&omb !&omd
+		&omb
+			#ff .k-p-arrays LDZ2 #0020 ADD2 .k-i LDZ #00 SWP ADD2 STA
+			#ff .k-p-arrays LDZ2 #0060 ADD2 .k-i LDZ #00 SWP ADD2 STA
+			.k-i LDZ INC .k-i STZ
+			!&om
+		&omd
+	#00 .k-i STZ
+	&cm
+		.k-i LDZ #10 LTH ?&cmb !&cmd
+		&cmb
+			#ff .k-p-conn LDZ2 .k-i LDZ #00 SWP #0010 MUL2 ADD2 #0004 ADD2 STA
+			#ff .k-p-conn LDZ2 .k-i LDZ #00 SWP #0010 MUL2 ADD2 #0005 ADD2 STA
+			.k-i LDZ INC .k-i STZ
+			!&cm
+		&cmd
+	#00 .k-i STZ
+	&am
+		.k-i LDZ #10 LTH ?&amb !&amd
+		&amb
+			#ff .k-p-arena LDZ2 .k-i LDZ #00 SWP #0104 MUL2 ADD2 STA
+			.k-i LDZ INC .k-i STZ
+			!&am
+		&amd
+	JMP2r
+
+~k-build.tal
+~k-sched.tal

@@ -1,0 +1,126 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo K0: ABI primitives, continued: recv, drop, close, ipdata, state. )
+
+@k-recv ( port -- ip kind )
+	.k-t STZ
+	( conn = inconn[ ibase[ cur ] + port ] )
+	.k-t LDZ #00 SWP .k-p-arrays LDZ2 #0018 ADD2 ADD2 LDA
+	.k-cur LDZ ADD
+	#00 SWP .k-p-arrays LDZ2 #0060 ADD2 ADD2 LDA
+	.k-c STZ
+	.k-c LDZ #0f LTH ?&cok !k-freeze
+	&cok
+		&try
+			.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
+			.k-s1 LDZ2 INC2 LDA ?&take
+			( empty: closed? )
+			.k-s1 LDZ2 INC2 INC2 INC2 LDA ?&eos
+			!&block
+			&take
+				( ip = ring[ head ] )
+				.k-s1 LDZ2 LDA #00 SWP
+				.k-s1 LDZ2 #0006 ADD2 ADD2 LDA
+				.k-t3 STZ
+				( head = ( head + 1 ) mod cap )
+				.k-s1 LDZ2 LDA INC
+				.k-s1 LDZ2 INC2 INC2 LDA ;k-mod JSR2
+				.k-s1 LDZ2 STA
+				( count-- )
+				.k-s1 LDZ2 INC2 LDA #01 SUB .k-s1 LDZ2 INC2 STA
+				( wake a blocked sender )
+				.k-s1 LDZ2 #0005 ADD2 LDA
+				DUP #ff EQU ?&wks
+				#01 SWP #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STA
+				#ff .k-s1 LDZ2 #0005 ADD2 STA
+				!&wkd
+				&wks POP
+				&wkd
+				( owner = cur )
+				.k-cur LDZ .k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 STA
+				( push ip then kind )
+				.k-t3 LDZ
+				.k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 LDA
+				JMP2r
+			&eos
+				#00 #00
+				JMP2r
+			&block
+				;k-recv/retry STH2
+				#00 .k-i STZ
+				&sw
+					.System/wst DEI ?&swb !&swd
+					&swb
+						.k-cpcb LDZ2 #0029 ADD2 .k-i LDZ #00 SWP ADD2 STA
+						.k-i LDZ INC .k-i STZ
+						!&sw
+					&swd
+				( record saved WST depth )
+				.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 STA
+				#00 .k-i STZ
+				&sr
+					.System/rst DEI ?&srb !&srd
+					&srb
+						STHr
+						.k-cpcb LDZ2 #0129 ADD2 .k-i LDZ #00 SWP ADD2 STA
+						.k-i LDZ INC .k-i STZ
+						!&sr
+					&srd
+				( record saved RST depth )
+				.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 STA
+				#00 .System/wst DEO
+				#00 .System/rst DEO
+				#03 .k-cpcb LDZ2 INC2 INC2 STA
+				.k-c LDZ .k-cpcb LDZ2 INC2 INC2 INC2 STA
+				( register on the connection so a push can wake us )
+				.k-cur LDZ .k-s1 LDZ2 #0004 ADD2 STA
+				.k-cur LDZ INC #07 AND .k-scan STZ
+				!k-scanloop
+			&retry
+				.k-cpcb LDZ2 INC2 INC2 INC2 LDA .k-c STZ
+				!&try
+
+@k-drop ( ip -- )
+	( free the slot: owner = 0xff )
+	#ff SWP #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 STA
+	( wake every BLOCKED_CREATE process )
+	#00 .k-i STZ
+	&w
+		.k-i LDZ #08 LTH ?&wb !&wd
+		&wb
+			.k-p-pcbs LDZ2 .k-i LDZ #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 ADD2
+			INC2 INC2 LDA #04 EQU ?&wset !&wnext
+			&wset
+				#01 .k-p-pcbs LDZ2 .k-i LDZ #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 ADD2
+				INC2 INC2 STA
+			&wnext
+				.k-i LDZ INC .k-i STZ
+				!&w
+		&wd
+	JMP2r
+
+@k-close ( port -- )
+	.k-t STZ
+	.k-t LDZ #00 SWP .k-p-arrays LDZ2 #0010 ADD2 ADD2 LDA
+	.k-cur LDZ ADD
+	#00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
+	.k-c STZ
+	.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
+	#01 .k-s1 LDZ2 INC2 INC2 INC2 STA
+	( wake a blocked receiver only if nothing is buffered )
+	.k-s1 LDZ2 INC2 LDA ?&done
+	.k-s1 LDZ2 #0004 ADD2 LDA
+	DUP #ff EQU ?&done
+	#01 SWP #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STA
+	#ff .k-s1 LDZ2 #0004 ADD2 STA
+	&done
+	JMP2r
+
+@k-ipdata ( ip -- addr len )
+	#00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+	DUP2 #0004 ADD2
+	SWP2 INC2 INC2 INC2 LDA
+	JMP2r
+
+@k-state ( -- addr )
+	.k-cpcb LDZ2 #0009 ADD2
+	JMP2r

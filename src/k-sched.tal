@@ -1,0 +1,84 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo K0: scheduler with loop-based stack save/restore (SPEC 3.9). )
+
+@k-sched ( -- ; runs processes round-robin to quiescence )
+	#00 .k-scan STZ
+
+@k-scanloop ( -- )
+	&scan
+		#00 .k-i STZ
+		&try
+			.k-i LDZ #08 EQU ?&exh
+			.k-scan LDZ .k-i LDZ ADD #07 AND .k-t STZ
+			( only real nodes are schedulable )
+			.k-t LDZ .k-nc LDZ LTH ?&real !&next
+			&real
+			.k-t LDZ #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 .k-cpcb STZ2
+			( claim the slot: set current process and next scan start )
+			.k-t LDZ .k-cur STZ
+			.k-t LDZ INC #07 AND .k-scan STZ
+			( dispatch on status; the status byte stays on the stack )
+			.k-cpcb LDZ2 INC2 INC2 LDA
+			DUP #00 EQU ?&isinit
+			DUP #01 EQU ?&resume
+			DUP #04 EQU ?&isbcreate
+			POP !&next
+			&isinit
+				POP
+				#01 .k-cpcb LDZ2 INC2 INC2 STA
+				.k-cpcb LDZ2 LDA2 JSR2
+			&afterrun
+				( a process returned: mark DONE, check for leaks )
+				#00 .System/wst DEO
+				#05 .k-cpcb LDZ2 INC2 INC2 STA
+				#00 .k-t2 STZ
+				&lk
+					.k-t2 LDZ #10 LTH ?&lkb !&scan
+					&lkb
+						.k-t2 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 LDA
+						.k-cur LDZ EQU ?&viol
+						.k-t2 LDZ INC .k-t2 STZ
+						!&lk
+				&viol !k-freeze
+			&isbcreate
+				( runnable only when a free slot exists )
+				#00 .k-t2 STZ
+				&fs
+					.k-t2 LDZ #10 LTH ?&fsb !&next
+					&fsb
+						.k-t2 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 LDA
+						#ff EQU ?&fsgo
+						.k-t2 LDZ INC .k-t2 STZ
+						!&fs
+				&fsgo !&resume
+			&resume
+				( consume the status byte, then restore the saved context )
+				POP
+				( restore WST: push img[ len-1-i ] for i = 0..len-1 )
+				#00 .k-i STZ
+				&rw
+					.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA LTH ?&rwb !&rwd
+					&rwb
+						.k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA #01 SUB .k-i LDZ SUB
+						#00 SWP .k-cpcb LDZ2 #0029 ADD2 ADD2 LDA
+						.k-i LDZ INC .k-i STZ
+						!&rw
+					&rwd
+				( restore RST: push img[ len-1-i ] for i = 0..len-1 )
+				#00 .k-i STZ
+				&rr
+					.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 LDA LTH ?&rrb !&rrd
+					&rrb
+						.k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 LDA #01 SUB .k-i LDZ SUB
+						#00 SWP .k-cpcb LDZ2 #0129 ADD2 ADD2 LDA STH
+						.k-i LDZ INC .k-i STZ
+						!&rr
+					&rrd
+				JMP2r
+			&next
+				.k-i LDZ INC .k-i STZ
+				!&try
+		&exh
+			JMP2r
+
+~k-abi.tal

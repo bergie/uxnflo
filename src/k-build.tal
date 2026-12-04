@@ -1,0 +1,122 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo K0: graph build — gt tables -> PCBs, connections, port maps, IIP rings. )
+
+( --- build: config gt tables -> PCBs, connections, port maps, IIP rings --- )
+
+@k-build ( -- )
+	#ff00 LDA2 LDA #08 LTH ?&nok !k-freeze
+	&nok
+	#ff02 LDA2 LDA #10 LTH ?&eok !k-freeze
+	&eok
+	#ff04 LDA2 LDA #10 LTH ?&iok !k-freeze
+	&iok
+	#ff00 LDA2 LDA .k-nc STZ
+	#ff02 LDA2 LDA .k-ec STZ
+	#ff04 LDA2 LDA .k-ic STZ
+	#00 .k-syn STZ
+	( nodes -> PCB entries )
+	#00 .k-i STZ
+	&nd
+		.k-i LDZ .k-nc LDZ LTH ?&ndb !&ndd
+		&ndb
+			( rec = gt-nodes + 1 + i*5 )
+			#ff00 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
+			( entry = classes[ comp-id at rec+4 ] )
+			.k-s1 LDZ2 INC2 INC2 INC2 INC2 LDA #00 SWP #0002 MUL2
+			#ff0a LDA2 ADD2 LDA2 ( entry* )
+			( pcb = k-pcbs + i*0x230 ; store entry at pcb+00 )
+			#ff10 LDA2 .k-i LDZ #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 ADD2
+			STA2
+			.k-i LDZ INC .k-i STZ
+			!&nd
+		&ndd
+	( edges pass 1: port-count maxima )
+	#00 .k-i STZ
+	&e1
+		.k-i LDZ .k-ec LDZ LTH ?&e1b !&e1d
+		&e1b
+			#ff02 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
+			( outcnt at from-node becomes max of current and from-port+1 )
+			.k-s1 LDZ2 LDA .k-t STZ
+			.k-s1 LDZ2 INC2 LDA INC .k-t2 STZ
+			.k-p-arrays LDZ2 .k-t LDZ #00 SWP ADD2 LDA
+			.k-t2 LDZ LTH ?&up1 !&e1t
+			&up1
+				.k-t2 LDZ .k-p-arrays LDZ2 .k-t LDZ #00 SWP ADD2 STA
+			&e1t
+			( incnt at to-node becomes max of current and to-port+1 )
+			.k-s1 LDZ2 INC2 INC2 LDA .k-t STZ
+			.k-s1 LDZ2 INC2 INC2 INC2 LDA INC .k-t2 STZ
+			.k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 LDA
+			.k-t2 LDZ LTH ?&up2 !&e1i
+			&up2
+				.k-t2 LDZ .k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 STA
+			&e1i
+				.k-i LDZ INC .k-i STZ
+				!&e1
+		&e1d
+	( iips pass 1: in-port-count maxima )
+	#00 .k-i STZ
+	&i1
+		.k-i LDZ .k-ic LDZ LTH ?&i1b !&i1d
+		&i1b
+			#ff04 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
+			.k-s1 LDZ2 LDA .k-t STZ
+			.k-s1 LDZ2 INC2 LDA INC .k-t2 STZ
+			.k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 LDA
+			.k-t2 LDZ LTH ?&upi !&i1i
+			&upi
+				.k-t2 LDZ .k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 STA
+			&i1i
+				.k-i LDZ INC .k-i STZ
+				!&i1
+		&i1d
+	( prefix sums -> obase/ibase )
+	#00 .k-t STZ
+	#00 .k-i STZ
+	&ob
+		.k-i LDZ #08 LTH ?&obb !&obd
+		&obb
+			.k-t LDZ .k-p-arrays LDZ2 #0010 ADD2 .k-i LDZ #00 SWP ADD2 STA
+			.k-t LDZ .k-p-arrays LDZ2 .k-i LDZ #00 SWP ADD2 LDA ADD .k-t STZ
+			.k-i LDZ INC .k-i STZ
+			!&ob
+		&obd
+	#00 .k-t STZ
+	#00 .k-i STZ
+	&ib
+		.k-i LDZ #08 LTH ?&ibb !&ibd
+		&ibb
+			.k-t LDZ .k-p-arrays LDZ2 #0018 ADD2 .k-i LDZ #00 SWP ADD2 STA
+			.k-t LDZ .k-p-arrays LDZ2 #0008 ADD2 .k-i LDZ #00 SWP ADD2 LDA ADD .k-t STZ
+			.k-i LDZ INC .k-i STZ
+			!&ib
+		&ibd
+	( edges pass 2: connections + port maps )
+	#00 .k-i STZ
+	&e2
+		.k-i LDZ .k-ec LDZ LTH ?&e2b !&e2d
+		&e2b
+			#ff02 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
+			.k-p-conn LDZ2 .k-i LDZ #00 SWP #0010 MUL2 ADD2 .k-s2 STZ2
+			( cap = rec+4 ; 1..8 else freeze )
+			.k-s1 LDZ2 #0004 ADD2 LDA
+			DUP #00 EQU ?&capped
+			DUP #09 LTH ?&capok !k-freeze
+			&capped !k-freeze
+			&capok
+				.k-s2 LDZ2 INC2 INC2 STA
+			( outconn[ obase[from-node] + from-port ] = edge )
+			.k-i LDZ
+			.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0010 ADD2 ADD2 LDA
+			.k-s1 LDZ2 INC2 LDA ADD
+			#00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 STA
+			( inconn[ ibase[to-node] + to-port ] = edge )
+			.k-i LDZ
+			.k-s1 LDZ2 INC2 INC2 LDA #00 SWP .k-p-arrays LDZ2 #0018 ADD2 ADD2 LDA
+			.k-s1 LDZ2 INC2 INC2 INC2 LDA ADD
+			#00 SWP .k-p-arrays LDZ2 #0060 ADD2 ADD2 STA
+			.k-i LDZ INC .k-i STZ
+			!&e2
+		&e2d
+~k-iips.tal

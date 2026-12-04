@@ -1,0 +1,123 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo K0: component ABI primitives (SPEC 3.4, 5.4): create, send. )
+
+@k-create ( len kind type -- ip )
+	.k-t STZ ( type )
+	.k-t2 STZ ( kind )
+	.k-t3 STZ ( len )
+	&try
+		#00 .k-i STZ
+		&scan
+			.k-i LDZ #10 LTH ?&scb !&block
+			&scb
+				.k-p-arena LDZ2 .k-i LDZ #00 SWP #0104 MUL2 ADD2
+				DUP2 LDA #ff EQU ?&got
+				POP2
+				.k-i LDZ INC .k-i STZ
+				!&scan
+			&got
+				.k-s1 STZ2
+				.k-cur LDZ .k-s1 LDZ2 STA
+				.k-t2 LDZ .k-s1 LDZ2 INC2 STA
+				.k-t LDZ .k-s1 LDZ2 INC2 INC2 STA
+				.k-t3 LDZ .k-s1 LDZ2 INC2 INC2 INC2 STA
+				.k-i LDZ
+				JMP2r
+		&block
+			;k-create/retry STH2
+			#00 .k-i STZ
+			&sw
+				.System/wst DEI ?&swb !&swd
+				&swb
+					.k-cpcb LDZ2 #0029 ADD2 .k-i LDZ #00 SWP ADD2 STA
+					.k-i LDZ INC .k-i STZ
+					!&sw
+				&swd
+			#00 .k-i STZ
+			&sr
+				.System/rst DEI ?&srb !&srd
+				&srb
+					STHr
+					.k-cpcb LDZ2 #0129 ADD2 .k-i LDZ #00 SWP ADD2 STA
+					.k-i LDZ INC .k-i STZ
+					!&sr
+				&srd
+			#00 .System/wst DEO
+			#00 .System/rst DEO
+			#04 .k-cpcb LDZ2 INC2 INC2 STA
+			#ff .k-cpcb LDZ2 INC2 INC2 INC2 STA
+			.k-cur LDZ INC #07 AND .k-scan STZ
+			!k-scanloop
+		&retry
+			!&try
+
+@k-send ( ip port -- )
+	.k-t2 STZ ( port )
+	.k-t STZ ( ip )
+	( conn = outconn[ obase[ cur ] + port ] )
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0010 ADD2 ADD2 LDA
+	.k-t2 LDZ ADD
+	#00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
+	.k-c STZ
+	.k-c LDZ #0f LTH ?&cok !k-freeze
+	&cok
+		&try
+			.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
+			.k-s1 LDZ2 INC2 LDA
+			.k-s1 LDZ2 INC2 INC2 LDA LTH ?&push !&block
+			&push
+				( tail = ( head + count ) mod cap )
+				.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 LDA ADD
+				.k-s1 LDZ2 INC2 INC2 LDA ;k-mod JSR2 .k-t2 STZ
+				.k-t LDZ .k-s1 LDZ2 #0006 ADD2 .k-t2 LDZ #00 SWP ADD2 STA
+				( count++ )
+				.k-s1 LDZ2 INC2 LDA INC .k-s1 LDZ2 INC2 STA
+				( kernel owns the IP in flight )
+				#fe .k-t LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 STA
+				( wake a blocked receiver )
+				.k-s1 LDZ2 #0004 ADD2 LDA
+				DUP #ff EQU ?&waked
+				#01 SWP #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STA
+				#ff .k-s1 LDZ2 #0004 ADD2 STA
+				!&wkd
+				&waked POP
+				&wkd
+				JMP2r
+			&block
+				;k-send/retry STH2
+				#00 .k-i STZ
+				&sw
+					.System/wst DEI ?&swb !&swd
+					&swb
+						.k-cpcb LDZ2 #0029 ADD2 .k-i LDZ #00 SWP ADD2 STA
+						.k-i LDZ INC .k-i STZ
+						!&sw
+					&swd
+				( record saved WST depth )
+				.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 STA
+				#00 .k-i STZ
+				&sr
+					.System/rst DEI ?&srb !&srd
+					&srb
+						STHr
+						.k-cpcb LDZ2 #0129 ADD2 .k-i LDZ #00 SWP ADD2 STA
+						.k-i LDZ INC .k-i STZ
+						!&sr
+					&srd
+				( record saved RST depth )
+				.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 STA
+				#00 .System/wst DEO
+				#00 .System/rst DEO
+				#02 .k-cpcb LDZ2 INC2 INC2 STA
+				.k-c LDZ .k-cpcb LDZ2 INC2 INC2 INC2 STA
+				.k-t LDZ .k-cpcb LDZ2 #0004 ADD2 STA
+				( register on the connection so a pop can wake us )
+				.k-cur LDZ .k-s1 LDZ2 #0005 ADD2 STA
+				.k-cur LDZ INC #07 AND .k-scan STZ
+				!k-scanloop
+			&retry
+				.k-cpcb LDZ2 INC2 INC2 INC2 LDA .k-c STZ
+				.k-cpcb LDZ2 #0004 ADD2 LDA .k-t STZ
+				!&try
+
+~k-abi2.tal
