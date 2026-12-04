@@ -90,3 +90,6 @@ The remaining checklist items are now also probed; the authoritative summary liv
 | `keymatch-test.tal` | 4 | 1,302 |
 | `frame-decode-test.tal` | 11 | 2,300 |
 | `headless-timing-test.tal` | 6 | 235 |
+## Framebuffer vs main RAM (2026-12-03)
+
+Probe `framebuffer-probe.tal` (4 assertions): after requesting 320×240 and plotting pixels, main RAM at 0x0000/0x0100/0x0200/0x0300 is unchanged — the Screen framebuffer does not alias the 64K address space on this implementation. Kernel RAM layout (SPEC §4.2) is therefore unconstrained by screen size. Other VMs remain **verify**. Note: the probe's assertions all assert "unchanged", so a harness whose screen *did* write into RAM would fail them; that is the intended polarity.
