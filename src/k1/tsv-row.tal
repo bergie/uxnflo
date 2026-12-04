@@ -1,0 +1,91 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/tsv-row.tal — index row renderer component.
+  in0: from md-parse: five data IPs (id, status, due, priority, title)
+       then a close per task; one final close at the end of the stream.
+  out0: one data IP per task carrying the TAB-separated index row
+       (terminated by LF), then a final close. )
+( State: +00..9f five field slots (0x20 each) +a0 field counter
+  +a2 row write-ptr* +c0..15f row buffer )
+
+( off* sepsrc* -- ; append the field at sb+off, then the separator,
+  to the row at sb+0xc0, advancing the row pointer at sb+0xa2 )
+@tsv-append ( off* sepsrc* -- )
+	STH2
+	( p = sb+0xa2 LDA2 ; field = sb+off )
+	.k-jt-state LDZ2 JSR2 #00a2 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2
+	ROT2 ROT2
+	ADD2
+	( p* field* )
+	DUP2 ;s-len JSR2
+	SWP2 ROT2
+	;k-memcpy JSR2
+	POP2
+	( append the separator byte )
+	OVR2r
+	SWP2
+	#0001
+	;k-memcpy JSR2
+	POP2
+	( store the new pointer )
+	.k-jt-state LDZ2 JSR2 #00a2 ADD2 SWP2 STA2
+	POP2r
+	JMP2r
+
+@comp-tsvrow ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&data
+		DUP #03 EQU ?&close
+		DUP #00 EQU ?&eos
+		POP POP !k-freeze
+	&data
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		( dst = sb + counter * 0x20 )
+		.k-jt-state LDZ2 JSR2 #00a0 ADD2 LDA
+		#00 SWP #0020 MUL2
+		.k-jt-state LDZ2 JSR2 ADD2
+		SWP2
+		;k-memcpy JSR2 POP2 POP2
+		( counter++ )
+		.k-jt-state LDZ2 JSR2 #00a0 ADD2 LDA
+		INC
+		.k-jt-state LDZ2 JSR2 #00a0 ADD2 STA
+		STHr
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&close
+		POP .k-jt-drop LDZ2 JSR2
+		( row pointer = sb+0xc0 )
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		.k-jt-state LDZ2 JSR2 #00a2 ADD2 SWP2 STA2
+		POP2
+		#0000 ;tsv-tab ;tsv-append JSR2
+		#0020 ;tsv-tab ;tsv-append JSR2
+		#0040 ;tsv-tab ;tsv-append JSR2
+		#0060 ;tsv-tab ;tsv-append JSR2
+		#0080 ;tsv-lf ;tsv-append JSR2
+		( emit the row: len = p - sb+0xc0 )
+		.k-jt-state LDZ2 JSR2 #00a2 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		SUB2
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		SWP2
+		;ip-data JSR2
+		#00
+		.k-jt-send LDZ2 JSR2
+		( reset the field counter )
+		.k-jt-state LDZ2 JSR2 #00a0 ADD2
+		#00 SWP2 STA
+		POP2
+		!&loop
+	&eos
+		POP POP
+		#00
+		.k-jt-close LDZ2 JSR2
+		JMP2r
+
+@tsv-tab 09 00
+@tsv-lf 0a 00

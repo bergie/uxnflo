@@ -1,0 +1,27 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/filedev.tal — Varvara File device operations with an explicit
+  device-page base, so one body serves File 1 (0xa0) and File 2 (0xb0).
+  Page ports: +0 vector +2 success +4 stat +6 delete +7 append +8 name
+  +a length +c read +e write. )
+
+( page* name* -- ; set the name; implicitly closes any open file )
+@fd-open ( page* name* -- )
+	SWP2 #0008 ADD2 DEO2 JMP2r
+
+( page* buf* len* -- got* ; read up to len bytes at the current position )
+@fd-read ( page* buf* len* -- got* )
+	ROT2 STH2
+	SWP2
+	OVR2r #000a ADD2 SWP2 DEO2
+	OVR2r #000c ADD2 DEO2
+	OVR2r #0002 ADD2 DEI2
+	JMP2r
+
+( page* buf* len* -- got* ; write len bytes at the current position )
+@fd-write ( page* buf* len* -- got* )
+	ROT2 STH2
+	SWP2
+	OVR2r #000e ADD2 SWP2 DEO2
+	OVR2r #000e ADD2 DEO2
+	OVR2r #0002 ADD2 DEI2
+	JMP2r

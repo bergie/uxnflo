@@ -1,0 +1,211 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/file-svc.tal — File device boundary services (SPEC 6).
+  Two instances: file1-svc owns page 0xa0, file2-svc owns page 0xb0.
+  Protocol (bracketed substreams):
+    REQ in:   open(label = op ^ name) data* close
+    RES out:  open(label = op) data* close
+  ops: 01 list-dir 02 read-file 03 write-file
+  The service loops until the REQ stream closes (recv end-of-stream),
+  then returns, so the graph can reach quiescence.
+  State: +0 op +1 name... +80 length* +100.. buffer (read target and
+  write accumulator; a request is either a read or a write, never both).
+  Reads cap at 0x180 bytes (two chunks); writes accumulate up to 0x300. )
+
+( op^ -- ; send an open bracket with a one-byte op label on port 0 )
+( R: page* )
+@file-svc-open ( op^ -- )
+	#01 #02 #05
+	.k-jt-create LDZ2 JSR2
+	STH2
+	OVR2r .k-jt-ipdata LDZ2 JSR2
+	POP
+	STA
+	OVR2r #00
+	.k-jt-send LDZ2 JSR2
+	POP2r
+	JMP2r
+
+( src* len* -- ; send one data IP carrying len bytes copied from src )
+( len MUST be 1..255 ; R: page* )
+@file-svc-data ( src* len* -- )
+	SWP NIP STH
+	#01 #04
+	.k-jt-create LDZ2 JSR2
+	STH2
+	OVR2r .k-jt-ipdata LDZ2 JSR2
+	( src* len* paddr* plen* )
+	ROT2 ROT2 POP2
+	;k-memcpy JSR2 POP2 POP2
+	OVR2r #00
+	.k-jt-send LDZ2 JSR2
+	POP2r
+	JMP2r
+
+( -- ; send a close bracket with an empty label on port 0 ; R: page* )
+@file-svc-close ( -- )
+	#00 #03 #05
+	.k-jt-create LDZ2 JSR2
+	#00
+	.k-jt-send LDZ2 JSR2
+	JMP2r
+
+( page* -- flag^ ; serve one request; flag = 1 when the REQ stream closed )
+@file-svc-cycle ( page* -- flag^ )
+	STH2
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&done
+	DUP #02 EQU ?&open
+	( only open brackets carry requests )
+	POP .k-jt-drop LDZ2 JSR2
+	POP
+	!k-freeze
+	&open
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		( copy the label: op at sb+0, name at sb+1.. )
+		.k-jt-state LDZ2 JSR2
+		SWP2
+		;k-memcpy JSR2
+		POP2
+		DUP2 #0000 SWP2 STA
+		POP2
+		STHr
+		.k-jt-drop LDZ2 JSR2
+		( drain the rest of the request: data chunks accumulate, close ends )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2
+		#0000 SWP2 STA2
+		POP2
+		&drain
+			#00 .k-jt-recv LDZ2 JSR2
+			DUP #03 EQU ?&drain-close
+			DUP #01 EQU ?&drain-data
+			POP .k-jt-drop LDZ2 JSR2
+			POP
+			!k-freeze
+		&drain-close
+			POP .k-jt-drop LDZ2 JSR2
+			!&dispatch
+		&drain-data
+			POP
+			DUP STH
+			.k-jt-ipdata LDZ2 JSR2
+			#00 SWP
+			DUP2 STH2
+			.k-jt-state LDZ2 JSR2
+			DUP2 #0080 ADD2 LDA2 #0100 ADD2 ADD2
+			;k-memcpy JSR2 POP2 POP2
+			( length += chunk length )
+			STH2r
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2 ADD2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 STA2
+			STHr
+			.k-jt-drop LDZ2 JSR2
+			!&drain
+		&dispatch
+			.k-jt-state LDZ2 JSR2 LDA
+			DUP #01 EQU ?&op-list
+			DUP #02 EQU ?&op-read
+			DUP #03 EQU ?&op-write
+			POP !k-freeze
+
+	&op-list
+	&op-read
+		POP
+		( open the name at sb+1 )
+		.k-jt-state LDZ2 JSR2 INC2
+		OVR2r SWP2 ;fd-open JSR2
+		( read up to 0x180 bytes into sb+0x100 )
+		OVR2r
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		#0180
+		;fd-read JSR2
+		( stash got at sb+0x80 )
+		.k-jt-state LDZ2 JSR2 SWP2 #0080 ADD2 STA2
+		( reply: open(label=op) + chunks + close )
+		.k-jt-state LDZ2 JSR2 LDA
+		;file-svc-open JSR2
+		.k-jt-state LDZ2 JSR2
+		DUP2 #0100 ADD2
+		SWP2 #0080 ADD2 LDA2
+		( buf* got* )
+		DUP2 #0000 EQU2 ?&no-data
+		DUP2 #0100 LTH2 ?&one-chunk
+		( two chunks: 255 then got-255 )
+		STH2 STH2
+		OVR2r #ff
+		;file-svc-data JSR2
+		OVR2r #00ff ADD2
+		SWP2r STH2r #00ff SUB2
+		SWP NIP
+		;file-svc-data JSR2
+		!&close-reply
+		&one-chunk
+		SWP NIP
+		;file-svc-data JSR2
+		!&close-reply
+		&no-data
+		POP2 POP2
+		&close-reply
+		;file-svc-close JSR2
+		POP2r #00
+		JMP2r
+
+	&op-write
+		POP
+		( clear append so the first write replaces the file )
+		OVR2r #0007 ADD2 SWP POP
+		#00 SWP DEO
+		( open the name at sb+1 )
+		.k-jt-state LDZ2 JSR2 INC2
+		OVR2r SWP2 ;fd-open JSR2
+		( write length bytes from sb+0x100 )
+		OVR2r
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+		;fd-write JSR2
+		( flush: re-write the name, which closes and flushes )
+		.k-jt-state LDZ2 JSR2 INC2
+		OVR2r SWP2 ;fd-open JSR2
+		( reply: open(03) + data(success) + close )
+		#03 ;file-svc-open JSR2
+		( success = 1 when the written count equals the requested length )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+		EQU2
+		#01 #01 #04
+		.k-jt-create LDZ2 JSR2
+		STH2
+		OVR2r .k-jt-ipdata LDZ2 JSR2
+		POP
+		STA
+		OVR2r #00
+		.k-jt-send LDZ2 JSR2
+		POP2r
+		;file-svc-close JSR2
+		POP2r #00
+		JMP2r
+
+	&done
+		POP POP
+		POP2r
+		#01
+		JMP2r
+
+( -- ; File 1 boundary: serve requests until the REQ stream closes )
+@file1-svc ( -- )
+	&loop
+		#00a0 ;file-svc-cycle JSR2
+		?&done
+		!&loop
+	&done
+	JMP2r
+
+( -- ; File 2 boundary: serve requests until the REQ stream closes )
+@file2-svc ( -- )
+	&loop
+		#00b0 ;file-svc-cycle JSR2
+		?&done
+		!&loop
+	&done
+	JMP2r

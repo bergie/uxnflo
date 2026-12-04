@@ -1,0 +1,201 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/fswalk.tal — file-tree walker: in0 IIP path, in1 RES, out0 REQ,
+  out1 per-file substreams (open/data/close), one final close; empty files are skipped.
+)( State: +00 dir path, +40 req-label buffer, +78 path-len*, +7c listing write-ptr*, +80..17f listing, +180 entry name, +1e0 open flag, +1e2 name-len* )
+@fswalk-req ( len* -- )
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	SWP2
+	;ip-open JSR2
+	#00
+	.k-jt-send LDZ2 JSR2
+	;ip-close JSR2
+	#00
+	.k-jt-send LDZ2 JSR2
+	JMP2r
+
+( -- ; receive one read reply on in1 and forward it downstream as
+  open(label = name at sb+0x180) data* close; emits nothing when the
+  reply carried no data )
+@fswalk-forward ( -- )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #02 EQU ?&open
+	POP POP !k-freeze
+	&open
+		POP .k-jt-drop LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2 #01e0 ADD2
+		#00 SWP2 STA
+		POP2
+		&chunks
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #01 EQU ?&data
+			DUP #03 EQU ?&last
+			POP POP !k-freeze
+		&data
+			POP
+			DUP STH
+			.k-jt-ipdata LDZ2 JSR2
+			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
+			?&skip-open
+			.k-jt-state LDZ2 JSR2 #0180 ADD2
+			.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+			SWP NIP
+			;ip-open JSR2
+			#01
+			.k-jt-send LDZ2 JSR2
+			.k-jt-state LDZ2 JSR2 #01e0 ADD2
+			#01 SWP2 STA
+			POP2
+			&skip-open
+			;ip-data JSR2
+			#01
+			.k-jt-send LDZ2 JSR2
+			STHr
+			.k-jt-drop LDZ2 JSR2
+			!&chunks
+		&last
+			POP .k-jt-drop LDZ2 JSR2
+			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
+			?&fwd-close
+			JMP2r
+			&fwd-close
+				;ip-close JSR2
+				#01
+				.k-jt-send LDZ2 JSR2
+				JMP2r
+
+@comp-fswalk ( -- )
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #01 EQU ?&iip
+	POP POP !k-freeze
+	&iip
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2
+		SWP2
+		;k-memcpy JSR2
+		POP2
+		STHr
+		.k-jt-drop LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2
+		SUB2
+		.k-jt-state LDZ2 JSR2 #0078 ADD2 SWP2 STA2
+		#00 .k-jt-recv LDZ2 JSR2
+		POP POP
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	DUP2 #0001 SWP2 STA
+	POP2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2 INC2
+	.k-jt-state LDZ2 JSR2
+	SWP2
+	;s-copy JSR2
+	POP2
+	.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2 INC
+	SWP NIP
+	;fswalk-req JSR2
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #02 EQU ?&lopen
+	POP POP !k-freeze
+	&lopen
+		POP .k-jt-drop LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2
+		DUP2 #0080 ADD2 SWP2 #007c ADD2 STA2
+		&ldata
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #01 EQU ?&lchunk
+			DUP #03 EQU ?&lclose
+			POP POP !k-freeze
+		&lchunk
+			POP
+			DUP STH
+			.k-jt-ipdata LDZ2 JSR2
+			#00 SWP
+			.k-jt-state LDZ2 JSR2
+			DUP2 #007c ADD2 LDA2
+			SWP2
+			;k-memcpy JSR2
+			POP2
+			.k-jt-state LDZ2 JSR2 #007c ADD2 SWP2 STA2
+			POP2
+			STHr
+			.k-jt-drop LDZ2 JSR2
+			!&ldata
+		&lclose
+			POP .k-jt-drop LDZ2 JSR2
+			.k-jt-state LDZ2 JSR2 #007c ADD2 LDA2
+			DUP2 #0000 SWP2 STA
+			POP2
+	.k-jt-state LDZ2 JSR2 #0080 ADD2
+	&entry
+		LDAk ?&entry-body
+		POP2
+		!&walk-done
+	&entry-body
+		#0005 ADD2
+		DUP2 #0000 SWP2
+		&scan
+			LDAk #0a EQU ?&scan-done
+			SWP2 INC2 SWP2 INC2
+			!&scan
+		&scan-done
+		POP2
+		ROT2 STH2
+		OVR2 ADD2 #0001 SUB2 LDA #2f EQU ?&skip
+		DUP2 #0004 LTH2 ?&skip
+		OVR2 ADD2 #0003 SUB2 LDA #2e EQU ?&s1
+		!&skip
+		&s1
+		OVR2 ADD2 #0002 SUB2 LDA #6d EQU ?&s2
+		!&skip
+		&s2
+		OVR2 ADD2 #0001 SUB2 LDA #64 EQU ?&kept
+		!&skip
+	&skip
+		POP2 POP2
+		STH2r INC2
+		!&entry
+	&kept
+		.k-jt-state LDZ2 JSR2 #01a0 ADD2
+		SWP2
+		OVR2r
+		SWP2 ROT2
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2
+		OVR2r SWP2 STA2
+		.k-jt-state LDZ2 JSR2 #0040 ADD2
+		DUP2 #0002 SWP2 STA
+		POP2
+		INC2
+		.k-jt-state LDZ2 JSR2 DUP2
+		#0078 ADD2 LDA2
+		SWP2 ROT2
+		;k-memcpy JSR2
+		POP2
+		DUP2 #002f SWP2 STA
+		POP2
+		INC2
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		.k-jt-state LDZ2 JSR2 #0042 ADD2
+		OVR2r ADD2
+		OVR2r
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2
+		#0002 ADD2
+		OVR2r ADD2
+		SWP NIP
+		;fswalk-req JSR2
+		POP2 POP2
+		STH2r INC2
+		!&entry
+	&walk-done
+		#01
+		.k-jt-close LDZ2 JSR2
+		;ip-close JSR2
+		#00
+		.k-jt-send LDZ2 JSR2
+		#00
+		.k-jt-close LDZ2 JSR2
+		JMP2r

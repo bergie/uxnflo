@@ -1,0 +1,122 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/sortcmp.tal — ordering-rule comparator and rank helpers for the sorter. )
+
+@sort-rank-status ( -- r^ )
+	.k-jt-state LDZ2 JSR2 #0214 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0216 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-fcopy JSR2
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-open ;s-eq JSR2 ?&r0
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-done ;s-eq JSR2 ?&r1
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-cancelled ;s-eq JSR2 ?&r2
+	#03 JMP2r
+	&r0 POP #00 JMP2r
+	&r1 POP #01 JMP2r
+	&r2 POP #02 JMP2r
+
+@sort-rank-priority ( -- r^ )
+	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-fcopy JSR2
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-highest ;s-eq JSR2 ?&rh
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-high ;s-eq JSR2 ?&rhi
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-normal ;s-eq JSR2 ?&rno
+	#00 JMP2r
+	&rh POP #03 JMP2r
+	&rhi POP #02 JMP2r
+	&rno POP #01 JMP2r
+
+@sort-cmp ( -- lt^ )
+	.k-jt-state LDZ2 JSR2 #0290 ADD2 LDA
+	;sort-load JSR2
+	;sort-rank-status JSR2
+	.k-jt-state LDZ2 JSR2 #0292 ADD2 SWP2 STA
+	POP2
+	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
+	SUB2 #0000 EQU2
+	.k-jt-state LDZ2 JSR2 #0296 ADD2 SWP2 STA
+	POP2
+	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	;sort-fcopy JSR2
+	.k-jt-state LDZ2 JSR2 #0210 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0212 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0268 ADD2
+	;sort-fcopy JSR2
+	.k-jt-state LDZ2 JSR2 #0291 ADD2 LDA
+	;sort-load JSR2
+	;sort-rank-status JSR2
+	.k-jt-state LDZ2 JSR2 #0293 ADD2 SWP2 STA
+	POP2
+	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
+	SUB2 #0000 EQU2
+	.k-jt-state LDZ2 JSR2 #0297 ADD2 SWP2 STA
+	POP2
+	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0248 ADD2
+	;sort-fcopy JSR2
+	.k-jt-state LDZ2 JSR2 #0210 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0212 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0278 ADD2
+	;sort-fcopy JSR2
+	.k-jt-state LDZ2 JSR2 #0292 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0293 ADD2 LDA
+	DUP2 LTH ?&yes
+	SWP GTH ?&no
+	POP POP
+	.k-jt-state LDZ2 JSR2 #0296 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0297 ADD2 LDA
+	DUP2 LTH ?&yes
+	SWP GTH ?&no
+	POP POP
+	.k-jt-state LDZ2 JSR2 #0296 ADD2 LDA
+	?&cmp-id
+	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	.k-jt-state LDZ2 JSR2 #0248 ADD2
+	&dc
+		LDAk STH LDAk STHr EQU ?&dcn
+		SWP LTH
+		POP2 POP2
+		JMP2r
+	&dcn
+		LDAk ?&dca
+		POP2 POP2
+		!&cmp-id
+	&dca
+		SWP2 INC2 SWP2 INC2
+		!&dc
+	&cmp-id
+	.k-jt-state LDZ2 JSR2 #0294 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0295 ADD2 LDA
+	DUP2 GTH ?&yes
+	SWP LTH ?&no
+	POP POP
+	.k-jt-state LDZ2 JSR2 #0268 ADD2
+	.k-jt-state LDZ2 JSR2 #0278 ADD2
+	&ic
+		LDAk STH LDAk STHr EQU ?&icn
+		SWP LTH
+		POP2 POP2
+		JMP2r
+	&icn
+		LDAk ?&ica
+		POP2 POP2
+		#01 JMP2r
+	&ica
+		SWP2 INC2 SWP2 INC2
+		!&ic
+	&yes
+	#01 JMP2r
+	&no
+	#00 JMP2r

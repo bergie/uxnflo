@@ -82,7 +82,7 @@
 	tap-init
 	#0008 tap-plan
 	( consumer state base )
-	;k-pcbs #0230 ADD2 #0009 ADD2 ;t-csb STA2
+	;k-pcbs #0610 ADD2 #0009 ADD2 ;t-csb STA2
 	;t-csb LDA2 LDA2 #0003 EQU2 ;t-msg-count tap-ok
 	;t-csb LDA2 INC2 INC2 LDA2 #0001 EQU2 ;t-msg-v1 tap-ok
 	;t-csb LDA2 INC2 INC2 INC2 INC2 LDA2 #0002 EQU2 ;t-msg-v2 tap-ok
@@ -102,7 +102,7 @@
 	&sld
 	;t-free LDA ;t-msg-free tap-ok
 	;k-pcbs INC2 INC2 LDA #05 EQU ;t-msg-s0 tap-ok
-	;k-pcbs #0230 ADD2 INC2 INC2 LDA #05 EQU ;t-msg-s1 tap-ok
+	;k-pcbs #0610 ADD2 INC2 INC2 LDA #05 EQU ;t-msg-s1 tap-ok
 	tap-done
 	JMP2r
 

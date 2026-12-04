@@ -1,0 +1,190 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/sort.tal — index row sorter component.
+  in0: row data IPs (TAB-separated, LF-terminated) then end-of-stream.
+  out0: the rows in index order (open first; due ascending with empty
+  dues last; priority descending; id ascending), then end-of-stream.
+  Rows are variable-length records [len* bytes..] in the state block;
+  insertion sort over a byte index array. Ordering per pim.md 5.2 with
+  the ascending-id tiebreak. )
+( State: +00 row count, +01.. rows [len* bytes..], +1f0 tail*, +200 index array, +210..21f field bounds, +228/+248 f2 scratch, +268/+278 f0 scratch, +290..297 ranks/flags, +298 j, +299 tmp )
+@sort-scan ( p* bend* -- p-end* )
+	&fs
+		OVR2 SWP2 SUB2
+		DUP2 #0000 EQU2 ?&fe
+		LDAk #09 EQU ?&fe
+		INC2 POP2
+		!&fs
+	&fe
+	POP2
+	JMP2r
+
+@sort-row ( idx* -- ptr* )
+	STH2
+	.k-jt-state LDZ2 JSR2 INC2
+	&walk
+		STH2kr ?&step
+		JMP2r
+	&step
+		STH2r LDAk #0002 ADD2 ADD2
+		!&walk
+
+@sort-load ( idx* -- )
+	;sort-row JSR2
+	DUP2 LDA2 STH2
+	INC2 INC2
+	STH2r ADD2
+	;sort-fields JSR2
+	JMP2r
+
+@sort-fields ( bstart* bend* -- )
+	STH2
+	&f0
+		DUP2 .k-jt-state LDZ2 JSR2 #0210 ADD2 SWP2 STA2
+		OVR2r ;sort-scan JSR2
+		DUP2 .k-jt-state LDZ2 JSR2 #0212 ADD2 SWP2 STA2
+		INC2
+	&f1
+		DUP2 .k-jt-state LDZ2 JSR2 #0214 ADD2 SWP2 STA2
+		OVR2r ;sort-scan JSR2
+		DUP2 .k-jt-state LDZ2 JSR2 #0216 ADD2 SWP2 STA2
+		INC2
+	&f2
+		DUP2 .k-jt-state LDZ2 JSR2 #0218 ADD2 SWP2 STA2
+		OVR2r ;sort-scan JSR2
+		DUP2 .k-jt-state LDZ2 JSR2 #021a ADD2 SWP2 STA2
+		INC2
+	&f3
+		DUP2 .k-jt-state LDZ2 JSR2 #021c ADD2 SWP2 STA2
+		OVR2r ;sort-scan JSR2
+		DUP2 .k-jt-state LDZ2 JSR2 #021e ADD2 SWP2 STA2
+		POP2
+	POP2r
+	JMP2r
+
+@sort-fcopy ( fs* fe* dst* -- )
+	STH2
+	OVR2 STH2 SWP2 SUB2
+	SWP2r STH2r SWP2
+	OVR2r SWP2 ROT2
+	;k-memcpy JSR2
+	POP2
+	DUP2 #0000 SWP2 STA
+	POP2
+	POP2r
+	JMP2r
+
+~sortcmp.tal
+@comp-sort ( -- )
+	.k-jt-state LDZ2 JSR2
+	DUP2 INC2 SWP2 #01f0 ADD2 STA2
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&data
+		DUP #00 EQU ?&eos
+		POP POP !k-freeze
+	&data
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		DUP2 STH2
+		.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2
+		ROT2 ROT2
+		SWP2
+		STA2
+		.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2
+		INC2 INC2
+		OVR2r
+		;k-memcpy JSR2
+		POP2
+		.k-jt-state LDZ2 JSR2 #01f0 ADD2 SWP2 STA2
+		.k-jt-state LDZ2 JSR2 LDA INC
+		.k-jt-state LDZ2 JSR2 STA
+		STHr
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&eos
+		POP POP
+		.k-jt-state LDZ2 JSR2 LDA #00 SWP
+		;sort-ident
+		.k-jt-state LDZ2 JSR2 #0200 ADD2
+		ROT2 ROT2
+		;k-memcpy JSR2
+		POP2 POP2
+		#01
+		&outer
+			DUP .k-jt-state LDZ2 JSR2 LDA LTH ?&ibody
+			POP !&sorted
+		&ibody
+			DUP .k-jt-state LDZ2 JSR2 #0298 ADD2 STA
+		&inner
+			.k-jt-state LDZ2 JSR2 #0298 ADD2 LDA
+			DUP ?&jbody
+			POP !&inext
+		&jbody
+			DUP #00 SWP
+			.k-jt-state LDZ2 JSR2 #0200 ADD2
+			ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #0290 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #0298 ADD2 LDA
+			#01 SUB #00 SWP
+			.k-jt-state LDZ2 JSR2 #0200 ADD2
+			ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #0291 ADD2 STA
+			;sort-cmp JSR2
+			.k-jt-state LDZ2 JSR2 #0299 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #0299 ADD2 LDA
+			?&swap
+			!&inext
+		&swap
+			.k-jt-state LDZ2 JSR2 #0298 ADD2 LDA #00 SWP
+			.k-jt-state LDZ2 JSR2 #0200 ADD2
+			ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #029a ADD2 STA
+			.k-jt-state LDZ2 JSR2 #0298 ADD2 LDA
+			#01 SUB #00 SWP
+			.k-jt-state LDZ2 JSR2 #0200 ADD2
+			ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #0298 ADD2 LDA #00 SWP
+			.k-jt-state LDZ2 JSR2 #0200 ADD2
+			ADD2
+			.k-jt-state LDZ2 JSR2 #029a ADD2 LDA
+			STA
+			.k-jt-state LDZ2 JSR2 #0298 ADD2 LDA
+			#01 SUB
+			.k-jt-state LDZ2 JSR2 #0298 ADD2 STA
+			!&inner
+		&inext
+			INC
+			!&outer
+		&sorted
+		#00
+		&emit
+			DUP .k-jt-state LDZ2 JSR2 LDA LTH ?&emitb
+			POP !&edone
+		&emitb
+			DUP #00 SWP
+			.k-jt-state LDZ2 JSR2 #0200 ADD2
+			ADD2 LDA
+			#00 SWP
+			;sort-row JSR2
+			DUP2 LDA2 STH2
+			INC2 INC2
+			STH2r
+			;ip-data JSR2
+			#00
+			.k-jt-send LDZ2 JSR2
+			INC
+			!&emit
+		&edone
+			#00
+			.k-jt-close LDZ2 JSR2
+			JMP2r
+
+@sort-ident 00 01 02 03 04 05 06 07 08 09 0a 0b
+@sort-open "open 00
+@sort-done "done 00
+@sort-cancelled "cancelled 00
+@sort-highest "highest 00
+@sort-high "high 00
+@sort-normal "normal 00
+@sort-low "low 00

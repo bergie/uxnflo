@@ -1,0 +1,119 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/index-write.tal — index writer component.
+  in0: row data IPs from the sorter, then end-of-stream.
+  out0: REQ requests to the File 2 boundary; in1: RES replies.
+  Prepends the header row, accumulates the whole index in state, and
+  writes it to index.tsv with one request once the stream ends. )
+( State: +00.. index buffer +380 header flag +382 write-ptr*
+  +384 chunk offset* +386 chunk remaining* +388 chunk length*
+  +390 request label )
+
+@comp-idxwrite ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&data
+		DUP #00 EQU ?&eos
+		POP POP !k-freeze
+	&data
+		POP
+		DUP
+		( header on the first row )
+		.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA
+		?&nohdr
+		;ix-header
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		OVR2 ;s-len JSR2
+		;k-memcpy JSR2
+		POP2
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 DUP2 LDA2 #001d ADD2 SWP2 STA2
+		.k-jt-state LDZ2 JSR2 #0380 ADD2
+		#01 SWP2 STA
+		POP2
+		&nohdr
+		.k-jt-ipdata LDZ2 JSR2
+		( append the row )
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		SWP2
+		;k-memcpy JSR2
+		POP2
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 SWP2 STA2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&eos
+		POP POP
+		( build the request label: 03 + index.tsv )
+		.k-jt-state LDZ2 JSR2 #0390 ADD2
+		DUP2 #0003 SWP2 STA
+		POP2
+		.k-jt-state LDZ2 JSR2 #0391 ADD2
+		;ix-name SWP2
+		;s-copy JSR2
+		POP2
+		( open + chunks + close on out0 )
+		.k-jt-state LDZ2 JSR2 #0390 ADD2
+		#0b
+		;ip-open JSR2
+		#00
+		.k-jt-send LDZ2 JSR2
+		( chunk offsets )
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2
+		SUB2
+		.k-jt-state LDZ2 JSR2 #0386 ADD2 SWP2 STA2
+		.k-jt-state LDZ2 JSR2 #0384 ADD2
+		#0000 SWP2 STA2
+		POP2
+		&chunks
+			.k-jt-state LDZ2 JSR2 #0386 ADD2 LDA2
+			DUP2 #0000 GTH2 ?&chunkb
+			POP2 !&chunks-done
+		&chunkb
+			DUP2 #0100 LTH2 ?&small
+			POP2 #00ff
+			!&havenn
+		&small
+		&havenn
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 SWP2 STA2
+			( src = buf + off )
+			.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
+			.k-jt-state LDZ2 JSR2 ADD2
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+			SWP NIP
+			;ip-data JSR2
+			#00
+			.k-jt-send LDZ2 JSR2
+			( off += n ; rem -= n )
+			.k-jt-state LDZ2 JSR2 #0384 ADD2 DUP2 LDA2
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+			ADD2 SWP2 STA2
+			.k-jt-state LDZ2 JSR2 #0386 ADD2 DUP2 LDA2
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+			SUB2 SWP2 STA2
+			!&chunks
+		&chunks-done
+			;ip-close JSR2
+			#00
+			.k-jt-send LDZ2 JSR2
+			( close the REQ stream: the file service finishes )
+			#00
+			.k-jt-close LDZ2 JSR2
+			( consume the reply )
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #02 EQU ?&ropen
+			POP POP !k-freeze
+		&ropen
+			POP .k-jt-drop LDZ2 JSR2
+		&rdata
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #01 EQU ?&rd
+			DUP #03 EQU ?&rc
+			POP POP !k-freeze
+		&rd
+			POP .k-jt-drop LDZ2 JSR2
+			!&rdata
+		&rc
+			POP .k-jt-drop LDZ2 JSR2
+			JMP2r
+
+@ix-header "id 09 "status 09 "due 09 "priority 09 "title 0a 00
+@ix-name "index.tsv 00

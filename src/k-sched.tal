@@ -13,7 +13,7 @@
 			( only real nodes are schedulable )
 			.k-t LDZ .k-nc LDZ LTH ?&real !&next
 			&real
-			.k-t LDZ #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 .k-cpcb STZ2
+			.k-t LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 .k-cpcb STZ2
 			( claim the slot: set current process and next scan start )
 			.k-t LDZ .k-cur STZ
 			.k-t LDZ INC #07 AND .k-scan STZ
@@ -60,7 +60,7 @@
 					.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA LTH ?&rwb !&rwd
 					&rwb
 						.k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA #01 SUB .k-i LDZ SUB
-						#00 SWP .k-cpcb LDZ2 #0029 ADD2 ADD2 LDA
+						#00 SWP .k-cpcb LDZ2 #0409 ADD2 ADD2 LDA
 						.k-i LDZ INC .k-i STZ
 						!&rw
 					&rwd
@@ -70,7 +70,7 @@
 					.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 LDA LTH ?&rrb !&rrd
 					&rrb
 						.k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 LDA #01 SUB .k-i LDZ SUB
-						#00 SWP .k-cpcb LDZ2 #0129 ADD2 ADD2 LDA STH
+						#00 SWP .k-cpcb LDZ2 #0509 ADD2 ADD2 LDA STH
 						.k-i LDZ INC .k-i STZ
 						!&rr
 					&rrd

@@ -1,0 +1,36 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/ip.tal — IP construction helpers for uxnflo components.
+  Each returns a fresh IP handle; the caller sends it on its own port.
+  The length argument is a BYTE (payloads are at most 255 bytes). )
+
+( label* len^ -- ip* ; open bracket carrying the label )
+@ip-open ( label* len^ -- ip* )
+	#02 #05
+	.k-jt-create LDZ2 JSR2
+	STH2
+	OVR2r
+	.k-jt-ipdata LDZ2 JSR2
+	#00 SWP
+	;k-memcpy JSR2
+	POP2 POP2
+	STH2r
+	JMP2r
+
+( src* len^ -- ip* ; data IP carrying len bytes copied from src )
+@ip-data ( src* len^ -- ip* )
+	#01 #04
+	.k-jt-create LDZ2 JSR2
+	STH2
+	OVR2r
+	.k-jt-ipdata LDZ2 JSR2
+	#00 SWP
+	;k-memcpy JSR2
+	POP2 POP2
+	STH2r
+	JMP2r
+
+( -- ip* ; close bracket with an empty label )
+@ip-close ( -- ip* )
+	#00 #03 #05
+	.k-jt-create LDZ2 JSR2
+	JMP2r

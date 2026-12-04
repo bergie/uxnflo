@@ -24,8 +24,8 @@
     +0a class-table* +0c main* +0e meta*
     +10 k-pcbs* +12 k-conn* +14 k-arrays* +16 k-arena*
 
-  PCB stride 0x230: +00 entry* +02 status +03 wait-conn +04 wait-arg
-    +05 wst-len +06 rst-len +09 state $20 +29 wst-img $100 +129 rst-img $100
+  PCB stride 0x610: +00 entry* +02 status +03 wait-conn +04 wait-arg
+    +05 wst-len +06 rst-len +09 state $400 +409 wst-img $100 +509 rst-img $100
   Connection stride 0x10: +00 head +01 count +02 cap +03 closed
     +04 blocked-recv-pid +05 blocked-send-pid +06 ring $8
   IP slot stride 0x104: +00 owner +01 kind +02 type +03 len +04 payload $100

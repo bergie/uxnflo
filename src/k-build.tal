@@ -25,7 +25,7 @@
 			.k-s1 LDZ2 INC2 INC2 INC2 INC2 LDA #00 SWP #0002 MUL2
 			#ff0a LDA2 ADD2 LDA2 ( entry* )
 			( pcb = k-pcbs + i*0x230 ; store entry at pcb+00 )
-			#ff10 LDA2 .k-i LDZ #00 SWP DUP2 #0200 MUL2 SWP2 #0030 MUL2 ADD2 ADD2
+			#ff10 LDA2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
 			STA2
 			.k-i LDZ INC .k-i STZ
 			!&nd
@@ -120,3 +120,20 @@
 			!&e2
 		&e2d
 ~k-iips.tal
+
+( src* dst* len* -- src-end* dst-end* ; byte copy via kernel zp scratch )
+@k-memcpy ( src* dst* len* -- src-end* dst-end* )
+	.k-s3 STZ2
+	.k-s2 STZ2
+	.k-s1 STZ2
+	&cp
+		.k-s3 LDZ2 #0000 EQU2 ?&done
+		.k-s3 LDZ2 #0001 SUB2 .k-s3 STZ2
+		.k-s2 LDZ2 LDA
+		.k-s1 LDZ2 STA
+		.k-s2 LDZ2 INC2 .k-s2 STZ2
+		.k-s1 LDZ2 INC2 .k-s1 STZ2
+		!&cp
+	&done
+	.k-s2 LDZ2 .k-s1 LDZ2
+	JMP2r

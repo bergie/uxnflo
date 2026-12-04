@@ -1,0 +1,42 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/str.tal — NUL-terminated string helpers for uxnflo components.
+  All routines take explicit pointers; no zero-page use. )
+
+( src* dst* -- dst-end* ; copy NUL-terminated string, dst-end points at the NUL )
+@s-copy ( src* dst* -- dst-end* )
+	&loop
+		( src* dst* )
+		LDAk ?&body
+		POP2
+		#0000 SWP2
+		OVR2 STA
+		JMP2r
+		&body
+			LDAk OVR2 STA
+			SWP2 INC2 SWP2 INC2
+			!&loop
+
+( str* -- len* )
+@s-len ( str* -- len* )
+	#0000 SWP2
+	&loop
+		LDAk ?&body
+		POP2 JMP2r
+		&body
+			SWP2 INC2 SWP2 INC2
+			!&loop
+
+( a* b* -- flag^ ; NUL-terminated equal )
+@s-eq ( a* b* -- flag^ )
+	&loop
+		( a* b* )
+		LDAk STH SWP2 LDAk STHr EQU ?&cont
+		POP2 POP2 #00 JMP2r
+		&cont
+		LDAk ?&next
+		POP2 POP2 #01 JMP2r
+		&next
+		SWP2 INC2 SWP2 INC2
+		!&loop
+
+( src* dst* len* -- src-end* dst-end* ; copy len bytes )
