@@ -1,0 +1,181 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #1 — System/wst and System/rst semantics. SPEC §3.9, checklist item 1. )
+( Questions:
+  1. Does DEI on wst/rst read the stack depth?
+  2. Does DEO rewind? What does a written depth above the current one do —
+     is dead stack content retained and re-exposed?
+  3. Can save/restore (the §3.9 context switch) be done by popping bytes
+     into a buffer and pushing them back?
+  4. What maximum depth does DEI report? )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0010 @cnt $1 @idx $1
+|0600 @buf $100 @rbuf $100
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#0019 tap-plan
+
+	( --- 1. depth at reset entry --- )
+	.System/wst DEI #00 EQU ;m-wst-zero tap-ok
+	.System/rst DEI #00 EQU ;m-rst-zero tap-ok
+
+	( --- 2. depth counts bytes; a short counts as two --- )
+	tap-mark #01 #02 #03 #03 tap-check POP POP POP
+	tap-mark #1234 #02 tap-check POP POP
+	( depth read while holding 5 bytes: DEI is consumed by the compare )
+	#01 #02 #03 #04 #05
+	.System/wst DEI #05 EQU ;m-wst-5 tap-ok
+	#00 .System/wst DEO
+
+	( --- 3. DEO rewinds; the bytes below the new depth stay live --- )
+	tap-mark #01 #02 #03 #04 #02 .System/wst DEO #02 tap-check
+	#11
+	.System/wst DEI #03 EQU ;m-wst-after-push tap-ok
+	( top is the byte just pushed )
+	#11 DUP EQU ;m-wst-pop-old tap-ok
+	( below it the rewound-to byte )
+	#02 DUP EQU ;m-wst-pop-older tap-ok
+	#01 DUP EQU ;m-wst-pop-lowest tap-ok
+	POP POP POP
+	.System/wst DEI #00 EQU ;m-wst-empty tap-ok
+
+	( --- 4. growing via DEO: are dead bytes retained? --- )
+	#11 #22 #33 #44 #55
+	#03 .System/wst DEO
+	#05 .System/wst DEO
+	#55 DUP EQU ;m-wst-grow-top tap-ok
+	#44 DUP EQU ;m-wst-grow-mid tap-ok
+	#33 DUP EQU ;m-wst-grow-low tap-ok
+	POP POP POP
+	#00 .System/wst DEO
+
+	( --- 5. rst depth and rewind --- )
+	#01 #02 #03 STH STH STH
+	.System/rst DEI #03 EQU ;m-rst-3 tap-ok
+	#1234 STH2
+	.System/rst DEI #05 EQU ;m-rst-5 tap-ok
+	#00 .System/rst DEO
+	.System/rst DEI #00 EQU ;m-rst-zeroed tap-ok
+	;sub JSR2
+	.System/rst DEI #00 EQU ;m-rst-after-call tap-ok
+
+	( --- 6. save/restore roundtrip, the §3.9 mechanism --- )
+	#01 #02 #03 #04 #05
+	#05 ;save-loop JSR2
+	.System/wst DEI #00 EQU ;m-save-wst-zero tap-ok
+	#05 ;restore-loop JSR2
+	.System/wst DEI #05 EQU ;m-restore-depth tap-ok
+	#05 DUP EQU ;m-restore-top tap-ok
+	#04 DUP EQU ;m-restore-next tap-ok
+	POP POP POP
+	( same for rst: stash 3, rewind, restore — inline, because a called
+	  routine's STHr would eat its own JSI return address )
+	#aa #bb #cc STH STH STH
+	STHr ;rbuf STA
+	STHr ;rbuf #01 ADD STA
+	STHr ;rbuf #02 ADD STA
+	.System/rst DEI #00 EQU ;m-rst-save-zero tap-ok
+	;rbuf LDA STH
+	;rbuf #01 ADD LDA STH
+	;rbuf #02 ADD LDA STH
+	.System/rst DEI #03 EQU ;m-rst-restore-depth tap-ok
+	STHr POP STHr POP STHr POP
+	.System/rst DEI #00 EQU ;m-rst-drained tap-ok
+
+	( --- 7. depth reaches 255 --- )
+	( unrolled pairs: a counted loop's own counter ops need headroom
+	  that a full stack does not have — this itself is a §3.9 finding )
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa #aaaa
+	#aa
+	( a full stack cannot be measured in place: DEI and the compare constant
+	  both need headroom — pop two, then the live pointer reads 253 )
+	POP POP POP POP POP POP
+	.System/wst DEI #f9 EQU ;m-wst-249 tap-ok
+	#00 .System/wst DEO
+
+	( --- 8. rst deep --- )
+	#ff .cnt STZ
+	&rdeep
+		.cnt LDZ ?&rdeep-body
+		!&rdeep-done
+		&rdeep-body
+			.cnt LDZ #01 SUB .cnt STZ
+			#aa STH
+			!&rdeep
+	&rdeep-done
+	STHr POP STHr POP STHr POP STHr POP
+	.System/rst DEI #fb EQU ;m-rst-251 tap-ok
+	#00 .System/rst DEO
+
+	tap-done
+	BRK
+
+@sub ( -- ) JMP2r
+
+( n^ -- save n working-stack bytes; buf[0] = original top )
+@save-loop ( n^ -- )
+	.cnt STZ
+	#00 .idx STZ
+	&sl
+		.cnt LDZ ?&slb
+		JMP2r
+		&slb
+			;buf .idx LDZ ADD STA
+			.idx LDZ #01 ADD .idx STZ
+			.cnt LDZ #01 SUB .cnt STZ
+			!&sl
+
+( n^ -- push buf[n-1] .. buf[0] back onto wst )
+@restore-loop ( n^ -- )
+	.cnt STZ
+	&rl
+		.cnt LDZ ?&rlb
+		JMP2r
+		&rlb
+			.cnt LDZ #01 SUB .idx STZ
+			;buf .idx LDZ ADD LDA
+			.cnt LDZ #01 SUB .cnt STZ
+			!&rl
+
+@m-wst-zero "wst 20 "zero 20 "at 20 "reset 00
+@m-rst-zero "rst 20 "zero 20 "at 20 "reset 00
+@m-wst-5 "wst 20 "5 20 "after 20 "short 00
+@m-wst-after-push "wst 20 "3 20 "after 20 "rewind 20 "push 00
+@m-wst-pop-old "pop 20 "gets 20 "last 20 "pushed 00
+@m-wst-pop-older "pop 20 "gets 20 "rewound 20 "byte 00
+@m-wst-pop-lowest "lowest 20 "byte 20 "intact 00
+@m-wst-empty "wst 20 "empty 20 "again 00
+@m-wst-grow-top "grow 20 "exposes 20 "stale 20 "top 00
+@m-wst-grow-mid "grow 20 "exposes 20 "stale 20 "mid 00
+@m-wst-grow-low "grow 20 "low 20 "bytes 20 "survive 00
+@m-rst-3 "rst 20 "3 20 "after 20 "sth 00
+@m-rst-5 "rst 20 "5 20 "after 20 "sth2 00
+@m-rst-zeroed "deo 20 "rewinds 20 "rst 00
+@m-rst-after-call "jsr/jmp2r 20 "balanced 00
+@m-save-wst-zero "save 20 "leaves 20 "wst 20 "zero 00
+@m-restore-depth "restore 20 "depth 20 "5 00
+@m-restore-top "restore 20 "top 20 "byte 00
+@m-restore-next "restore 20 "next 20 "byte 00
+@m-rst-save-zero "rst 20 "save 20 "leaves 20 "zero 00
+@m-rst-restore-depth "rst 20 "restore 20 "depth 20 "3 00
+@m-rst-drained "rst 20 "drained 00
+@m-wst-249 "wst 20 "249 20 "after 20 "six 20 "pops 00
+@m-rst-251 "rst 20 "251 20 "after 20 "four 20 "pops 00
+
+@meta 00
+	"Probe 20 "1 0a "Stack 20 "pointer 20 "semantics 0a "uxnflo 00
+	01
+	56 0050
+
+~tap.tal

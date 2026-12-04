@@ -1,0 +1,162 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #8c — the §7.3 frame-decode flow composed from the vendored reader. )
+( A top-level frame is walked as a map: each key is matched against the known )
+( set via the interning matcher; a known key extracts its value, an unknown )
+( key is skipped structurally with mp/skip, including a nested map with a )
+( nested array. )
+( Frame bytes (hand-encoded, 33 bytes total): )
+(   83 a9 "component" ab "dev/console" a2 "zz" 82 a1 "a" 92 01 02 a1 "b" c3 a4 "port" cc 05 )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~ret-zp.tal
+|0030 @mptr $2 @mlen $1 @midx $1 @mi $1 @mlen2 $1 @mtcur $2
+|0038 @got-ptr $2 @got-len $2 @got-ptr2 $2 @ft $1 @fcnt $2
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#0009 tap-plan
+
+	;frame .mp/cp STZ2
+	( 1. the top: fixmap3 → t=7, count=3 )
+	mp/read
+	( stack: ptr* len* t^ — capture, then assert from the vars )
+	.ft STZ
+	.got-len STZ2
+	.got-ptr STZ2
+	.ft LDZ #07 EQU ;m-type tap-ok
+	.got-len LDZ2 #0003 EQU2 ;m-count tap-ok
+
+	( pair 1: key "component" → slot 0, value "dev/console" t=4 len=11 )
+	mp/read
+	POP
+	NIP
+	match
+	#00 EQU ;m-comp-key tap-ok
+	( the value: a fixstr 11 )
+	mp/read
+	POP
+	.got-len STZ2
+	.got-ptr STZ2
+	.got-len LDZ2 #000b EQU2 ;m-comp-len tap-ok
+	( the first content byte must be d; compare via mem-cmp after )
+	.got-ptr LDZ2 LDA #64 EQU ;m-comp-first tap-ok
+	;comp-str LDA #64 EQU ;m-comp-first2 tap-ok
+	.got-ptr LDZ2 ;comp-str #0b mem-cmp ;m-comp-str tap-ok
+
+	( pair 2: key "zz" → unknown (ff); the value is a nested map → mp/skip )
+	mp/read
+	POP
+	NIP
+	match
+	#ff EQU ;m-unknown-key tap-ok
+	mp/skip
+
+	( pair 3: key "port" → slot 3; the value: uint8 5 → t=3, ival=5 )
+	mp/read
+	POP
+	NIP
+	match
+	#03 EQU ;m-port-key tap-ok
+	mp/read
+	.ft STZ
+	.got-len STZ2
+	.got-ptr STZ2
+	.ft LDZ #03 EQU ;m-port-type tap-ok
+	mp/ival
+	#0005 EQU2 ;m-port-val tap-ok
+
+	tap-done
+	BRK
+
+( ptr* len^ -- idx^ ; ff when unknown )
+@match ( ptr* len^ -- idx^ )
+	.mlen STZ .mptr STZ2
+	#00 .midx STZ
+	;keys .mtcur STZ2
+	&mt
+		.mtcur LDZ2 LDA
+		?&mt-body
+		#ff JMP2r
+		&mt-body
+		.mtcur LDZ2 LDA .mlen2 STZ
+		.mlen2 LDZ .mlen LDZ EQU ?&mt-cmp
+		!&mt-next
+		&mt-cmp
+		#00 .mi STZ
+		&mtc
+			.mi LDZ .mlen2 LDZ LTH ?&mtc-b
+			.midx LDZ JMP2r
+			&mtc-b
+			.mptr LDZ2 .mi LDZ ADD LDA
+			.mtcur LDZ2 INC2 .mi LDZ ADD LDA
+			EQU ?&mtc-next
+			!&mt-next
+			&mtc-next
+			.mi LDZ INC .mi STZ
+			!&mtc
+		&mt-next
+		.mtcur LDZ2 INC2 .mlen2 LDZ #00 SWP ADD2 .mtcur STZ2
+		.midx LDZ INC .midx STZ
+		!&mt
+
+( a* b* len^ -- flag^ ; byte-wise compare )
+@mem-cmp ( a* b* len^ -- flag^ )
+	.got-ptr2 STZ2
+	.got-ptr STZ2
+	#00 .mi STZ
+	&mc
+		.mi LDZ .mlen LDZ LTH ?&mc-b
+		#01 JMP2r
+		&mc-b
+		.got-ptr LDZ2 .mi LDZ ADD LDA
+		.got-ptr2 LDZ2 .mi LDZ ADD LDA
+		EQU ?&mc-next
+		#00 JMP2r
+		&mc-next
+		.mi LDZ INC .mi STZ
+		!&mc
+
+|0400 @frame [ 83 a9 63 6f 6d 70 6f 6e 65 6e 74 ab 64 65 76 2f 63 6f 6e 73 6f 6c 65 a2 7a 7a 82 a1 61 92 01 02 a1 62 c3 a4 70 6f 72 74 cc 05 ]
+
+|0500 @keys
+	[ 09 "component ]
+	[ 04 "data ]
+	[ 04 "node ]
+	[ 04 "port ]
+	[ 04 "name ]
+	[ 09 "direction ]
+	[ 07 "metadata ]
+	[ 04 "from ]
+	[ 02 "to ]
+	[ 05 "index ]
+	[ 07 "internal ]
+	[ 06 "public ]
+	[ 05 "nodes ]
+	[ 04 "hwm ]
+	[ 03 "seg ]
+	[ 04 "time ]
+	[ 00 ]
+
+@comp-str "dev/console 00
+@m-count "top 20 "count 00
+@m-type "top 20 "type 00
+@m-comp-key "component 20 "slot 20 "0 00
+@m-comp-len "component 20 "len 00
+@m-comp-str "component 20 "content 00
+@m-comp-first "first 20 "d 00
+@m-comp-first2 "str 20 "d 00
+@m-unknown-key "zz 20 "unknown 00
+@m-port-key "port 20 "slot 20 "3 00
+@m-port-type "port 20 "type 00
+@m-port-val "port 20 "value 00
+
+@meta 00
+	"Frame 00
+	01
+	56 0050
+
+~ret-msgpack.tal
+~tap.tal

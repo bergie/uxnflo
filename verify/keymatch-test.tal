@@ -1,0 +1,101 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #8b — the interning-table cost: a bounded string-to-slot matcher for )
+( the §7.3 known-key set. The profile maps entity id strings to process and )
+( connection slots; the match loop below is that mechanism's inner loop, )
+( sized for a 16-entry table. )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0030 @mptr $2 @mlen $1 @midx $1 @mi $1 @mlen2 $1 @mtcur $2
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#0004 tap-plan
+
+	( 1. an exact match returns slot 0 for "component" )
+	;buf #09 match
+	#00 EQU ;m-slot0 tap-ok
+
+	( 2. a wrong length does not match )
+	;buf #04 match
+	#ff EQU ;m-unknown tap-ok
+
+	( 3. an unknown string returns ff )
+	;unknown #07 match
+	#ff EQU ;m-unknown tap-ok
+
+	( 4. a later table entry matches its own index: "data" is slot 1 )
+	;str2 #04 match
+	#01 EQU ;m-slot1 tap-ok
+
+	tap-done
+	BRK
+
+( ptr* len^ -- idx^ ; ff when unknown )
+@match ( ptr* len^ -- idx^ )
+	.mlen STZ .mptr STZ2
+	#00 .midx STZ
+	;keys .mtcur STZ2
+	&mt
+		.mtcur LDZ2 LDA
+		?&mt-body
+		#ff JMP2r
+		&mt-body
+		.mtcur LDZ2 LDA .mlen2 STZ
+		.mlen2 LDZ .mlen LDZ EQU ?&mt-cmp
+		!&mt-next
+		&mt-cmp
+		.mtcur LDZ2 INC2 .mtcur STZ2
+		#00 .mi STZ
+		&mtc
+			.mi LDZ .mlen2 LDZ LTH ?&mtc-b
+			.midx LDZ JMP2r
+			&mtc-b
+			.mptr LDZ2 .mi LDZ ADD LDA
+			.mtcur LDZ2 .mi LDZ ADD LDA
+			EQU ?&mtc-next
+			!&mt-next
+			&mtc-next
+			.mi LDZ INC .mi STZ
+			!&mtc
+		&mt-next
+		.mtcur LDZ2 INC2 .mlen2 LDZ #00 SWP ADD2 .mtcur STZ2
+		.midx LDZ INC .midx STZ
+		!&mt
+
+|0400 @keys
+	[ 09 "component ]
+	[ 04 "data ]
+	[ 04 "node ]
+	[ 04 "port ]
+	[ 04 "name ]
+	[ 09 "direction ]
+	[ 07 "metadata ]
+	[ 04 "from ]
+	[ 02 "to ]
+	[ 05 "index ]
+	[ 07 "internal ]
+	[ 06 "public ]
+	[ 05 "nodes ]
+	[ 04 "hwm ]
+	[ 03 "seg ]
+	[ 04 "time ]
+	[ 00 ]
+
+|0500 @buf "component 00
+@str2 "data 00
+@unknown "unknown 00
+
+
+@m-slot0 "component 20 "slot 20 "0 00
+@m-slot1 "data 20 "slot 20 "1 00
+@m-unknown "unknown 00
+
+@meta 00
+	"Keymatch 00
+	01
+	56 0050
+
+~tap.tal

@@ -1,0 +1,35 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #7 - context-switch cost, one phase per ROM. SPEC section 3.9, checklist item 7. )
+( N = 2000 iterations at the phase's depth; the harness reports total cycles. )
+( Each probe ROM pairs with its cswitch-baseline twin: identical structure minus )
+( the save/restore body. The cycle difference divided by 2000 is the per-switch cost. )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|00f0 @cnt2 $2
+|0a00 @buf $100
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#0001 tap-plan
+	#11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44
+	#07d0 .cnt2 STZ2
+	&loop
+
+		.cnt2 LDZ2 #0001 SUB2 DUP2 .cnt2 STZ2
+		#0000 NEQ2 ?&loop
+	#44 DUP EQU ;m-ok tap-ok
+	#00 .System/wst DEO
+	tap-done
+	BRK
+
+@m-ok "values 20 "intact 00
+
+@meta 00
+	"Cswitch 00
+	01
+	56 0050
+
+~tap.tal

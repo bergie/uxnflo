@@ -1,0 +1,163 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( COBS framing library for the FBP-Protocol Console binding. SPEC §7.1/§7.2. )
+( Encoder: classic block algorithm with a delimiter convention: the caller )
+( appends the 0x00 delimiter after the encoded bytes. The frame contains no )
+( interior 0x00, so any 0x00 in the byte stream is a frame delimiter. )
+( Decoder: blocks of code byte k: k in 1..254 = k-1 data bytes plus an )
+( implicit separator zero that is real payload data unless the next byte is )
+( the delimiter; k = 0xff = 254 data bytes with no separator. Truncated )
+( input decodes what is available and stops cleanly. )
+( Zero-page vars belong to the including ROM: cobs vars + tmp. )
+
+|0900
+
+( store a 0x00 at a pointer )
+@store-nul ( ptr* -- )
+	STH2 #00 STH2r STA JMP2r
+
+( src* len* dst* -- dst-end* ; encode src into dst, COBS-stuffed )
+@COBS-encode ( src* len* dst* -- dst-end* )
+	.edst STZ2 .elen STZ2 .esrc STZ2
+	( code slot = dst; data starts one past it; byte = 1; p = src )
+	.edst LDZ2 .ecode STZ2
+	.edst LDZ2 INC2 .eq STZ2
+	#01 .ebyte STZ
+	.esrc LDZ2 .ep STZ2
+	&enc-loop
+		.ep LDZ2 .esrc LDZ2 .elen LDZ2 ADD2 LTH2 ?&enc-body
+		!&enc-done
+		&enc-body
+		.ep LDZ2 LDA
+		DUP ?&enc-copy
+		POP
+		!&enc-close
+		&enc-copy
+			.eq LDZ2 STA
+			.eq LDZ2 INC2 .eq STZ2
+			.ebyte LDZ #01 ADD .ebyte STZ
+			.ebyte LDZ #ff EQU ?&enc-close
+			!&enc-adv
+		&enc-close
+			.ebyte LDZ .ecode LDZ2 STA
+			.eq LDZ2 .ecode STZ2
+			.eq LDZ2 INC2 .eq STZ2
+			#01 .ebyte STZ
+		&enc-adv
+		.ep LDZ2 INC2 .ep STZ2
+		!&enc-loop
+	&enc-done
+	.ebyte LDZ .ecode LDZ2 STA
+	.eq LDZ2 JMP2r
+
+( src* len* dst* -- dst-end* ; decode until the delimiter or input end )
+@COBS-decode ( src* len* dst* -- dst-end* )
+	.ddst STZ2 .dlen STZ2 .dsrc STZ2
+	.dsrc LDZ2 .dp STZ2
+	.ddst LDZ2 .dq STZ2
+	&dec-loop
+		.dp LDZ2 .dsrc LDZ2 .dlen LDZ2 ADD2 LTH2 ?&dec-body
+		!&dec-done
+		&dec-body
+		.dp LDZ2 LDA
+		?&dec-k
+		!&dec-done
+		&dec-k
+		.dp LDZ2 LDA .dk STZ
+		.dp LDZ2 INC2 .dp STZ2
+		#00 .dcnt STZ
+		( count := dk == 0xff ? 0xfe : dk - 1 — once per block )
+		.dk LDZ #ff EQU ?&dec-c255
+		.dk LDZ #01 SUB .dcnt2 STZ
+		!&dec-kc
+		&dec-c255
+		#fe .dcnt2 STZ
+		&dec-kc
+		&dec-cp
+			.dp LDZ2 .dsrc LDZ2 .dlen LDZ2 ADD2 LTH2 ?&dec-cp-count
+			!&dec-after
+			&dec-cp-count
+			.dcnt LDZ .dcnt2 LDZ LTH ?&dec-cp-body
+			!&dec-after
+			&dec-cp-body
+				.dp LDZ2 LDA
+				.dq LDZ2 STA
+				.dq LDZ2 INC2 .dq STZ2
+				.dp LDZ2 INC2 .dp STZ2
+				.dcnt LDZ #01 ADD .dcnt STZ
+				!&dec-cp
+		&dec-after
+		.dk LDZ #ff EQU ?&dec-loop
+		.dp LDZ2 .dsrc LDZ2 .dlen LDZ2 ADD2 LTH2 ?&dec-look
+		!&dec-done
+		&dec-look
+		.dp LDZ2 LDA
+		?&dec-sep
+		!&dec-done
+		&dec-sep
+		#00 .dq LDZ2 STA
+		.dq LDZ2 INC2 .dq STZ2
+		!&dec-loop
+	&dec-done
+	.dq LDZ2 JMP2r
+
+( src* len* -- pos* flag^ ; skip bytes up to and including the first 0x00 )
+( returns the position after it; flag 0 when no delimiter is present )
+@resync ( src* len* -- pos* flag^ )
+	.rlen STZ2 .rsrc STZ2
+	.rsrc LDZ2 .rp STZ2
+	&rsl
+		.rp LDZ2 .rsrc LDZ2 .rlen LDZ2 ADD2 LTH2 ?&rsl-body
+		#0000 #00 JMP2r
+		&rsl-body
+		.rp LDZ2 LDA
+		?&rsl-adv
+		( found: the LDA byte was consumed by the JCI )
+		.rp LDZ2 INC2
+		#01 JMP2r
+		&rsl-adv
+		.rp LDZ2 INC2 .rp STZ2
+		!&rsl
+
+( val^ addr* len* -- fill len bytes at addr with val )
+@fill ( val^ addr* len* -- )
+	.filln STZ2 .fillp STZ2 .fillv STZ
+	&fl
+		.filln LDZ2 #0000 EQU2 ?&fl-done
+		.fillv LDZ .fillp LDZ2 STA
+		.fillp LDZ2 INC2 .fillp STZ2
+		.filln LDZ2 #0001 SUB2 .filln STZ2
+		!&fl
+	&fl-done
+	JMP2r
+
+( a* b* len* -- flag^ ; byte-wise memory compare )
+@mem-eq ( a* b* len* -- flag^ )
+	.cmpl STZ2 .cmpb STZ2 .cmpa STZ2
+	#0000 .cmpi STZ2
+	&mel
+		.cmpi LDZ2 .cmpl LDZ2 LTH2 ?&mel-body
+		#01 JMP2r
+		&mel-body
+		.cmpa LDZ2 .cmpi LDZ2 ADD2 LDA
+		.cmpb LDZ2 .cmpi LDZ2 ADD2 LDA
+		EQU ?&mel-next
+		#00 JMP2r
+		&mel-next
+		.cmpi LDZ2 INC2 .cmpi STZ2
+		!&mel
+
+( a* len* -- flag^ ; 1 when a zero byte occurs in the range )
+@has-zero ( a* len* -- flag^ )
+	.hzl STZ2 .hza STZ2
+	#0000 .cmpi STZ2
+	&hzl
+		.cmpi LDZ2 .hzl LDZ2 LTH2 ?&hzl-body
+		#00 JMP2r
+		&hzl-body
+		.hza LDZ2 .cmpi LDZ2 ADD2 LDA
+		?&hzl-adv
+		#01 JMP2r
+		&hzl-adv
+		.cmpi LDZ2 INC2 .cmpi STZ2
+		!&hzl
+

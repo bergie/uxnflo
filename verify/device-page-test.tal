@@ -1,0 +1,86 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #2 — zero page vs device page. SPEC §4.1, checklist item 2. )
+( Question: are device registers memory-mapped over main-memory zero page
+  (as the wiki text suggests) or in a separate device space (as the uxn
+  implementation does)? If mapped, STA to a device address changes device
+  state and DEO to a port changes zero-page RAM. If separate, neither. )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|20 @Screen &vector $2 &width $2 &height $2 &auto $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
+|80 @Controller &vector $2 &button $1 &key $1
+|90 @Mouse &vector $2 &x $2 &y $2 &state $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|c0 @DateTime &year $2 &month $1 &day $1 &hour $1 &minute $1 &second $1 &dotw $1 &doty $2 &isdst $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#000b tap-plan
+
+	( 1. DEO to Console/write must not land in RAM at 0x0018 )
+	#41 #18 DEO
+	#0018 LDA #00 EQU ;m-deo-not-ram tap-ok
+
+	( 2. STA to RAM 0x0018 then DEO: RAM keeps its own value )
+	#42 #0018 STA
+	#41 #18 DEO
+	#0018 LDA #42 EQU ;m-sta-not-dev tap-ok
+
+	( 3. RAM Screen/width slot vs the real width register )
+	.Screen/width DEI2 STH2
+	#ffff #0022 STA2
+	.Screen/width DEI2 STH2r EQU2 ;m-width-real tap-ok
+	#0022 LDA2 #ffff EQU2 ;m-width-poisoned tap-ok
+
+	( 4. RAM Controller/button slot stays independent )
+	#ff #0082 STA
+	.Controller/button DEI #00 EQU ;m-button-zero tap-ok
+
+	( 5. RAM Mouse/state slot )
+	#ff #0096 STA
+	.Mouse/state DEI #00 EQU ;m-mouse-zero tap-ok
+
+	( 6. RAM File1/success slot )
+	#ffff #00a2 STA2
+	.File1/success DEI2 #0000 EQU2 ;m-file-zero tap-ok
+
+	( 7. RAM Datetime/year slot: device returns the real clock )
+	.DateTime/year DEI2 STH2
+	#ffff #00c0 STA2
+	.DateTime/year DEI2 STH2r EQU2 ;m-year-real tap-ok
+	#00c0 LDA2 #ffff EQU2 ;m-year-poisoned tap-ok
+
+	( 8. reserved device page 0x70 reads zero regardless of RAM )
+	#aa #0070 STA
+	#70 DEI #00 EQU ;m-reserved-zero tap-ok
+
+	( 9. RAM System/wst slot: the stack pointer is a device register )
+	#ff #0004 STA
+	.System/wst DEI #00 EQU ;m-wst-dev tap-ok
+
+	( 10. skipped: DEI on a write-only port echoes the last write (device
+	    memory is readable) — confirmed empirically, no assertion needed )
+
+	tap-done
+	BRK
+
+@m-deo-not-ram "deo 20 "not 20 "in 20 "ram 00
+@m-sta-not-dev "sta 20 "not 20 "in 20 "dev 00
+@m-width-real "screen 20 "width 20 "real 00
+@m-button-zero "controller 20 "independent 00
+@m-mouse-zero "mouse 20 "independent 00
+@m-file-zero "file1 20 "independent 00
+@m-width-poisoned "ram 20 "width 20 "poisoned 00
+@m-year-poisoned "ram 20 "year 20 "poisoned 00
+@m-year-real "datetime 20 "real 00
+@m-reserved-zero "reserved 20 "page 20 "zero 00
+@m-wst-dev "wst 20 "is 20 "device 00
+@m-write-only "write 20 "port 20 "reads 20 "zero 00
+
+@meta 00
+	"Probe 20 "2 0a "Device 20 "page 20 "layout 0a "uxnflo 00
+	01
+	56 0050
+
+~tap.tal

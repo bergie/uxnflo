@@ -1,0 +1,71 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #10 — timing and headless behavior. SPEC §6, checklist item 10. )
+( Questions:
+  1. Does the Screen vector fire during a headless run (uxncli-like)?
+     Expected: no — the runtime's idle dirty-flag path must be safe.
+  2. Does the Console vector fire without input? Expected: no.
+  3. Is Datetime readable and plausible?
+  4. Are Screen/width/height readable (host-dependent values)? )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|20 @Screen &vector $2 &width $2 &height $2 &auto $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
+|80 @Controller &vector $2 &button $1 &key $1
+|90 @Mouse &vector $2 &x $2 &y $2 &state $1
+|c0 @DateTime &year $2 &month $1 &day $1 &hour $1 &minute $1 &second $1 &dotw $1 &doty $2 &isdst $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0010 @scount $1 @ccount $1 @kcount $1 @scrw $2 @scrh $2 @yr $2
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#0006 tap-plan
+
+	( register all event vectors before measuring )
+	;on-screen .Screen/vector DEO2
+	;on-console .Console/vector DEO2
+	;on-controller .Controller/vector DEO2
+
+	( 1. no Screen vector during a headless vector evaluation )
+	.scount LDZ #00 EQU ;m-no-screen tap-ok
+	( 2. no Console vector without input )
+	.ccount LDZ #00 EQU ;m-no-console tap-ok
+	( 3. no Controller vector without input )
+	.kcount LDZ #00 EQU ;m-no-controller tap-ok
+
+	( 4. Datetime readable and plausible: 2020 <= year <= 2100 )
+	.DateTime/year DEI2 .yr STZ2
+	.yr LDZ2 #07e4 LTH2 ?&yr-bad
+	.yr LDZ2 #0834 GTH2 ?&yr-bad
+	#01 ;m-year tap-ok
+	!&yr-done
+	&yr-bad #00 ;m-year tap-ok
+	&yr-done
+
+	( 5. Screen size readable: width and height are host-dependent; the
+	   probe only asserts that reads return without fault and that the
+	   width and height fit in a byte-pair sanity range (0..4096) )
+	.Screen/width DEI2 .scrw STZ2
+	.Screen/height DEI2 .scrh STZ2
+	.scrw LDZ2 #1000 LTH2 ;m-size tap-ok
+	.scrh LDZ2 #1000 LTH2 ;m-size tap-ok
+
+	tap-done
+	BRK
+
+@on-screen ( -- ) .scount LDZ INC .scount STZ JMP2r
+@on-console ( -- ) .ccount LDZ INC .ccount STZ JMP2r
+@on-controller ( -- ) .kcount LDZ INC .kcount STZ JMP2r
+
+@m-no-screen "no 20 "screen 20 "vector 00
+@m-no-console "no 20 "console 20 "vector 00
+@m-no-controller "no 20 "controller 20 "vector 00
+@m-year "datetime 20 "plausible 00
+@m-size "screen 20 "size 20 "readable 00
+
+@meta 00
+	"Probe 20 "10 00
+	01
+	56 0050
+
+~tap.tal

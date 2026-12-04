@@ -1,0 +1,9 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( manifest.tal - Reference Varvara application metadata block. )
+( Copy the @meta block into your rom; the first instruction of the )
+( reset vector must be: ;meta #06 DEO2 )
+
+@meta 00
+	"App 0a "One-line 20 "description 0a "Author 00
+	01
+	56 0050 ( Varvara version 80; add 83 =appicon for a 24x24 chr icon )

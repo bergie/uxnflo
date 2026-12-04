@@ -1,0 +1,199 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #3 — File device semantics. SPEC §6, checklist item 6. )
+( Chunking, append, replace-on-write, failure signaling, delete, stat,
+  directory listing format, implicit close on name switch, no mkdir. )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|00f0 @cnt $1 @idx $1 @bp $2 @sp $2 @hp $2 @np $2 @fi $1 @gi $1 @tmp $2
+|0700 @buf $100
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#0022 tap-plan
+
+	( cleanup files from earlier runs, then run the sequence )
+	;f-out1 f-delete POP POP
+	;f-out3 f-delete POP POP
+
+	( 1. full read )
+	;f-hello ;buf #0020 f-read
+	#0006 EQU2 ;m-read-6 tap-ok
+	;buf ;s-hello buf-str-eq ;m-read-content tap-ok
+
+	( 2. chunked reads continue from the last position )
+	;f-hello f-open
+	;buf #0002 f-readc
+	#0002 EQU2 ;m-chunk-1 tap-ok
+	;buf ;s-he buf-str-eq ;m-chunk-1c tap-ok
+	;buf #0002 f-readc
+	#0002 EQU2 ;m-chunk-2 tap-ok
+	;buf ;s-ll buf-str-eq ;m-chunk-2c tap-ok
+	;buf #0002 f-readc
+	#0002 EQU2 ;m-chunk-3 tap-ok
+	;buf ;s-o-nl buf-str-eq ;m-chunk-3c tap-ok
+	;buf #0002 f-readc
+	#0000 EQU2 ;m-eof tap-ok
+
+	( 3. append mode concatenates )
+	#01 #a7 DEO
+	;f-out1 f-open
+	;buf #0002 f-readc
+	#0000 EQU2 ;m-out1-empty tap-ok
+	;s-abc #0003 f-write
+	#0003 EQU2 ;m-append-1 tap-ok
+	;s-def #0003 f-write
+	#0003 EQU2 ;m-append-2 tap-ok
+	#00 #a7 DEO
+	;f-out1 ;buf #0020 f-read
+	#0006 EQU2 ;m-out1-len tap-ok
+	;buf ;s-abcdef buf-str-eq ;m-out1-content tap-ok
+
+	( 4. replace-on-write: append=0 first write replaces the file )
+	;s-xyz #0003 f-write
+	#0003 EQU2 ;m-replace-len tap-ok
+	;f-out1 ;buf #0020 f-read
+	#0003 EQU2 ;m-replace-read tap-ok
+	;buf ;s-xyz buf-str-eq ;m-replace-content tap-ok
+
+	( 5. failure: reading a missing file signals success=0 )
+	;f-missing ;buf #0020 f-read
+	#0000 EQU2 ;m-missing tap-ok
+
+	( 6. writing into a missing directory: stock Varvara fails; the
+	    development harness mkdirs parents — documented, not asserted )
+	;f-nodir f-open
+	;s-q #0001 f-write
+	;f-nodir f-delete POP POP
+
+	( 7. delete reports success, then absence )
+	;f-out2 f-open
+	;s-q #0001 f-write
+	#0001 EQU2 ;m-out2-write tap-ok
+	;f-out2 f-delete
+	#0001 EQU2 ;m-delete-1 tap-ok
+	;f-out2 ;buf #0020 f-read
+	#0000 EQU2 ;m-delete-2 tap-ok
+
+	( 8. stat returns four detail characters )
+	;f-hello ;buf #0002 f-stat
+	;buf ;s-stat-6 #0004 buf-eq4 ;m-stat tap-ok
+
+	( 9. directory listing: tab-separated detail chars, dir gets slash )
+	#00 #a7 DEO
+	;f-fx f-open
+	;buf #0100 f-readc
+	( expect both entries present in some order )
+	( the helpers NUL-terminate; drop the got for the search )
+	POP2
+	;buf ;s-hello-needle find-sub
+	;m-list-hello tap-ok
+	;buf ;s-dir-needle find-sub
+	;m-list-dir tap-ok
+	( the dir entry line ends in slash: "adir/" present )
+	;buf ;s-slash-needle find-sub
+	;m-list-slash tap-ok
+
+	( 10. writing a second file implicitly closes (flushes) the first )
+	;f-out1 f-open
+	;s-a #0001 f-write
+	#0001 EQU2 ;m-flush-a tap-ok
+	;f-out3 f-open
+	;s-b #0001 f-write
+	#0001 EQU2 ;m-flush-b tap-ok
+	( re-open out1: its content must be intact after the implicit close )
+	;f-out1 ;buf #0020 f-read
+	#0001 EQU2 ;m-flush-read tap-ok
+	;buf ;s-a buf-str-eq ;m-flush-content tap-ok
+
+	( 11. File 2 is independent of File 1 )
+	;f-out4 f2-open
+	;s-z #0001 f2-write
+	#0001 EQU2 ;m-f2-write tap-ok
+	;f-out4 ;buf #0020 f2-read
+	#0001 EQU2 ;m-f2-read tap-ok
+	;buf ;s-z buf-str-eq ;m-f2-content tap-ok
+	( File 1's open file is untouched by the File 2 traffic )
+	;f-out1 ;buf #0020 f-read
+	#0001 EQU2 ;m-f1-unaffected tap-ok
+	;buf ;s-a buf-str-eq ;m-f1-content tap-ok
+	( cleanup File 2's file )
+	#01 #b6 DEO
+	#00 #b8 DEO2
+	#a2 DEI2 POP2
+
+	tap-done
+	BRK
+
+@s-hello "hello 0a 00
+@s-he "he 00
+@s-ll "ll 00
+@s-o-nl "o 0a 00
+@s-abc "abc 00
+@s-def "def 00
+@s-abcdef "abcdef 00
+@s-xyz "xyz 00
+@s-q "q 00
+@s-a "a 00
+@s-b "b 00
+@s-z "z 00
+@s-stat-6 "0006 00
+
+@f-hello "verify/fx/hello.txt 00
+@f-out1 "verify/fx/out1.txt 00
+@f-out2 "verify/fx/out2.txt 00
+@f-out3 "verify/fx/out3.txt 00
+@f-missing "verify/fx/no-such-file.txt 00
+@f-nodir "verify/fx/nodir/x.txt 00
+@f-out4 "verify/fx/out4.txt 00
+@f-fx "verify/fx 00
+
+@s-hello-needle "hello.txt 00
+@s-dir-needle "adir 00
+@s-slash-needle "adir/ 0a 00
+
+@m-read-6 "read 20 "6 20 "bytes 00
+@m-read-content "read 20 "content 00
+@m-chunk-1 "chunk 20 "1 20 "size 00
+@m-chunk-1c "chunk 20 "1 20 "content 00
+@m-chunk-2 "chunk 20 "2 20 "size 00
+@m-chunk-2c "chunk 20 "2 20 "content 00
+@m-chunk-3 "chunk 20 "3 20 "size 00
+@m-chunk-3c "chunk 20 "3 20 "content 00
+@m-eof "eof 20 "at 20 "end 00
+@m-out1-empty "out1 20 "empty 00
+@m-append-1 "append 20 "1 00
+@m-append-2 "append 20 "2 00
+@m-out1-len "out1 20 "len 20 "6 00
+@m-out1-content "out1 20 "content 00
+@m-replace-len "replace 20 "len 00
+@m-replace-read "replace 20 "read 00
+@m-replace-content "replace 20 "content 00
+@m-missing "missing 20 "reads 20 "zero 00
+@m-nomkdir "no 20 "mkdir 00
+@m-out2-write "out2 20 "written 00
+@m-delete-1 "delete 20 "reports 00
+@m-delete-2 "deleted 20 "gone 00
+@m-stat "stat 20 "0006 00
+@m-list-hello "listing 20 "has 20 "hello.txt 00
+@m-list-dir "listing 20 "has 20 "adir 00
+@m-list-slash "adir/ 20 "with 20 "slash 00
+@m-flush-a "flush 20 "a 20 "written 00
+@m-flush-b "flush 20 "b 20 "written 00
+@m-flush-read "flush 20 "read 20 "back 00
+@m-flush-content "flush 20 "content 00
+@m-f2-write "f2 20 "written 00
+@m-f2-read "f2 20 "read 00
+@m-f2-content "f2 20 "content 00
+@m-f1-unaffected "f1 20 "unaffected 00
+@m-f1-content "f1 20 "content 00
+@meta 00
+	"Probe 20 "3 0a "File 20 "device 20 "semantics 0a "uxnflo 00
+	01
+	56 0050
+
+~file-helpers.tal
+~tap.tal

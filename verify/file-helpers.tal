@@ -1,0 +1,140 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Helpers for the File-device probe: device calls and buffer compare routines. )
+( ~included by verify/file-device-test.tal; zero-page vars are declared there. )
+
+|0800
+
+( --- File device calls --- )
+
+( name* -- set the file name; this write implicitly closes any open file )
+@f-open ( name* -- )
+	#a8 DEO2 JMP2r
+
+( buf* len* -- got* ; continues reading the open file at its position; NUL-terminates buf at got so compares can rely on the read length )
+@f-readc ( buf* len* -- got* )
+	#aa DEO2
+	DUP2 #ac DEO2
+	#a2 DEI2 STH2
+	#a2 DEI2 ADD2
+	.tmp STZ2
+	#00 .tmp LDZ2 STA
+	STH2r JMP2r
+
+( name* buf* len* -- got* )
+@f-read ( name* buf* len* -- got* )
+	#aa DEO2
+	SWP2
+	#a8 DEO2
+	DUP2 #ac DEO2
+	#a2 DEI2 STH2
+	#a2 DEI2 ADD2
+	.tmp STZ2
+	#00 .tmp LDZ2 STA
+	STH2r JMP2r
+
+( buf* len* -- got* ; writes to the currently open file )
+@f-write ( buf* len* -- got* )
+	#aa DEO2
+	DUP2 #ae DEO2
+	#a2 DEI2 NIP2 JMP2r
+
+( name* -- success* )
+@f-delete ( name* -- success* )
+	#a8 DEO2
+	#01 #a6 DEO
+	#a2 DEI2 JMP2r
+
+( name* buf* len* -- )
+@f-stat ( name* buf* len* -- )
+	#aa DEO2
+	SWP2
+	#a8 DEO2
+	#a4 DEO2 JMP2r
+
+( --- File 2 device calls (page 0xb0) --- )
+
+( name* -- )
+@f2-open ( name* -- )
+	#b8 DEO2 JMP2r
+
+( name* buf* len* -- got* )
+@f2-read ( name* buf* len* -- got* )
+	#ba DEO2
+	SWP2
+	#b8 DEO2
+	DUP2 #bc DEO2
+	#b2 DEI2 STH2
+	#b2 DEI2 ADD2
+	.tmp STZ2
+	#00 .tmp LDZ2 STA
+	STH2r JMP2r
+
+( buf* len* -- got* )
+@f2-write ( buf* len* -- got* )
+	#ba DEO2
+	DUP2 #be DEO2
+	#b2 DEI2 NIP2 JMP2r
+
+( --- buffer compares --- )
+
+( buf* str* -- flag^ ; NUL-terminated compare, byte for byte )
+@buf-str-eq ( buf* str* -- flag^ )
+	.sp STZ2 .bp STZ2
+	#00 .fi STZ
+	&bsl
+		.bp LDZ2 .fi LDZ ADD LDA   ( b )
+		.sp LDZ2 .fi LDZ ADD LDA   ( n; stack: b, n )
+		EQU ?&bs-eq
+		#00 JMP2r              ( mismatch )
+		&bs-eq
+		( equal; done when the byte was 0 )
+		.bp LDZ2 .fi LDZ ADD LDA   ( b again )
+		#00 EQU                    ( b==0? )
+		?&bs-done                  ( terminator reached → match )
+		.fi LDZ #01 ADD .fi STZ
+		!&bsl
+	&bs-done
+	#01 JMP2r
+
+( buf* str* len* -- flag^ ; compare len bytes )
+@buf-eq4 ( buf* str* len* -- flag^ )
+	POP .cnt STZ
+	.sp STZ2 .bp STZ2
+	#00 .fi STZ
+	&b4l
+		.cnt LDZ ?&b4-body
+		#01 JMP2r
+		&b4-body
+		.bp LDZ2 .fi LDZ ADD LDA
+		.sp LDZ2 .fi LDZ ADD LDA
+		EQU ?&b4-eq
+		#00 JMP2r
+		&b4-eq
+		.fi LDZ #01 ADD .fi STZ
+		.cnt LDZ #01 SUB .cnt STZ
+		!&b4l
+
+( hay* needle* -- flag^ ; NUL-terminated substring search )
+@find-sub ( hay* needle* -- flag^ )
+	.np STZ2 .hp STZ2
+	#00 .fi STZ
+	&fs-outer
+		#00 .gi STZ
+		&fs-inner
+			.np LDZ2 .gi LDZ ADD LDA   ( n )
+			?&fs-cmp                   ( n != 0 → still matching )
+			#01 JMP2r                  ( needle exhausted → found )
+			&fs-cmp
+			.np LDZ2 .gi LDZ ADD LDA   ( n again — the check consumed it )
+			.hp LDZ2 .fi LDZ ADD .gi LDZ ADD LDA   ( h = hay[fi+gi]; stack: n, h )
+			EQU ?&fs-next
+			( unequal: hay exhausted (h==0) → fail, else advance )
+			.hp LDZ2 .fi LDZ ADD LDA   ( h )
+			?&fs-adv
+			#00 JMP2r                  ( hay exhausted → not found )
+			&fs-next
+			.gi LDZ #01 ADD .gi STZ
+			!&fs-inner
+		&fs-adv
+		.fi LDZ #01 ADD .fi STZ
+		!&fs-outer

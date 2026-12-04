@@ -1,0 +1,167 @@
+( msgpack test: encode bytes per spec, decode roundtrip, skip semantics )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+
+|0030 @test/pass $1
+|0031 @test/i $1
+|0032 @test/gp $2
+|0034 @test/ep $2
+|0036 @test/n $2
+
+~ret-zp.tal
+|0100 @on-reset ( -- )
+	;tap-init JSR2
+	#000c ;tap-plan JSR2
+
+	( 1: encode composite [256 "hello" true bin(dead)] )
+	;buf .mp/op STZ2
+	#0004 ;mp/enc-array JSR2
+	#0100 ;mp/enc-int JSR2
+	;hello #0005 ;mp/enc-str JSR2
+	;mp/enc-true JSR2
+	;bindata #0002 ;mp/enc-bin JSR2
+	;buf ;expcomp #000f ;n1 ;test/cmp JSR2
+
+	( decode it back )
+	;buf .mp/cp STZ2
+	( 2: array header: t=6 AND count=4 )
+	;mp/read JSR2
+	DUP #06 EQU STH
+	POP
+	#0004 EQU2 STH
+	POP2
+	STHr STHr AND
+	;n2 ;tap-ok JSR2
+	( 3: int element: t=3 AND ival=256 )
+	;mp/read JSR2
+	DUP #03 EQU STH
+	POP
+	POP2 POP2
+	;mp/ival JSR2 #0100 EQU2
+	STHr AND
+	;n3 ;tap-ok JSR2
+	( 4: str element: t=4 AND len=5 AND first byte h )
+	;mp/read JSR2
+	DUP #04 EQU STH
+	POP
+	#0005 EQU2 STH
+	LDA #68 EQU
+	STHr AND STHr AND
+	;n4 ;tap-ok JSR2
+	( 5: true element )
+	;mp/read JSR2
+	#02 ;test/t JSR2
+	;n5 ;tap-ok JSR2
+	( 6: bin element: t=5 AND len=2 AND word=dead )
+	;mp/read JSR2
+	DUP #05 EQU STH
+	POP
+	#0002 EQU2 STH
+	LDA2 #dead EQU2
+	STHr AND STHr AND
+	;n6 ;tap-ok JSR2
+
+	( 7: negative int: -33 -> d0 df, ival ffdf )
+	;buf .mp/op STZ2
+	#ffdf ;mp/enc-int JSR2
+	;buf .mp/cp STZ2
+	;mp/read JSR2
+	DUP #03 EQU STH
+	POP
+	POP2 POP2
+	;mp/num #0007 ADD2 LDA #df EQU
+	;mp/ival JSR2 #00ff AND2 #00df EQU2
+	AND STHr AND
+	;n7 ;tap-ok JSR2
+
+	( 8: map { 1: 2 } encodes 82 01 02 )
+	;buf .mp/op STZ2
+	#0001 ;mp/enc-map JSR2
+	#0001 ;mp/enc-int JSR2
+	#0002 ;mp/enc-int JSR2
+	;buf ;expmap #0003 ;n8 ;test/cmp JSR2
+
+	( 9: skip a nested array [[1 2] "xy"] lands at the end )
+	;buf .mp/op STZ2
+	#0002 ;mp/enc-array JSR2
+	#0002 ;mp/enc-array JSR2
+	#0001 ;mp/enc-int JSR2
+	#0002 ;mp/enc-int JSR2
+	;xy #0002 ;mp/enc-str JSR2
+	;buf .mp/cp STZ2
+	;mp/skip JSR2
+	.mp/cp LDZ2 ;buf #0007 ADD2 EQU2 ;n9 ;tap-ok JSR2
+
+	( 10: uint32 timestamp encodes ce-prefixed BE )
+	;buf .mp/op STZ2
+	#656b #4c00 ;mp/enc-uint32 JSR2
+	;buf ;expts #0005 ;n10 ;test/cmp JSR2
+
+	( 11: int32 negative picks d2 format )
+	;buf .mp/op STZ2
+	#ffff #8000 ;mp/enc-int32 JSR2
+	;buf LDA #d2 EQU ;n11 ;tap-ok JSR2
+
+	( 12: 32-char str uses the str8 header d9 )
+	;buf .mp/op STZ2
+	;big #0020 ;mp/enc-str JSR2
+	;buf LDA #d9 EQU ;n12 ;tap-ok JSR2
+
+	;tap-done JSR2
+BRK
+
+( type check: consumes got and the ptr/len beneath it, want^ name* -- flag )
+@test/t ( got^ want^ -- flag^ )
+	STH STH
+	POP2 POP2
+	STHr STHr
+	EQU
+	JMP2r
+
+( compare n bytes: got* exp* len* name* -- via tap-ok )
+@test/cmp ( got* exp* len* name* -- )
+	STH2 STH2
+	.test/ep STZ2
+	.test/gp STZ2
+	STH2r .test/n STZ2
+	#01 .test/pass STZ
+	#00 .test/i STZ
+	&cl
+		.test/gp LDZ2 LDA .test/ep LDZ2 LDA EQU .test/pass LDZ AND .test/pass STZ
+		.test/gp LDZ2 INC2 .test/gp STZ2
+		.test/ep LDZ2 INC2 .test/ep STZ2
+		.test/i LDZ INC .test/i STZ
+		.test/i LDZ .test/n LDZ LTH ?&cl
+	.test/pass LDZ STH2r ;tap-ok JSR2
+	JMP2r
+
+@n1 "enc-comp 00
+@n2 "arr-hdr 00
+@n3 "int-el 00
+@n4 "str-el 00
+@n5 "true-el 00
+@n6 "bin-el 00
+@n7 "neg-int 00
+@n8 "map-enc 00
+@n9 "skip-nest 00
+@n10 "u32-enc 00
+@n11 "i32-fmt 00
+@n12 "str32-b 00
+
+@expcomp [ 94 cd 01 00 a5 68 65 6c 6c 6f c3 c4 02 de ad ]
+@expmap [ 81 01 02 ]
+@expts [ ce 65 6b 4c 00 ]
+@hello [ 68 65 6c 6c 6f ]
+@bindata [ de ad ]
+@xy [ 78 79 ]
+@big [ 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36
+	37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 ]
+@buf $100
+
+~ret-msgpack.tal
+@meta 00
+	"Msgpack 00
+	01
+	56 0050
+
+~tap.tal

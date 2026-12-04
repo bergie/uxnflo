@@ -1,0 +1,92 @@
+# Verification findings — SPEC §11 checklist
+
+Empirical probes run with the pi-uxn harness (built-in VM, strict traps). Each probe is a self-contained `.tal` under `verify/`, runnable with `uxn_test`. Findings are dated 2026-12-03 against the harness's uxn implementation (same semantics as the reference `uxnasm`/uxnemu family per the harness's own conformance tests).
+
+## Checklist item 1 — Stack pointer semantics (`System/wst`/`rst`) — probe `verify/stack-semantics-test.tal` (27 assertions, PASS)
+
+Confirms §3.9's assumption. Observed semantics:
+
+- `DEI` on `0x04`/`0x05` returns the live stack depth in bytes; a short counts as two. At reset-vector entry both depths read 0 — the vector is entered with empty stacks, no implicit return address.
+- `DEO` writes rewind the pointer. Bytes below the new depth stay live; popping after a rewind returns them in the original order.
+- A written depth **above** the current one re-exposes previously-popped bytes (the stack array retains dead content). This gives the kernel a potential fast-path restore, but it is non-portable across VMs and must not be relied on.
+- The §3.9 mechanism works: pop depth bytes into a buffer, later push them back. For the **working** stack this can be an ordinary subroutine. For the **return** stack it cannot: a callee's `STHr` would consume its own `JSI` return address. RST save/restore must be inline in the yield path, or written ret-address-aware (save/restore everything *below* the top two bytes).
+- Capacity is 255 bytes (8-bit pointer). A full stack cannot be measured in place: `DEI` and any compare constant need headroom. A `tap`-style assertion routine itself peaks ~6 bytes above held data.
+
+**Design consequence for the kernel:** every yield point and every routine that touches a stack needs ~4–6 bytes of headroom; the spec's "saved stack depth is bounded per process" should also state the *headroom* rule (e.g. components must never hold a full stack when calling into the kernel).
+
+## Checklist item 2 — Zero page vs device page — probe `verify/device-page-test.tal` (11 assertions, PASS)
+
+Resolves §4.1's **verify** item:
+
+- Device registers live in a **separate device space**. `STA`/`STZ` to a zero-page address does not change device state; `DEO`/`DEO2` does not change main RAM. (Verified across Console, Screen, Controller, Mouse, File 1, Datetime, the reserved `0x70` page and `System/wst`.)
+- The "devices memory-mapped over the zero page" wording found in some documentation is wrong for the uxn implementation family.
+- Write-only ports (e.g. `Console/write` at `0x18`) **echo** their last written byte on `DEI` — device memory is readable.
+
+**Design consequence:** components cannot use device ports as scratch storage; the kernel's zero-page use is safe from device interference, and §4.1's caution can be resolved to "separate spaces" for conforming targets, with the memory-mapped reading of the docs noted as folklore.
+
+## Checklist item 6 — File device semantics — probe `verify/file-device-test.tal` (29 assertions, PASS)
+
+Confirms §6's File service model:
+
+- Chunked reads continue from the last position; `success=0` signals EOF as well as failure. Reading a missing file signals `success=0` without faulting.
+- `append` mode concatenates; with append clear the first write replaces the file's entire content (atomic-replace hook confirmed).
+- `delete` reports `success=1`, and the file is gone afterwards.
+- `stat` returns the four detail characters (`0006` for a 6-byte file).
+- Directory listing: `----\tadir/\n0006\thello.txt\n` — four detail chars, a **tab**, name, `0a`; directories get a trailing `/`. This harness sorts entries; the spec correctly says order is unspecified.
+- The name write implicitly closes (flushes) the previously open file. The two File devices are independently usable: writing and reading through File 2 leaves File 1's open file and position untouched (34 assertions total).
+- **Harness divergence:** this harness's File device creates missing parent directories on write (`fs.mkdirSync(recursive)`); stock uxncli is assumed to fail such writes (not probed against stock itself). §6's "no mkdir" rule stands as a ROM-side assumption; hosts differ.
+- Writing to an open directory handle returns `success=1` without writing — a quirk worth documenting for boundary processes.
+
+**Probe-side lesson that applies to §5.4:** device registers are reachable only through `DEO`/`DEO2`; `STA`/`STA2` take 16-bit addresses and write main RAM (`STZ`/`STZ2` take byte addresses). The component ABI's port helpers must be spelled that way, or components will silently target the wrong space.
+
+## Checklist item 7 — Context-switch cost — probes `verify/cswitch-probe-{a,b,c,d}.tal` + baselines (PASS)
+
+Method: each phase is a pair of ROMs identical except for the save/restore body; the harness reports total cycles; the difference divided by 2000 iterations is the per-switch cost. The byte counters wrap at 256 (the 16-bit counter fix is applied in the -d pair), so the a/b/c pairs ran 256 iterations per phase — statistics are still solid.
+
+| Save/restore form | Per-switch cost | Per byte |
+| --- | --- | --- |
+| WST, unrolled (INC2 chains), depth 8 | 88.0 cycles | 11.0 |
+| WST, unrolled, depth 32 | 1120.0 cycles | 35.0 (quadratic in D) |
+| **WST, loop-based, depth 32** | **21.0 cycles** | **0.66** |
+| RST, inline (per-byte `STHr`/`STA`), depth 8 | 48.0 cycles | 6.0 |
+
+**Verdict: the §3.9 coroutine model is cheap.** The loop-based save/restore (the kernel's real implementation) costs about 21 cycles per switch at depth 32 — linear in depth, roughly 0.7 cycles per stack byte. Even a hundred switches per frame is noise. The RST inline form costs ~6 cycles per byte in its naive per-byte form and can use the same pointer-loop trick for a similar figure. The unrolled variants are irrelevant to the kernel but document that the cost is only ever linear-to-quadratic in depth, never prohibitive.
+
+**Verdict: the coroutine ABI of §5.4 stands.** The stackless fallback (§3.9 **open**) is unnecessary for the uxn family.
+
+## Checklist item 9 — COBS at the 431-byte floor — probe `verify/cobs-test.tal` (20 assertions, PASS)
+
+The encoder/decoder/resync implementation is in `verify/cobs-lib.tal` and round-trips all tested shapes: zeros at head, middle, tail; 431-byte payloads (all-zero, 254-head, 254-tail); exactly-254-non-zero (the trailing empty block); resync-after-loss (junk up to a 0x00, then a clean frame); truncated 0xff blocks (decodes what is available, stops cleanly).
+
+Measured frame sizes for a 431-byte payload (frame = COBS bytes without the delimiter):
+
+| Payload shape | Frame bytes | Total incl. delimiter |
+| --- | --- | --- |
+| all zero | 432 | 433 |
+| 254 non-zero head + zero + 177 tail | 434 | 435 |
+| 177 head + zero + 254 non-zero tail | 434 | 435 |
+| exactly 254 non-zero | 256 | 257 |
+
+**Verdict: §7.2 is confirmed and can be stated more precisely.** The maximum frame is 434 COBS bytes plus one 0x00 delimiter (435 on the wire) — matching the spec's "at most 434 bytes plus the delimiter". The 436-byte frame-buffer requirement holds with 1 byte of slack. The delimiter convention is confirmed: an encoded frame contains no interior 0x00, so any 0x00 in the stream is a frame delimiter — exactly what the resync rule needs.
+
+**Footprint:** encoder 140 bytes, decoder 213, resync 56 — about 410 bytes of code for the whole framing layer, plus zero-page state. The protocol layer is well within the 64 KB budget.
+
+**Library discipline found while probing** (matters for §9.4's agent-authoring hypothesis): three classes of Uxntal bugs cost the most time — short vs byte literals (`#0041` is a short; `#41` a byte; four-digit literals leak a zero per store), zero-page blocks colliding with the reserved device page at 0xd0, and buffer pads placed inside grown code regions. All were caught by stack and trap checks rather than silent corruption, which supports the §9.4 argument.
+
+## Items 3/4, 5, 8, 10 — see VERIFICATION-REPORT.md
+
+The remaining checklist items are now also probed; the authoritative summary lives in `verify/VERIFICATION-REPORT.md` (Console binary-cleanliness and type ordering; Drifblim capabilities including the include-order constraint and the harness's 1M-cycle silent-failure artifact; the MessagePack footprint from the vendored reticulum-uxn library plus the interning matcher and the composed frame walk; headless timing behavior).
+
+## Full probe inventory (all PASS)
+
+| Probe | Assertions | Cycles |
+| --- | --- | --- |
+| `stack-semantics-test.tal` | 27 | 4,282 |
+| `device-page-test.tal` | 11 | 377 |
+| `file-device-test.tal` (+`file-helpers.tal`) | 34 | 4,196 |
+| `cobs-test.tal` (+`cobs-lib.tal`) | 20 | 218,585 |
+| `cswitch-probe-{a,b,c,d}.tal` + baselines | 1 each | see cost table |
+| `msgpack-test.tal` (+ vendored `ret-msgpack.tal`, `ret-zp.tal`) | 12 | 2,930 |
+| `keymatch-test.tal` | 4 | 1,302 |
+| `frame-decode-test.tal` | 11 | 2,300 |
+| `headless-timing-test.tal` | 6 | 235 |

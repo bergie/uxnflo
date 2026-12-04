@@ -1,0 +1,206 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( Probe #9 — COBS framing at the 431-byte floor. SPEC §7.1/§7.2, checklist item 9. )
+( Questions:
+  1. Round-trips with zeros at head, middle, tail, and in long runs.
+  2. Actual maximum encoded frame size for a 431-byte payload. Expected:
+     the 254-byte non-zero tail case yields 435 frame bytes (the spec says
+     at most 434 plus the delimiter, buffer at least 436 — measured here).
+  3. Delimiter convention: no interior 0x00 in an encoded frame.
+  4. Resync: junk up to a 0x00, then a clean frame decodes correctly.
+  5. Truncated 0xff block with fewer bytes than promised stops cleanly. )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0090 @esrc $2 @elen $2 @edst $2 @ep $2 @eq $2 @ecode $2 @ebyte $1
+     @dsrc $2 @dlen $2 @ddst $2 @dp $2 @dq $2 @dk $1 @dcnt $1
+     @rsrc $2 @rlen $2 @rp $2
+     @plen $2 @elen2 $2 @tmp $2
+     @fillv $1 @fillp $2 @filln $2
+     @cmpa $2 @cmpb $2 @cmpi $2 @cmpl $2
+     @hza $2 @hzl $2 @dcnt2 $1
+
+|0700 @payload $200
+|0c00 @encoded $200
+|0e00 @decoded $200
+
+|0100 @on-reset ( -- )
+	;meta #06 DEO2
+	tap-init
+	#0014 tap-plan
+
+	( --- 1. "AB\0CD": zero in the middle; frame 6 --- )
+	#41 #0700 STA
+	#42 #0701 STA
+	#00 #0702 STA
+	#43 #0703 STA
+	#44 #0704 STA
+	#0005 .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #0006 EQU2 ;m-t1-len tap-ok
+	;encoded .elen2 LDZ2 has-zero
+	#00 EQU ;m-t1-clean tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t1-rt tap-ok
+
+	( --- 2. "ABCD": no zeros; frame 5 --- )
+	#41 #0700 STA
+	#42 #0701 STA
+	#43 #0702 STA
+	#44 #0703 STA
+	#0004 .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #0005 EQU2 ;m-t2-len tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t2-rt tap-ok
+
+	( --- 3. 431 all-zero: 431 block closes plus the trailing block = 432 --- )
+	#00 #0700 #01af fill
+	#01af .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #01b0 EQU2 ;m-t3-len tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t3-rt tap-ok
+
+	( --- 4. 431 = 254 non-zero + zero + 177 non-zero: frame 434 --- )
+	#41 #0700 #00fe fill
+	#00 #07fe STA
+	#42 #07ff #00b1 fill
+	#01b0 .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #01b2 EQU2 ;m-t4-len tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t4-rt tap-ok
+
+	( --- 5. 431 = 177 + zero + 254 non-zero tail: frame 435, the maximum --- )
+	#41 #0700 #00b1 fill
+	#00 #07b1 STA
+	#42 #07b2 #00fe fill
+	#01b0 .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #01b2 EQU2 ;m-t5-len tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t5-rt tap-ok
+
+	( --- 6. exactly 254 non-zero: the trailing empty block; frame 256 --- )
+	#41 #0700 #00fe fill
+	#00fe .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #0100 EQU2 ;m-t6-len tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t6-rt tap-ok
+
+	( --- 7. zero at the head: frame 4 --- )
+	#00 #0700 STA
+	#41 #0701 STA
+	#42 #0702 STA
+	#0003 .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #0004 EQU2 ;m-t7-len tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t7-rt tap-ok
+
+	( --- 8. zero at the tail: frame 4 --- )
+	#41 #0700 STA
+	#42 #0701 STA
+	#00 #0702 STA
+	#0003 .plen STZ2
+	;payload .plen LDZ2 ;encoded COBS-encode
+	.tmp STZ2
+	.tmp LDZ2 ;encoded SUB2 .elen2 STZ2
+	.elen2 LDZ2 #0004 EQU2 ;m-t8-len tap-ok
+	;encoded .elen2 LDZ2 ;decoded COBS-decode
+	POP2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t8-rt tap-ok
+
+	( --- 9. resync after loss: junk aa 55 00, then the "ABCD" frame --- )
+	#aa #0e00 STA
+	#55 #0e01 STA
+	#00 #0e02 STA
+	#05 #0e03 STA
+	#41 #0e04 STA
+	#42 #0e05 STA
+	#43 #0e06 STA
+	#44 #0e07 STA
+	#00 #0e08 STA
+	#0e00 #0009 resync
+	( stack: pos* flag^ — flag is the top byte, pos below )
+	#01 EQU ;m-t9-found tap-ok
+	POP2
+	( decode the frame from the resync point: 6 bytes including the delimiter )
+	#0e03 #0006 ;decoded COBS-decode
+	POP2
+	( payload := "ABCD" and compare )
+	#41 #0700 STA
+	#42 #0701 STA
+	#43 #0702 STA
+	#44 #0703 STA
+	#0004 .plen STZ2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t9-frame tap-ok
+
+	( --- 10. truncated 0xff block with only 3 bytes: stops cleanly --- )
+	#ff #0e00 STA
+	#10 #0e01 STA
+	#11 #0e02 STA
+	#12 #0e03 STA
+	#0e00 #0004 ;decoded COBS-decode
+	POP2
+	#10 #0700 STA
+	#11 #0701 STA
+	#12 #0702 STA
+	#0003 .plen STZ2
+	;payload ;decoded .plen LDZ2 mem-eq ;m-t10-rt tap-ok
+
+
+	tap-done
+	BRK
+
+@m-t1-len "t1 20 "len 00
+@m-t1-clean "t1 20 "no 20 "interior 20 "zero 00
+@m-t1-rt "t1 20 "roundtrip 00
+@m-t2-len "t2 20 "len 00
+@m-t2-rt "t2 20 "roundtrip 00
+@m-t3-len "t3 20 "len 00
+@m-t3-rt "t3 20 "roundtrip 00
+@m-t4-len "t4 20 "len 00
+@m-t4-rt "t4 20 "roundtrip 00
+@m-t5-len "t5 20 "len 00
+@m-t5-rt "t5 20 "roundtrip 00
+@m-t6-len "t6 20 "len 00
+@m-t6-rt "t6 20 "roundtrip 00
+@m-t7-len "t7 20 "len 00
+@m-t7-rt "t7 20 "roundtrip 00
+@m-t8-len "t8 20 "len 00
+@m-t8-rt "t8 20 "roundtrip 00
+@m-t9-found "t9 20 "resync 20 "found 00
+@m-t9-frame "t9 20 "frame 20 "content 00
+@m-t10-rt "t10 20 "truncated 20 "content 00
+
+@meta 00
+	"Probe 20 "9 00
+	01
+	56 0050
+
+~cobs-lib.tal
+~tap.tal
