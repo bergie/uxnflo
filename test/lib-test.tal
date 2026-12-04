@@ -1,0 +1,133 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib-test.tal — unit tests for lib/fbp/str.tal and lib/fbp/filedev.tal.
+  workDir must contain hello.txt (25 bytes) and docs/ with one.md, two.md. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+~../src/kernel.tal
+~../verify/tap.tal
+
+~../lib/fbp/str.tal
+~../lib/fbp/filedev.tal
+
+@t-main ( -- )
+	tap-init
+	#0016 tap-plan
+	( --- s-len --- )
+	;s-hello ;s-len JSR2
+	#0005 EQU2 ;m-len tap-ok
+	;s-empty ;s-len JSR2
+	#0000 EQU2 ;m-len0 tap-ok
+	( --- s-copy --- )
+	;s-hello ;s-buf ;s-copy JSR2
+	;s-buf #0005 ADD2 EQU2 ;m-cpret tap-ok
+	;s-buf LDA #68 EQU ;m-cph tap-ok
+	;s-buf #0005 ADD2 LDA #00 EQU ;m-cpnul tap-ok
+	;s-empty ;s-buf2 ;s-copy JSR2
+	;s-buf2 EQU2 ;m-cpe tap-ok
+	( --- s-eq --- )
+	;s-hello ;s-hello2 ;s-eq JSR2
+	#01 EQU ;m-eqy tap-ok
+	;s-hello ;s-hellx ;s-eq JSR2
+	#00 EQU ;m-eqn tap-ok
+	;s-hell ;s-hello ;s-eq JSR2
+	#00 EQU ;m-eqp tap-ok
+	( --- s-lt --- )
+	;s-abc ;s-abd ;s-lt JSR2
+	#01 EQU ;m-lt tap-ok
+	;s-abd ;s-abc ;s-lt JSR2
+	#00 EQU ;m-gt tap-ok
+	;s-ab ;s-abc ;s-lt JSR2
+	#01 EQU ;m-ltp tap-ok
+	( --- fd-read file --- )
+	#00a0 ;f-hello ;fd-open JSR2
+	#00a0 ;r-buf #0040 ;fd-read JSR2
+	#0018 EQU2 ;m-rdgot tap-ok
+	;r-buf LDA #68 EQU ;m-rdh tap-ok
+	;r-buf #0017 ADD2 LDA #0a EQU ;m-rdlf tap-ok
+	( --- fd-read directory --- )
+	#00a0 ;f-docs ;fd-open JSR2
+	#00a0 ;r-buf #0040 ;fd-read JSR2
+	DUP2 #0000 GTH2 SWP2 POP2 ;m-dirgot tap-ok
+	POP2
+	;r-buf #0004 ADD2 LDA #09 EQU ;m-dirtab tap-ok
+	;r-buf #0005 ADD2 LDA #6f EQU ;m-dirname tap-ok
+	( --- fd-write --- )
+	#00a0 ;f-out ;fd-open JSR2
+	#00a0 ;w-buf #0003 ;fd-write JSR2
+	#0003 EQU2 ;m-wrgot tap-ok
+	( re-read )
+	#00a0 ;f-out ;fd-open JSR2
+	#00a0 ;r-buf #0020 ;fd-read JSR2
+	#0003 EQU2 ;m-rrgot tap-ok
+	;r-buf LDA #58 EQU ;m-rrx tap-ok
+	( --- fd-append --- )
+	#00a0 #01 ;fd-append JSR2
+	#00a0 ;w-buf2 #0001 ;fd-write JSR2
+	#00a0 ;f-out ;fd-open JSR2
+	#00a0 ;r-buf #0020 ;fd-read JSR2
+	#0004 EQU2 ;m-apgot tap-ok
+	;r-buf #0003 ADD2 LDA #51 EQU ;m-apq tap-ok
+	tap-done
+	JMP2r
+
+@m-len "s-len 00
+@m-len0 "s-len 20 "empty 00
+@m-cpret "s-copy 20 "ret 00
+@m-cph "s-copy 20 "first 00
+@m-cpnul "s-copy 20 "nul 00
+@m-cpe "s-copy 20 "empty 00
+@m-eqy "s-eq 20 "yes 00
+@m-eqn "s-eq 20 "no 00
+@m-eqp "s-eq 20 "prefix 00
+@m-lt "s-lt 20 "less 00
+@m-gt "s-lt 20 "greater 00
+@m-ltp "s-lt 20 "prefix 00
+@m-rdgot "fd-read 20 "got 00
+@m-rdh "fd-read 20 "first 00
+@m-rdlf "fd-read 20 "last 00
+@m-dirgot "dir 20 "got 00
+@m-dirtab "dir 20 "tab 00
+@m-dirname "dir 20 "name 00
+@m-wrgot "fd-write 20 "got 00
+@m-rrgot "re-read 20 "got 00
+@m-rrx "re-read 20 "first 00
+@m-apgot "append 20 "got 00
+@m-apq "append 20 "last 00
+
+@s-hello "hello 00
+@s-hello2 "hello 00
+@s-hellx "hellx 00
+@s-hell "hell 00
+@s-abc "abc 00
+@s-abd "abd 00
+@s-ab "ab 00
+@s-empty 00
+@s-buf $20
+@s-buf2 $20
+@f-hello "hello.txt 00
+@f-docs "docs 00
+@f-out "out.txt 00
+@r-buf $40
+@w-buf "XYZ 00
+@w-buf2 "Q 00
+
+@g-classes
+
+@gt-nodes 00
+@gt-edges 00
+@gt-iips 00
+@gt-names 00
+@gt-data 00
+
+@meta 00
+	"uxnflo-libtest 00
+	01
+	56 0050
+
+~../src/k-ram.tal
+
+|ff00
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena

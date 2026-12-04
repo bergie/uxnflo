@@ -1,42 +1,82 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( lib/fbp/str.tal — NUL-terminated string helpers for uxnflo components.
-  All routines take explicit pointers; no zero-page use. )
+  All routines take and return explicit pointers; no zero-page use.
+  Stack discipline: only STH/STH2 family for cross-stack moves; shorts are
+  big-endian; s-copy terminates with a single NUL and returns a pointer
+  to it. )
 
-( src* dst* -- dst-end* ; copy NUL-terminated string, dst-end points at the NUL )
-@s-copy ( src* dst* -- dst-end* )
-	&loop
-		( src* dst* )
-		LDAk ?&body
-		POP2
-		#0000 SWP2
-		OVR2 STA
-		JMP2r
-		&body
-			LDAk OVR2 STA
-			SWP2 INC2 SWP2 INC2
-			!&loop
-
-( str* -- len* )
+( str* -- len* ; length in bytes, excluding the NUL )
 @s-len ( str* -- len* )
-	#0000 SWP2
+	#0000
 	&loop
-		LDAk ?&body
-		POP2 JMP2r
-		&body
-			SWP2 INC2 SWP2 INC2
-			!&loop
+		( [str*, len*] )
+		OVR2 LDA ?&adv
+		( NUL reached: return len )
+		SWP2 POP2
+		JMP2r
+	&adv
+		INC2 SWP2 INC2 SWP2
+		!&loop
 
-( a* b* -- flag^ ; NUL-terminated equal )
+( src* dst* -- dst-end* ; copy a NUL-terminated string, NUL included;
+  returns a pointer to the NUL it stored )
+@s-copy ( src* dst* -- dst-end* )
+	STH2
+	&loop
+		( [src*] ; RS [dst*] → [dst*, src*] ; RS [dst*copy] )
+		STH2r SWP2 OVR2 STH2
+		DUP2 LDA
+		DUP ?&nz
+		( c == 0: store the NUL and return dst )
+		#00 SWP
+		ROT2 STA POP
+		STH2r SWP2 POP2
+		JMP2r
+	&nz
+		#00 SWP
+		ROT2 STA POP
+		INC2 STH2r INC2 STH2
+		!&loop
+
+( a* b* -- flag^ ; 1 when the NUL-terminated strings are equal )
 @s-eq ( a* b* -- flag^ )
 	&loop
-		( a* b* )
-		LDAk STH SWP2 LDAk STHr EQU ?&cont
-		POP2 POP2 #00 JMP2r
-		&cont
-		LDAk ?&next
-		POP2 POP2 #01 JMP2r
-		&next
+		LDAk STH
+		SWP2
+		LDAk STHr
+		EQU ?&eq
+		POP2 POP2 #00
+		JMP2r
+	&eq
+		LDAk ?&adv
+		POP2 POP2 #01
+		JMP2r
+	&adv
 		SWP2 INC2 SWP2 INC2
 		!&loop
 
-( src* dst* len* -- src-end* dst-end* ; copy len bytes )
+( a* b* -- lt^ ; 1 when a < b lexicographically )
+@s-lt ( a* b* -- lt^ )
+	&loop
+		( [a*, b*] )
+		DUP2 LDA STH
+		SWP2
+		DUP2 LDA STH
+		( [b*, a*] ; RS [cb, ca] )
+		STHr STHr
+		( [b*, a*, ca, cb] )
+		EQUk ?&eq
+		( different: lt = ca < cb )
+		LTH STH
+		POP2 POP2
+		STHr
+		JMP2r
+	&eq
+		( equal bytes: stop when a ended )
+		POP
+		?&adv
+		POP2 POP2 #00
+		JMP2r
+	&adv
+		SWP2 INC2 SWP2 INC2 SWP2
+		!&loop

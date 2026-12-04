@@ -2,26 +2,58 @@
 ( lib/fbp/filedev.tal — Varvara File device operations with an explicit
   device-page base, so one body serves File 1 (0xa0) and File 2 (0xb0).
   Page ports: +0 vector +2 success +4 stat +6 delete +7 append +8 name
-  +a length +c read +e write. )
+  +a length +c read +e write.
+  Device operands are BYTES: the page is narrowed to its low byte with
+  NIP and the port offset added in byte arithmetic. fd-read/fd-write
+  borrow the kernel zero-page scratch (.k-s1..s3) for page/buf/len —
+  safe because no kernel yield can happen inside them, and the scratch
+  is not otherwise live across a File call. Trigger order matters: the
+  length port must be written before the read/write trigger port. )
 
 ( page* name* -- ; set the name; implicitly closes any open file )
 @fd-open ( page* name* -- )
-	SWP2 #0008 ADD2 DEO2 JMP2r
+	.k-s2 STZ2
+	.k-s1 STZ2
+	.k-s2 LDZ2
+	.k-s1 LDZ2 NIP #08 ADD
+	DEO2
+	JMP2r
+
+( page* flag^ -- ; set the append mode for subsequent writes )
+@fd-append ( page* flag^ -- )
+	STH NIP #07 ADD STHr SWP DEO
+	JMP2r
 
 ( page* buf* len* -- got* ; read up to len bytes at the current position )
 @fd-read ( page* buf* len* -- got* )
-	ROT2 STH2
-	SWP2
-	OVR2r #000a ADD2 SWP2 DEO2
-	OVR2r #000c ADD2 DEO2
-	OVR2r #0002 ADD2 DEI2
+	.k-s3 STZ2
+	.k-s2 STZ2
+	.k-s1 STZ2
+	( length first: dev = page+0b )
+	.k-s3 LDZ2
+	.k-s1 LDZ2 NIP #0a ADD
+	DEO2
+	( read trigger: dev = page+0d, value = buf )
+	.k-s2 LDZ2
+	.k-s1 LDZ2 NIP #0c ADD
+	DEO2
+	( success = bytes read )
+	.k-s1 LDZ2 #0002 ADD2 DEI2
 	JMP2r
 
 ( page* buf* len* -- got* ; write len bytes at the current position )
 @fd-write ( page* buf* len* -- got* )
-	ROT2 STH2
-	SWP2
-	OVR2r #000e ADD2 SWP2 DEO2
-	OVR2r #000e ADD2 DEO2
-	OVR2r #0002 ADD2 DEI2
+	.k-s3 STZ2
+	.k-s2 STZ2
+	.k-s1 STZ2
+	( length first: dev = page+0b )
+	.k-s3 LDZ2
+	.k-s1 LDZ2 NIP #0a ADD
+	DEO2
+	( write trigger: dev = page+0f, value = buf )
+	.k-s2 LDZ2
+	.k-s1 LDZ2 NIP #0e ADD
+	DEO2
+	( success = bytes written )
+	.k-s1 LDZ2 #0002 ADD2 DEI2
 	JMP2r

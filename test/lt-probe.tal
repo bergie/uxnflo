@@ -1,0 +1,21 @@
+( probe s-lt in isolation )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0100 @t-main ( -- )
+	tap-init
+	#0002 tap-plan
+	;s-abc ;s-abd ;s-lt JSR2
+	#01 EQU ;m-lt tap-ok
+	;s-abd ;s-abc ;s-lt JSR2
+	#00 EQU ;m-gt tap-ok
+	tap-done
+	JMP2r
+
+~../verify/tap.tal
+~../lib/fbp/str.tal
+
+@m-lt "s-lt 00
+@m-gt "s-gt 00
+@s-abc "abc 00
+@s-abd "abd 00
