@@ -93,3 +93,31 @@ The remaining checklist items are now also probed; the authoritative summary liv
 ## Framebuffer vs main RAM (2026-12-03)
 
 Probe `framebuffer-probe.tal` (4 assertions): after requesting 320×240 and plotting pixels, main RAM at 0x0000/0x0100/0x0200/0x0300 is unchanged — the Screen framebuffer does not alias the 64K address space on this implementation. Kernel RAM layout (SPEC §4.2) is therefore unconstrained by screen size. Other VMs remain **verify**. Note: the probe's assertions all assert "unchanged", so a harness whose screen *did* write into RAM would fail them; that is the intended polarity.
+## K0 kernel skeleton findings (2026-12-03)
+
+K0 (`src/kernel.tal` + `src/k-{build,iips,sched,abi,abi2,ram}.tal`) is implemented and passes its acceptance tests: `test/k0-test.tal` (ring cap 4, no blocking) and `test/k0-block-test.tal` (ring cap 1, full send-block/retry and recv-block/wake cycles) — 8/8 TAP assertions each, zero stack leaks. Structure: config block at 0xff00 carries gt-table pointers, class table, main and kernel-RAM pointers; components call the kernel only through the zero-page jump table; scheduler restores saved WST/RST images with pointer loops per SPEC §3.9. ~9.4k cycles for the 3-IP pipeline at cap 4, ~12.4k at cap 1 (blocking in play).
+
+Harness/Uxntal gotchas hit while building (all verified empirically):
+
+- **Store operand order**: `STA/STA2/STZ/STZ2/DEO/DEO2` pop the ADDRESS from the top; the value must be pushed FIRST (`val ... addr store`). Reversing this corrupts memory silently — the single largest source of K0 bugs.
+- **`INC2` adds 1 to a short** (it is INC in short mode), not 2. Byte offsets of 1 use `INC2` on a short pointer.
+- **`LDA` on a short field reads only its high byte.** Counters stored with `STA2` must be read with `LDA2` and compared with short ops (`#0003 LTH2`); a byte `#01` operand on `SUB2`/`EQU2` misaligns the stack silently.
+- **The vendored js assembler's `.` rune always emits a 1-byte zero-page literal** — `.ramLabel` silently truncates a RAM address to its low byte. RAM labels must use `;label` (LIT2 + short). Real uxnasm auto-detects; the js engine does not, and lint does not flag it.
+- **`;label` emits `LIT2 addr` (3 bytes)** — raw 2-byte data tables (config block, class table, gt tables) must use `=label`.
+- **`JSR2` after `;label` pops the pushed address (stack-based jump); the bare `label JSR2` form is the relative JSI call.** A dropped `JSR2` leaves the address on the stack and stores garbage instead of calling.
+- **Sublabel absolute references use the slash form** (`;parent/sub`); definitions with `&sub` register under `parent/sub`.
+- **The harness treats JMP2r with an empty RST as a "benign wrap"** — it jumps to the garbage at rst[0xfe..ff] and, if that byte is BRK (0x0000), reports ok. This masks real return-stack corruption as a passing run. K0 initially hit it via a missing saved-depth pair (below); a future harness rung should make the wrap target observable.
+- **The rom file omits the zero page** (file offset = memory − 0x100); `writebyte` only extends file length on nonzero bytes, so `xxd -s 0xff00` on the file reads memory 0x10000 — empty. Not a bug, but every hexdump-based debug session must account for it.
+- **`|00xx`-page zero-page declarations must end before 0xd0** and cannot rewind after the high-water mark — device pages (System, AgentTest) must be declared before the kernel's zero-page block.
+
+Kernel bugs found by the K0 tests, worth remembering for SPEC §5/§6 conformance text: blocking primitives must (a) register the waiting pid on the connection (`blocked-recv-pid`/`blocked-send-pid`) and (b) record saved stack depths in the PCB before yielding — restore reads them; omitting either deadlocks the network or corrupts the resume. The scheduler must bound its scan by the node count: zeroed PCB RAM looks like INIT status, so unbounded scans seed ghost processes with entry address 0. IIPs targeting ports with no edge get a synthesized deliver-once connection (cap 1, closed at build) — the IIP is delivered on the first recv and the port then reads end-of-stream.
+
+## K1 pipeline status (2026-12-03, WIP)
+
+The slice-1 components are written and committed (`src/k1/file-svc.tal`, `fswalk.tal`, `md-parse.tal`, `tsv-row.tal`, `sort.tal` + `sortcmp.tal`, `index-write.tal`; libs `lib/fbp/{str,ip,filedev}.tal`), with the acceptance ROM `test/k1-test.tal` (7-node graph, IIP-driven, byte-exact golden comparison). K0 stays green through the PCB state-block enlargement ($20 -> $400, stride 0x230 -> 0x610 — re-factor the pid*stride literals into one helper before K2). The pipeline is not yet green: it runs ~7.8k cycles (walker takes the IIP, copies the path, sends the listing request) and then unwinds through a corrupted return stack — a process's restored RST contains another process's frames, so the scheduler's quiescence exit hits the harness's benign-wrap path and reads as a false pass. Debug findings so far, all worth freezing as authoring rules:
+
+- **`k-ipdata` returns `len` as a byte.** Every component must widen immediately (`#00 SWP`) before any short-mode stack op; several silent corruptions came from `SWP2`/`ROT2` over a `[addr* len^]` pair. The ip helpers (`ip-open`/`ip-data`) now take byte lengths by contract.
+- **The stash-before-ipdata rule**: `DUP STH .k-jt-ipdata ... <use> STHr .k-jt-drop` — an IP stashed *after* ipdata grabs the wrong cell (shorts bury the byte handle) and leaks the slot.
+- **Byte handles and shorts cannot be reordered on one stack** — `SWP` destroys an adjacent short; `OVR2`/`ROT2` mis-align around bytes. This killed the pure-stack `mem-copy`; it now lives in the kernel (`k-memcpy`, zero-page scratch — safe because components never nest kernel calls).
+- **Kernel RAM must sit above all component code** — k-ram moved to |6000 after the PCB reserves silently overwrote component code at |3000.
+- The RST cross-contamination between two blocked processes is the open bug: the save/restore code reads correctly on inspection, so the next session should instrument `.k-cpcb` at every save and compare against the restored image's owner, and make the harness treat an empty-RST `JMP2r` wrap as a fault (it currently masks the failure as ok=true with zero assertions).
