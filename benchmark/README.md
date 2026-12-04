@@ -70,18 +70,19 @@ The corpus is authored once, before either implementation, and neither implement
 ### C — Architectural control: host graph + thin UI ROM (`benchmark/hostgraph/`)
 
 - A plain-Uxntal UI ROM — screens, tabs, selection, key handling, no parsing or index logic — plus a host NoFlo/MicroFlo graph that does frontmatter parsing, index rebuild and the write actions through the File boundary. This is the option Volvelle actually ships: ROM as UI over files, logic on the host.
-- C shares the fixtures and the acceptance criteria. Its ROM is measured on the same VM harness; the host graph is exercised through the FBP protocol client and flowtrace. Its ROM size and RAM usage are reported separately, not merged into B's footprint deltas.
-- C's role is architectural, not defensive: C vs B tests whether flow-based logic belongs in-ROM at all; C vs A tests whether the logic belongs in-ROM at all. If C wins on the whole, the SPEC's in-ROM execution model narrows to its protocol/hosting layers (see §9).
+- C shares the fixtures and the acceptance criteria. **Footing:** C's graph runs under MicroFlo on the target hardware class — the T-Deck's ESP32, sharing RAM and CPU with the ROM. A desktop NoFlo run flatters C's speed and memory; such numbers are reported as context only and never used in an adopt/drop verdict. If no target-hardware run is possible before the benchmark, C's speed and memory results are marked **not comparable** and excluded from verdicts; its authoring effort and modifiability still count.
+- **Component set.** C may only use Volvelle's fixed audited component set. A graph needing a component outside the set (e.g. a frontmatter parser) is a new platform component plus a reflash — its cost counts in C's effort and footprint, not hidden inside "just a graph".
+- C's role is architectural, not defensive: C vs B tests whether flow-based logic belongs in-ROM at all; C vs A tests whether the logic belongs in-ROM at all. "On the whole" is defined on four axes, reported separately and never merged: authoring effort, modifiability, ROM RAM headroom, and host-side resource cost. C beats B on the whole iff it wins outside the spread on at least three of the four, at least one of which is authoring effort or modifiability; otherwise no architectural conclusion is drawn.
 
 ### Fairness rules
 
 - **Same author, order-alternated, session-isolated.** All arms are written by the same agent in the same period, but never in one shared context: each slice is authored in a separate session with no access to the other implementations' source, and which implementation goes first alternates per slice across A and B. Fixture learning applies to all arms equally; nobody can port another arm's algorithm.
-- **A gets a champion.** A receives an optimization/refactor budget equal to B's, measured in tool calls, spent **before** baseline measures are taken. A reviewer other than the author checks A for strawman-ness with the same rigor B's design gets — the baseline is the strongest practical monolith, not a foil.
+- **A gets a champion.** Every arm has a **fixed tool-call budget**, set in this document before any authoring starts (not derived from the other arms' usage). The budget covers authoring plus an optimization/refactor pass, and A's champion pass spends the same fixed budget before baseline measures are taken. A reviewer who is not the authoring model — a human, or a different model — checks A for strawman-ness with the same rigor B's design gets: the baseline is the strongest practical monolith, not a foil.
 - **Context accounting.** The exact context each authoring session received (files read, SPEC sections, prompts) is recorded with the results. B reads the ~1000-line SPEC and A does not; that asymmetry counts toward B's effort, not away from it.
 - **Same harness.** All measurements via the pi-uxn harness (`uxn_test`, `uxn_ui_sim`), same cycle budget, same input script for slice 2; arm C's host graph via the FBP protocol client.
 - **Shared assets.** The 8×8 font/glyph data and the blit routine are byte-identical between A and B (or excluded from all footprint deltas) so shared asset bytes cannot dominate the comparison.
 - **Draw-command format is pre-paid.** The `dev/screen` draw-command IP format (SPEC §6, open) is frozen into the kernel before benchmarking begins; its design cost counts as kernel effort, and B pays no benchmark-time design cost for it that A does not.
-- **Repeated authoring.** Authoring is repeated about three times per implementation (fresh sessions, same fixtures, no shared code) so one lucky or unlucky run cannot decide a verdict; results report the **median and spread**. The model version is recorded with every run.
+- **Repeated authoring.** Authoring is repeated about three times per arm (fresh sessions, same fixtures, no shared code) so one lucky or unlucky run cannot decide a verdict; results report the **median and spread**. The model version is recorded with every run.
 - **No one-sided tuning.** Accept criteria pass, then measure, then stop; if performance work happens on B, equivalent rigor is offered to A.
 - **Regression check.** After any optimization or change-experiment edit, the full acceptance suite re-runs on the touched arm.
 
@@ -130,29 +131,36 @@ All metrics are computed from raw harness logs by a checked-in script (`benchmar
 
 ## 8. Change experiments (H4 — the modifiability core)
 
-After both implementations pass their full suites and baseline measures, three specified changes are applied — each to the **frozen baseline of each arm, on its own branch**, one mutation per branch, so changes never compound — re-running acceptance and measures after each:
+After both implementations pass their full suites and baseline measures, specified changes are applied — each to the **frozen baseline of each arm, on its own branch**, one mutation per branch, so changes never compound — re-running acceptance and measures after each.
 
-- **M? — ordering change.** A key switches list ordering between the §5.2 order and an alternative ordering with a deterministic tiebreak.
-- **M? — schema extension.** Extend the §5.1 status field's accepted values, filter the new value out of the default list, add a third filter tier.
-- **M? — output hook.** Selecting a task and pressing a key writes a one-line message to a new file under `sys/` (syntactic placeholder for the `pim.md` §8.3 editor handoff).
+Only the **classes** are public:
 
-**Sealing.** The precise specifications live in `benchmark/sealed/mutations.md`, which enters the repository only when unsealed — after both A and B baselines pass — or the edits are applied by an agent other than the author. Until then the authoring sessions see only the class descriptions above. Modification in the wild is done by non-authors; the benchmark must not let the author pre-design for the mutations.
+- **Class 1 — presentation.** A change to how the list is ordered or presented.
+- **Class 2 — data.** A change to what the task-file reader accepts or exposes.
+- **Class 3 — boundary.** A new interaction between the app and the outside: a new input or output path.
+
+The sealed pool holds about six fully specified mutations across these classes; the actual mutations are drawn from it at unseal time. The specifications live in `benchmark/sealed/mutations.md`, which enters the repository only when unsealed — after both A and B baselines pass — or the edits are applied by an agent other than the author. Until then the authoring sessions see only the class descriptions above. Modification in the wild is done by non-authors; the benchmark must not let the author pre-design for the mutations.
+
+Each mutation edit is itself an LLM run: every mutation is applied about **three times** per arm (fresh sessions, from the frozen baseline, on its own branch) and H4 uses the median, with spread reported — one unlucky edit does not decide H4.
 
 For each mutation, record: source lines added/removed/touched, ROM byte delta, which symbols the change touched (routines for A, components for B) and how many, plus graph-table record changes for B, and whether any acceptance test unrelated to the change broke.
 
-**Verdict thresholds (pre-registered).** H4 survives only if, per mutation: B touches at most half as many symbols as A, and B's regression failures (if any) are confined to components the change names. If B touches a comparable or larger number of symbols, or both implementations cross-cut equally, H4 is **refuted** and reported as such.
+**Verdict thresholds (pre-registered).** H4 survives only if, per mutation (median across the three edit runs per arm): B touches at most half as many symbols as A, and B's regression failures (if any) are confined to components the change names. If B touches a comparable or larger number of symbols, or both implementations cross-cut equally — including any difference within the spread (the tie rule of §9) — H4 is **refuted** and reported as such.
 
 ## 9. Decision rule (pre-registered)
 
 Committed here before any B code exists. Verdicts are reported **per slice** — slice 1 (stream-like logic) and slice 2 (UI) — because the likely result is mixed. H1 is a gate in all outcomes: if the slice is not expressible without escaping the model, B fails for that slice and the remaining rows do not apply.
 
+**Tie rule.** Any A-vs-B difference that falls within the reported spread is a tie, and a tie goes to plain Uxntal. The burden of proof is on B throughout; this applies to effort, footprint, speed, and to H4's symbol counts (a tie refutes H4 for that mutation).
+
 | Outcome | Condition |
 | --- | --- |
-| **Adopt FBP-in-ROM** for a slice | H1 holds; B's median component effort ≤ A's; H4 survives per §8 thresholds; H2 marginal cost and H3 cycles within ceilings |
+| **Adopt FBP-in-ROM** for a slice | H1 holds; B's median **total** effort ≤ A's — adoption on component effort alone additionally requires H2's break-even to fit the planned number of FBP-in-ROM apps, committed in `benchmark/results.md` before authoring; H4 survives per §8 thresholds; H2 and H3 within ceilings |
+| **Optimize and re-measure** | B wins on effort and H4 but misses H3's ceiling or H2's RAM limit: kernel-optimization rounds re-run acceptance and measures, up to a pre-committed limit of **two** rounds; if the ceiling still fails, the outcome falls through to Hybrid or Drop on the original numbers |
 | **Hybrid** | The arms split across slices (e.g. B wins slice 1, A wins slice 2), or arm C dominates a slice: adopt flow-in-ROM where it wins, plain Uxntal or host-graph logic where it wins |
-| **Drop FBP-in-ROM** | A meets or beats B on median effort and H4 across slices, **or** arm C beats B on the whole: the SPEC's in-ROM execution model is unnecessary; keep the protocol/hosting layers |
+| **Drop FBP-in-ROM** | A ties or beats B on median total effort and H4 across slices, **or** arm C beats B on the whole (the four-axis rule of §5 C): the SPEC's in-ROM execution model is unnecessary; keep the protocol/hosting layers |
 
-A per-slice verdict of "A wins" or "C wins" is a valid result and is reported as such; the expected outcome is the hybrid row.
+A per-slice verdict of "A wins" or "C wins" is a valid result and is reported as such; the expected outcome is the hybrid row. The planned number of FBP-in-ROM apps referenced in the Adopt row is to be committed in `benchmark/results.md` before the first authoring session.
 
 ## 10. Non-goals
 
