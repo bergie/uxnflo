@@ -1,0 +1,13 @@
+id	status	due	priority	title
+f2a3b4c5	open	2026-02-28	high	Caulk stanchion bases
+c3d4e5f6	open	2026-03-01	highest	Renew harbor berth contract
+a1b2c3d4	open	2026-03-02	high	Inspect Yanmar raw-water impeller
+b2c3d4e5	open	2026-03-02	normal	Draft provisioning list
+c9d0e1f2	open	2026-03-05	low	Label breaker panel på svenska
+d0e1f2a3	open	2026-03-08	normal	Winterize fresh-water system
+e5f6a7b8	open	2026-03-10	high	Book haul-out survey slot
+b8c9d0e1	cancelled	2026-02-14	low	Order nautical almanac 2025
+f6a7b8c9	done	2026-02-20	normal	Replace galley faucet washer
+e1f2a3b4	done	2026-03-01	high	Order liferaft service kit
+a7b8c9d0	done		highest	Test windvane self-steering
+d4e5f6a7	done		low	Sort spare bins in lazerette
