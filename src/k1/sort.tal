@@ -172,17 +172,18 @@
 			STHr INC
 			!&outer
 		&jbody
-			( idx[j] -> sb+0x290, idx[j-1] -> sb+0x291 )
-			DUP #00 SWP
+			( idx[j] -> sb+0x3d0, idx[j-1] -> sb+0x3d1 )
+			DUP STH                    ( RS [j^]; W [j^] )
+			#00 SWP                    ( W [j as a short] )
 			.k-jt-state LDZ2 JSR2 #03c0 ADD2
 			ADD2 LDA
 			.k-jt-state LDZ2 JSR2 #03d0 ADD2 STA
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
-			#01 SUB #00 SWP
+			STHr                       ( pull j^ )
+			#01 SUB #00 SWP            ( W [j-1 as a short] )
 			.k-jt-state LDZ2 JSR2 #03c0 ADD2
 			ADD2 LDA
 			.k-jt-state LDZ2 JSR2 #03d1 ADD2 STA
-			( lt^ at sb+0x299 )
+			( lt^ at sb+0x3d9 )
 			;sort-cmp JSR2
 			.k-jt-state LDZ2 JSR2 #03d9 ADD2 STA
 			.k-jt-state LDZ2 JSR2 #03d9 ADD2 LDA
@@ -195,25 +196,25 @@
 		&swap
 			( tmp = idx[j] )
 			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
-			#00 SWP
+			#00 SWP                    ( W [j as a short] )
 			.k-jt-state LDZ2 JSR2 #03c0 ADD2
 			ADD2 LDA
 			.k-jt-state LDZ2 JSR2 #03da ADD2 STA
 			( idx[j] = idx[j-1] )
 			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
-			#00 SWP
+			#01 SUB #00 SWP            ( W [j-1 as a short] )
 			.k-jt-state LDZ2 JSR2 #03c0 ADD2
 			ADD2
 			STH2
 			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
-			#01 SUB #00 SWP
+			#01 SUB #00 SWP            ( W [j-1 as a short] )
 			.k-jt-state LDZ2 JSR2 #03c0 ADD2
 			ADD2 LDA
 			STH2r
 			STA
 			( idx[j-1] = tmp )
 			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
-			#01 SUB #00 SWP
+			#01 SUB #00 SWP            ( W [j-1 as a short] )
 			.k-jt-state LDZ2 JSR2 #03c0 ADD2
 			ADD2
 			STH2
