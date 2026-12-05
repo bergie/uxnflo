@@ -1,0 +1,289 @@
+{
+ "arm": "B",
+ "slice": 1,
+ "date": "2026-12-05T08:50:46.647Z",
+ "kernelCommit": "cfee569",
+ "entries": [
+  {
+   "name": "k0-graph-build",
+   "tal": "test/k0-test.tal",
+   "ok": true,
+   "cycles": 8565,
+   "assertions": 8,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 0,
+     "dei": 0
+    },
+    "file2": {
+     "deo": 0,
+     "dei": 0
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 0
+    },
+    "system": {
+     "deo": 4,
+     "dei": 1
+    }
+   }
+  },
+  {
+   "name": "k0-blocking",
+   "tal": "test/k0-block-test.tal",
+   "ok": true,
+   "cycles": 12669,
+   "assertions": 8,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 0,
+     "dei": 0
+    },
+    "file2": {
+     "deo": 0,
+     "dei": 0
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 0
+    },
+    "system": {
+     "deo": 12,
+     "dei": 41
+    }
+   }
+  },
+  {
+   "name": "lib-unit",
+   "tal": "test/lib-test.tal",
+   "ok": true,
+   "cycles": 5283,
+   "assertions": 23,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 35,
+     "dei": 12
+    },
+    "file2": {
+     "deo": 0,
+     "dei": 0
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 0
+    },
+    "system": {
+     "deo": 2,
+     "dei": 0
+    }
+   }
+  },
+  {
+   "name": "kpoll",
+   "tal": "test/kpoll-probe.tal",
+   "ok": true,
+   "cycles": 12333,
+   "assertions": 6,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 0,
+     "dei": 0
+    },
+    "file2": {
+     "deo": 0,
+     "dei": 0
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 0
+    },
+    "system": {
+     "deo": 7,
+     "dei": 13
+    }
+   }
+  },
+  {
+   "name": "sorter",
+   "tal": "verify/sort-probe.tal",
+   "ok": true,
+   "cycles": 31209,
+   "assertions": 3,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 0,
+     "dei": 0
+    },
+    "file2": {
+     "deo": 0,
+     "dei": 0
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 0
+    },
+    "system": {
+     "deo": 5,
+     "dei": 12
+    }
+   }
+  },
+  {
+   "name": "k1-rebuild",
+   "tal": "test/k1-test.tal",
+   "ok": true,
+   "cycles": 1003080,
+   "assertions": 5,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 84,
+     "dei": 28
+    },
+    "file2": {
+     "deo": 9,
+     "dei": 2
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 0
+    },
+    "system": {
+     "deo": 183,
+     "dei": 940
+    }
+   }
+  },
+  {
+   "name": "k2-retrigger",
+   "tal": "test/k2-test.tal",
+   "ok": true,
+   "cycles": 2979305,
+   "assertions": 5,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 240,
+     "dei": 80
+    },
+    "file2": {
+     "deo": 27,
+     "dei": 6
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 0
+    },
+    "system": {
+     "deo": 548,
+     "dei": 2754
+    }
+   }
+  },
+  {
+   "name": "k3-mutations",
+   "tal": "test/k3-test.tal",
+   "ok": true,
+   "cycles": 3467129,
+   "assertions": 9,
+   "failures": 0,
+   "leaks": 0,
+   "deviceOps": {
+    "file1": {
+     "deo": 294,
+     "dei": 96
+    },
+    "file2": {
+     "deo": 27,
+     "dei": 6
+    },
+    "screen": {
+     "deo": 0,
+     "dei": 0
+    },
+    "controller": {
+     "deo": 0,
+     "dei": 0
+    },
+    "datetime": {
+     "deo": 0,
+     "dei": 14
+    },
+    "system": {
+     "deo": 607,
+     "dei": 3054
+    }
+   }
+  }
+ ],
+ "ok": true
+}

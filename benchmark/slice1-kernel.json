@@ -1,0 +1,15 @@
+{
+  "arm": "B",
+  "slice": 1,
+  "label": "kernel slice-1 acceptance (K0-K3 suites)",
+  "entries": [
+    { "name": "k0-graph-build", "tal": "test/k0-test.tal" },
+    { "name": "k0-blocking", "tal": "test/k0-block-test.tal" },
+    { "name": "lib-unit", "tal": "test/lib-test.tal", "workDir": "tmp/lib-fs", "reset": "test/fixtures-reset-lib.sh" },
+    { "name": "kpoll", "tal": "test/kpoll-probe.tal" },
+    { "name": "sorter", "tal": "verify/sort-probe.tal" },
+    { "name": "k1-rebuild", "tal": "test/k1-test.tal", "workDir": "tmp/k1-fs", "reset": "test/fixtures-reset.sh" },
+    { "name": "k2-retrigger", "tal": "test/k2-test.tal", "workDir": "tmp/k2", "reset": "test/fixtures-reset.sh" },
+    { "name": "k3-mutations", "tal": "test/k3-test.tal", "workDir": "tmp/k3", "reset": "test/fixtures-reset.sh" }
+  ]
+}
