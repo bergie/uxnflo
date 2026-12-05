@@ -10,9 +10,11 @@
   timestamp as three data IPs.
   out3: quick-add commands — the scope, the title, the due date, the
   priority and the timestamp as five data IPs.
-  The script: one initial rebuild, then one toggle, then one quick-add,
-  each followed by a full index rebuild; a poison-pill close on every
-  out-port at the end.
+  The script adapts to the mapped out-count: with only out0 wired the
+  counter just drives three index rebuilds (the K2 slice graph); with
+  the full action graph (out0..out3) it runs one initial rebuild, then
+  one toggle, then one quick-add, each followed by a full index
+  rebuild; a poison-pill close on every mapped out-port at the end.
   State: scope sb+0x00, ts sb+0x20, path base sb+0x40. )
 
 ( -- ; send the rebuild trigger: the scope path on out0 )
@@ -119,6 +121,8 @@
 	;ip-data JSR2
 	JMP2r
 
+(  The script adapts to the mapped out-count: the bare rebuild graph
+  wires out0 only, the action graph wires out0..out3. )
 @comp-counter ( -- )
 	( take the scope IIP, copy it to the state block, drop the slot )
 	#00 .k-jt-recv LDZ2 JSR2
@@ -132,6 +136,9 @@
 	POP2 POP2
 	STHr
 	.k-jt-drop LDZ2 JSR2
+	( fork on out-count: the action script needs all four ports )
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
+	#04 LTH ?&bare
 	( script: initial rebuild, toggle + rebuild, quick-add + rebuild )
 	;cnt-trigger JSR2
 	;cnt-wait-done JSR2
@@ -148,6 +155,17 @@
 	#01 .k-jt-close LDZ2 JSR2
 	#02 .k-jt-close LDZ2 JSR2
 	#03 .k-jt-close LDZ2 JSR2
+	JMP2r
+	&bare
+		( three rebuilds, then the pipeline teardown: the bare graph
+		  maps only out0, so no further ports exist to close )
+		;cnt-trigger JSR2
+		;cnt-wait-done JSR2
+		;cnt-trigger JSR2
+		;cnt-wait-done JSR2
+		;cnt-trigger JSR2
+		;cnt-wait-done JSR2
+		#00 .k-jt-close LDZ2 JSR2
 	JMP2r
 
 @cnt-s-slash "/ 00

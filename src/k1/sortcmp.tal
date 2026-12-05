@@ -9,9 +9,9 @@
 @sort-rank-status ( -- r^ )
 	.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
 	.k-jt-state LDZ2 JSR2 #0386 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #03e8 ADD2
+	.k-jt-state LDZ2 JSR2 #03ec ADD2
 	;sort-fcopy JSR2
-	.k-jt-state LDZ2 JSR2 #03e8 ADD2
+	.k-jt-state LDZ2 JSR2 #03ec ADD2
 	;sort-open ;s-eq JSR2 ?&r0
 	#01 JMP2r
 	&r0 #00 JMP2r
@@ -34,17 +34,17 @@
 ( -- lt^ ; 1 when row a (sb+0x290) sorts before row b (sb+0x291) )
 @sort-cmp ( -- lt^ )
 	( row a: load bounds, rank and due-emptiness )
-	.k-jt-state LDZ2 JSR2 #03dc ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e0 ADD2 LDA
 	#00 SWP
 	;sort-load JSR2
 	;sort-rank-status JSR2
-	.k-jt-state LDZ2 JSR2 #03de ADD2 STA
+	.k-jt-state LDZ2 JSR2 #03e2 ADD2 STA
 	;sort-prio JSR2
-	.k-jt-state LDZ2 JSR2 #03e0 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #03e4 ADD2 STA
 	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
 	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 	SUB2 #0000 EQU2
-	.k-jt-state LDZ2 JSR2 #03e2 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #03e6 ADD2 STA
 	( copy due-a and id-a before row b's load clobbers the bounds )
 	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
@@ -55,17 +55,17 @@
 	.k-jt-state LDZ2 JSR2 #03b0 ADD2
 	;sort-fcopy JSR2
 	( row b )
-	.k-jt-state LDZ2 JSR2 #03dd ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e1 ADD2 LDA
 	#00 SWP
 	;sort-load JSR2
 	;sort-rank-status JSR2
-	.k-jt-state LDZ2 JSR2 #03df ADD2 STA
+	.k-jt-state LDZ2 JSR2 #03e3 ADD2 STA
 	;sort-prio JSR2
-	.k-jt-state LDZ2 JSR2 #03e1 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #03e5 ADD2 STA
 	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
 	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 	SUB2 #0000 EQU2
-	.k-jt-state LDZ2 JSR2 #03e3 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #03e7 ADD2 STA
 	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
 	.k-jt-state LDZ2 JSR2 #03a0 ADD2
@@ -75,14 +75,14 @@
 	.k-jt-state LDZ2 JSR2 #03c0 ADD2
 	;sort-fcopy JSR2
 	( rank: open first )
-	.k-jt-state LDZ2 JSR2 #03de ADD2 LDA
-	.k-jt-state LDZ2 JSR2 #03df ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e2 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e3 ADD2 LDA
 	DUP2 LTH ?&ryes
 	DUP2 GTH ?&rno
 	POP POP
 	( due: non-empty dues ascending, empty dues last )
-	.k-jt-state LDZ2 JSR2 #03e2 ADD2 LDA
-	.k-jt-state LDZ2 JSR2 #03e3 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e6 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e7 ADD2 LDA
 	DUP2 LTH ?&ryes
 	DUP2 GTH ?&rno
 	POP POP
@@ -97,8 +97,8 @@
 	#00 JMP2r
 	&cmp-id
 		( equal dues: priority descending )
-		.k-jt-state LDZ2 JSR2 #03e0 ADD2 LDA
-		.k-jt-state LDZ2 JSR2 #03e1 ADD2 LDA
+		.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+		.k-jt-state LDZ2 JSR2 #03e5 ADD2 LDA
 		DUP2 GTH ?&pyes
 		DUP2 LTH ?&pno
 		POP POP

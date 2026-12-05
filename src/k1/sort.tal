@@ -8,9 +8,10 @@
   the ascending-id tiebreak. )
 ( State: +00 row count, +01..037f rows [len* bytes..], +380..38f field
   bounds (id/status/due/priority start-end pairs), +390 due-a copy
-  +3a0 due-b copy +3b0 id-a copy +3c0 id-b copy (16 bytes each: an 8-char
-  id needs 9 with the NUL), +3d0 index array, +3dc scratch cells (idx-a,
-  idx-b, rank-a, rank-b, nodue-a, nodue-b, j, lt, tmp), +3e8 status copy,
+  +3a0 due-b copy +3b0 id-a copy +3c0 id-b copy (12 bytes each: an
+  8-char id needs 9 with the NUL, a due date 11), +3d0 index array
+  (16 entries), +3e0 scratch cells (idx-a, idx-b, rstat-a, rstat-b,
+  prio-a, prio-b, nodue-a, nodue-b, j, lt, tmp), +3ec status copy,
   +3f8 tail*. Bounds and scratch live ABOVE the row table so row appends
   can never overwrite them (the wst image occupies sb+400..4ff and the rst
   image sb+500..5ff, so nothing may live at or past sb+400). )

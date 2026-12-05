@@ -41,6 +41,7 @@
 @k-jt-ipdata $2
 @k-jt-state $2
 @k-jt-poll $2
+@k-jt-snap $2
 @k-cur $1
 @k-cpcb $2
 @k-scan $1
@@ -77,6 +78,12 @@
 	;k-ipdata .k-jt-ipdata STZ2
 	;k-state .k-jt-state STZ2
 	;k-poll .k-jt-poll STZ2
+	( snapshot hook from the config block; zero falls back to a no-op )
+	;k-cfg #0018 ADD2 LDA2
+	DUP2 ORA ?&hassnap
+	POP2 ;k-nop
+	&hassnap
+	.k-jt-snap STZ2
 	( kernel RAM structure pointers from config )
 	;k-cfg #0010 ADD2 LDA2 .k-p-pcbs STZ2
 	;k-cfg #0012 ADD2 LDA2 .k-p-conn STZ2
@@ -127,6 +134,9 @@
 			.k-i LDZ INC .k-i STZ
 			!&am
 		&amd
+	JMP2r
+
+@k-nop ( -- )
 	JMP2r
 
 ~k-build.tal

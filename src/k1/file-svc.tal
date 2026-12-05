@@ -121,6 +121,8 @@
 		SWP POP
 		#00
 		;ip-data JSR2
+		( drop the got* short that seeded this path )
+		POP2
 		!&close-reply
 		&one-chunk
 			.k-jt-state LDZ2 JSR2 #0100 ADD2

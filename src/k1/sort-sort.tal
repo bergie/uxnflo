@@ -14,10 +14,10 @@
 		&ibody
 			STH
 			STHkr
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 STA
 			!&inner
 		&inner
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 LDA
 			DUP ?&jbody
 			POP
 			STHr INC
@@ -28,54 +28,54 @@
 			#00 SWP                    ( W [j as a short] )
 			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
-			.k-jt-state LDZ2 JSR2 #03dc ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e0 ADD2 STA
 			STHr                       ( pull j^ )
 			#01 SUB #00 SWP            ( W [j-1 as a short] )
 			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
-			.k-jt-state LDZ2 JSR2 #03dd ADD2 STA
-			( lt^ at sb+0x3d9 )
+			.k-jt-state LDZ2 JSR2 #03e1 ADD2 STA
+			( lt^ at sb+0x3e9 )
 			;sort-cmp JSR2
-			.k-jt-state LDZ2 JSR2 #03e5 ADD2 STA
-			.k-jt-state LDZ2 JSR2 #03e5 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e9 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e9 ADD2 LDA
 			?&swap
 			( no swap: j-- and continue )
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 LDA
 			#01 SUB
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 STA
 			!&inner
 		&swap
 			( tmp = idx[j] )
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 LDA
 			#00 SWP                    ( W [j as a short] )
 			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
-			.k-jt-state LDZ2 JSR2 #03e6 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03ea ADD2 STA
 			( idx[j] = idx[j-1] )
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 LDA
 			#00 SWP                    ( W [j as a short] )
 			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2
 			STH2
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 LDA
 			#01 SUB #00 SWP            ( W [j-1 as a short] )
 			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
 			STH2r
 			STA
 			( idx[j-1] = tmp )
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 LDA
 			#01 SUB #00 SWP            ( W [j-1 as a short] )
 			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2
 			STH2
-			.k-jt-state LDZ2 JSR2 #03e6 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03ea ADD2 LDA
 			STH2r
 			STA
 			( j-- and continue )
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 LDA
 			#01 SUB
-			.k-jt-state LDZ2 JSR2 #03e4 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e8 ADD2 STA
 			!&inner
 		&sorted
 			( emit idx[n] for n = 0..count-1 in sorted order )
@@ -113,7 +113,7 @@
 				  same port the data rows go out )
 				#00 ;ip-close JSR2
 				!&loop
-@sort-ident 00 01 02 03 04 05 06 07 08 09 0a 0b
+@sort-ident 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
 @sort-open "open 00
 @sort-done "done 00
 @sort-cancelled "cancelled 00

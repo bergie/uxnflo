@@ -122,6 +122,9 @@
 			!&rdata
 		&rc
 			POP .k-jt-drop LDZ2 JSR2
+			( snapshot hook: the index is on disk; the ROM main may
+			  capture it per rebuild through k-jt-snap )
+			.k-jt-snap LDZ2 JSR2
 			( reset for the next rebuild batch: the first row
 			  re-inits the write pointer and the header )
 			.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2

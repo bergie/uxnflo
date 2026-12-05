@@ -56,6 +56,9 @@
 @gt-names "counter 00 "fswalk 00 "file1 00 "parse 00 "row 00 "sort 00 "write 00 "file2 00
 @gt-data "tasks/personal
 
+@t-nop ( -- )
+	JMP2r
+
 @t-main ( -- )
 	tap-init
 	#0005 tap-plan
@@ -127,6 +130,8 @@
 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
 	=k-pcbs =k-conn =k-arrays =k-arena
+	( snapshot hook: not used by this test, must stay a no-op )
+	=t-nop
 
 @meta 00
 	"uxnflo-k2 00

@@ -67,6 +67,11 @@
 		  clobbered by other processes while this one is suspended )
 		.k-t2 STZ ( port )
 		.k-t STZ ( ip )
+		( port must be within the node's mapped out-count, else the
+		  obase+port index would alias the next node's out-conn slot )
+		.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA ( outcnt )
+		.k-t2 LDZ SWP LTH ?&pok !k-freeze
+		&pok
 		( conn = outconn[ obase[ cur ] + port ] )
 		.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
 		.k-t2 LDZ ADD
