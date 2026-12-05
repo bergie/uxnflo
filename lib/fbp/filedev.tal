@@ -37,8 +37,10 @@
 	.k-s2 LDZ2
 	.k-s1 LDZ2 NIP #0c ADD
 	DEO2
-	( success = bytes read )
-	.k-s1 LDZ2 #0002 ADD2 DEI2
+	( success = bytes read; DEI2's port is a single byte, so the
+	  page must be narrowed before adding the offset )
+	.k-s1 LDZ2 NIP #02 ADD
+	DEI2
 	JMP2r
 
 ( page* buf* len* -- got* ; write len bytes at the current position )
@@ -54,6 +56,7 @@
 	.k-s2 LDZ2
 	.k-s1 LDZ2 NIP #0e ADD
 	DEO2
-	( success = bytes written )
-	.k-s1 LDZ2 #0002 ADD2 DEI2
+	( success = bytes written; same single-byte port rule )
+	.k-s1 LDZ2 NIP #02 ADD
+	DEI2
 	JMP2r

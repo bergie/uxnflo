@@ -58,13 +58,9 @@
 		STH2r
 		;s-copy JSR2
 		POP2
-		( open + chunks + close on out0; keep the label while
-		  computing len = wp - label )
-		.k-jt-state LDZ2 JSR2 #0390 ADD2 STH2
-		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
-		STH2r SUB2
-		NIP
-		SWP2
+		( open the REQ on out0: label = 03 NUL index.tsv NUL, len = 12 )
+		.k-jt-state LDZ2 JSR2 #0390 ADD2
+		#0c
 		#00
 		;ip-open JSR2
 		( chunk offsets: remaining = ptr - sb, offset = 0 )

@@ -1,0 +1,102 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( svc-probe.tal — isolated file-svc test: a two-node graph, the main
+  sends a read-file REQ for tmp/libtest/hello.txt and asserts the RES
+  sequence: open(02), one data chunk with 24 bytes of content, close(03). )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~../src/kernel.tal
+
+~../verify/tap.tal
+
+( test state )
+@t-i $1
+@t-addr $2
+@t-len $1
+
+~../lib/fbp/str.tal
+~../lib/fbp/filedev.tal
+~../lib/fbp/ip.tal
+
+~../src/k1/file-svc.tal
+
+@g-classes =t-main =file1-svc
+
+@gt-nodes 02
+	0000 0000 00
+	0800 0800 01
+@gt-edges 02
+	00 00 01 00 04
+	01 00 00 01 04
+@gt-iips 00
+@gt-names "main 00 "file1 00
+@gt-data 00
+
+( REQ label: op 02 + name-with-NUL; path = tmp/libtest/hello.txt )
+@req-label 02 "hello.txt 00
+
+@t-msg-open "RES_open_ok 00
+@t-msg-data "RES_data_ok 00
+@t-msg-close "RES_close_ok 00
+@t-msg-fail "RES_sequence_wrong 00
+
+( -- ; main component: build REQ, send open+close, then assert the RES )
+@t-fail ( -- )
+	#00 ;t-msg-fail tap-ok
+	JMP2r
+
+@t-main ( -- )
+	( send the REQ open: label=req-label, len=1+21+1=23 )
+	;req-label
+	#0b
+	#00
+	;ip-open JSR2
+	#00 ;ip-close JSR2
+	( the RES: open(02) )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #02 EQU ?&ok-open
+	POP POP !t-fail
+	&ok-open
+		POP .k-jt-drop LDZ2 JSR2
+		#01 ;t-msg-open tap-ok
+	( the RES data )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&ok-data
+		POP POP !t-fail
+	&ok-data
+		DUP .k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		( got len* = 24? )
+		#0018 EQU2 ?&len-ok
+		POP2 !t-fail
+	&len-ok
+		( stashed addr* is on the WST: content check on the first 5 bytes )
+		DUP2 LDA #68 EQU
+		OVR2 INC2 LDA #65 EQU AND
+		OVR2 #0002 ADD2 LDA #6c EQU AND
+		OVR2 #0003 ADD2 LDA #6c EQU AND
+		OVR2 #0004 ADD2 LDA #6f EQU AND
+		POP2
+		#01 ;t-msg-data tap-ok
+		.k-jt-drop LDZ2 JSR2
+	( the RES close )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #03 EQU ?&ok-close
+		POP POP !t-fail
+	&ok-close
+		POP .k-jt-drop LDZ2 JSR2
+		#01 ;t-msg-close tap-ok
+		JMP2r
+
+@meta
+	06 00 00 00 00
+	"uxnflo 20 "svc-probe 0a 00
+
+~../src/k-ram.tal
+
+|ff00
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena

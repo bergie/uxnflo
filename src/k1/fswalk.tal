@@ -1,7 +1,7 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( k1/fswalk.tal — file-tree walker: in0 IIP path, in1 RES, out0 REQ,
   out1 per-file substreams (open/data/close), one final close; empty files are skipped.
-)( State: +00 dir path, +40 req-label buffer, +78 path-len*, +7c listing write-ptr*, +80..17f listing, +180 entry name, +1a0 path scratch, +1e0 open flag, +1e2 name-len* )
+)( State: +00 dir path, +40 req-label buffer, +78 path-len*, +7c listing write-ptr*, +80..17f listing, +180 entry name, +1a0 path scratch, +1e0 open flag, +1e2 name-len*, +1e4 entry name*, +1e6 next entry* )
 ( Stack discipline: byte values (ip^, len^) go to the return stack
   immediately; the working stack stays short-aligned. )
 
@@ -18,21 +18,17 @@
   open(label = name at sb+0x180) data* close; emits nothing when the
   reply carried no data )
 @fswalk-forward ( -- )
-	#01 .k-jt-recv LDZ2 JSR2
-	DUP #02 EQU ?&open
-	POP POP !k-freeze
-	&open
-		POP .k-jt-drop LDZ2 JSR2
-		( clear the open flag )
-		.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
-		#00 STH2r STA
-		&chunks
-			#01 .k-jt-recv LDZ2 JSR2
-			DUP #01 EQU ?&data
-			DUP #03 EQU ?&last
-			POP POP !k-freeze
-		&data
-			POP
+	( the RES open reply was already consumed by the REQ recv; clear
+	  the substream open flag and receive the data/close tail )
+	.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
+	#00 STH2r STA
+	&chunks
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&data
+		DUP #03 EQU ?&last
+		POP POP !k-freeze
+	&data
+		POP
 			DUP STH
 			.k-jt-ipdata LDZ2 JSR2
 			( open the substream on the first chunk )
@@ -111,7 +107,8 @@
 			DUP #03 EQU ?&lclose
 			POP POP !k-freeze
 		&lchunk
-			DUP STH
+			POP
+			DUP
 			.k-jt-ipdata LDZ2 JSR2
 			#00 SWP
 			( dst = the listing write pointer at sb+0x7c )
@@ -121,7 +118,6 @@
 			POP2
 			( store the advanced write pointer )
 			.k-jt-state LDZ2 JSR2 #007c ADD2 STA2
-			STHr
 			.k-jt-drop LDZ2 JSR2
 			!&ldata
 		&lclose
@@ -136,65 +132,77 @@
 		!&walk-done
 	&entry-body
 		#0005 ADD2
-		( WST [name*] ; RS [name*, name*] )
-		DUP STH2 STH2
+		( cur in .k-s1 (no kernel calls inside the scan); WST keeps [name*] )
+		DUP2 .k-s1 STZ2
 		&scan
-			STH2kr LDA #0a EQU ?&scan-done
-			INC2r
+			.k-s1 LDZ2 LDA #0a EQU ?&scan-done
+			.k-s1 LDZ2 INC2 .k-s1 STZ2
 			!&scan
 		&scan-done
-		( WST [name*] ; RS [name*, name-end*] )
-		STH2kr #0001 SUB2 LDA #2f EQU ?&skip
-		( diff = name-end - name, stashed on the RS )
-		STH2r STH2kr SUB2
-		STH2
-		( WST [name*] ; RS [name*, diff*] )
-		#0004 LTH2 ?&skip
-		STH2kr ADD2 #0003 SUB2 LDA #2e NEQ ?&skip
-		STH2kr ADD2 #0002 SUB2 LDA #6d NEQ ?&skip
-		STH2kr ADD2 #0001 SUB2 LDA #64 NEQ ?&skip
+		( WST [name*] ; .k-s1 = name-end )
+		( stash name* and next* in the state block — k-memcpy clobbers
+		  .k-s1..s3, and the RS holds the component return frame )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2
+		STA2
+		.k-s1 LDZ2 INC2
+		.k-jt-state LDZ2 JSR2 #01e6 ADD2
+		STA2
+		( WST [] ; diff = name-end - name )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
+		.k-s1 LDZ2 SWP2 SUB2
+		( WST [diff*] )
+		( skip directories: the char before name-end == "/" )
+		.k-s1 LDZ2 #0001 SUB2 LDA #2f EQU ?&skip
+		( too short to carry an extension: skip )
+		DUP2 #0004 LTH2 ?&skip
+		( extension checks: name-end-3 = ".", -2 = m, -1 = d )
+		.k-s1 LDZ2 #0003 SUB2 LDA #2e NEQ ?&skip
+		.k-s1 LDZ2 #0002 SUB2 LDA #6d NEQ ?&skip
+		.k-s1 LDZ2 #0001 SUB2 LDA #64 NEQ ?&skip
 		!&kept
 	&skip
-		( WST [name*] ; RS [name*, diff*] — next entry at name + diff + 1 )
-		STH2kr ADD2 INC2
-		POP2r POP2r
+		( next entry from sb+0x1e6 )
+		POP
+		.k-jt-state LDZ2 JSR2 #01e6 ADD2 LDA2
 		!&entry
 	&kept
-		( copy the name into sb+0x1a0: src = name, dst, len = diff )
+		( WST [diff*] )
+		( store name-len* at sb+0x1e2 )
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2
+		STA2
+		( copy the name into sb+0x1a0: src, dst, len = diff )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #01a0 ADD2
-		STH2kr
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
 		;k-memcpy JSR2
 		POP2
-		( NUL-terminate )
+		( NUL-terminate at the returned dst-end )
 		STH2 #00 STH2r STA
-		( store name-len* at sb+0x1e2 )
-		.k-jt-state LDZ2 JSR2 #01e2 ADD2 STH2kr SWP2 STA2
 		( REQ label: op byte 02 at sb+0x40, full path copy at sb+0x41 )
 		.k-jt-state LDZ2 JSR2 #0040 ADD2 STH2
 		#02 STH2r STA
-		.k-jt-state LDZ2 JSR2 INC2
+		( copy the dir path: src = sb+0, dst = sb+0x41 )
+		.k-jt-state LDZ2 JSR2 #0040 ADD2 INC2
 		.k-jt-state LDZ2 JSR2
 		SWP2
 		;s-copy JSR2
-		( separator slash after the dir path )
-		STH2
+		( separator slash at the returned dst-end; keep a copy for INC2 )
+		DUP2 STH2
 		#2f STH2r STA
-		( name dst = sb + 1 + pathlen )
-		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2
-		.k-jt-state LDZ2 JSR2 INC2 ADD2
+		( name dst = slash-addr + 1 )
+		INC2
 		( copy the name from sb+0x1a0: src, dst, len = diff )
-		.k-jt-state LDZ2 JSR2 #01a0 ADD2
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
 		SWP2
-		STH2kr
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
 		;k-memcpy JSR2
 		POP2
 		( NUL-terminate )
 		STH2 #00 STH2r STA
 		( req len = pathlen + namelen + 3 )
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2
-		STH2kr ADD2
-		#0003 ADD2
-		NIP
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+		ADD2 #0003 ADD2 NIP
 		;fswalk-req JSR2
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #02 EQU ?&ropen
@@ -204,9 +212,13 @@
 			;fswalk-forward JSR2
 			!&skip-entry
 		&skip-entry
-			( next entry: name + diff + 1 — RS [name*, diff*] intact )
-			STH2kr ADD2 INC2
-			POP2r POP2r
+			( update next entry: name + name-len + 1 )
+			.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
+			.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+			ADD2 INC2
+			.k-jt-state LDZ2 JSR2 #01e6 ADD2
+			STA2
+			.k-jt-state LDZ2 JSR2 #01e6 ADD2 LDA2
 			!&entry
 	&walk-done
 		( close the file substream connection, then the REQ stream )

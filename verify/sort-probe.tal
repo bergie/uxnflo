@@ -1,0 +1,107 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( sort-probe.tal — isolated comp-sort test: the main sends three known
+  TSV rows on port 0, closes the stream, and collects the emitted rows
+  on port 1. The rows must arrive in sortkey order:
+  open/03-01 < open/03-02 < done/03-01. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~../src/kernel.tal
+
+~../verify/tap.tal
+
+( test state )
+@t-n $1
+@t-first $2
+@t-msgs
+
+~../lib/fbp/str.tal
+~../lib/fbp/filedev.tal
+~../lib/fbp/ip.tal
+
+~../src/k1/sort.tal
+
+@g-classes =t-main =comp-sort
+
+@gt-nodes 02
+	0000 0000 00
+	0800 0800 01
+@gt-edges 02
+	00 00 01 00 08
+	01 00 00 01 08
+@gt-iips 00
+@gt-names "main 00 "sort 00
+@gt-data 0000
+
+( row fixtures: "id<TAB>status<TAB>due<TAB>prio<TAB>title<LF>" )
+@row-a "a7b8c9d0 09 "done 09 "2026-03-01 09 "high 09 "Test 20 "one 0a 00
+@row-b "a1b2c3d4 09 "open 09 "2026-03-02 09 "low 09 "Test 20 "two 0a 00
+@row-c "b2c3d4e5 09 "open 09 "2026-03-01 09 "normal 09 "Test 20 "three 0a 00
+
+@t-main ( -- )
+	tap-init
+	#0003 tap-plan
+	( send the three rows on port 0, then close the stream )
+	;row-a #26 #00 ;ip-data JSR2
+	;row-b #26 #00 ;ip-data JSR2
+	;row-c #28 #00 ;ip-data JSR2
+	#00 .k-jt-close LDZ2 JSR2
+	( collect the three emitted rows in the expected order:
+	  open/03-01 (b2c3d4e5) first, then open/03-02 (a1b2c3d4),
+	  then done/03-01 (a7b8c9d0) )
+	;collect JSR2
+	tap-done
+	JMP2r
+
+@collect ( -- )
+	#00 ;t-n STA
+	&loop
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&data
+		DUP #03 EQU ?&close
+		( kind 00 = end of stream )
+		POP POP
+		#00 .k-jt-close LDZ2 JSR2
+		JMP2r
+	&data
+		( [ip^, kind^] )
+		POP
+		DUP STH                    ( RS [ip^]; W [ip^] )
+		.k-jt-ipdata LDZ2 JSR2     ( consumes one ip; W [addr*, len^] )
+		STH                        ( RS [ip^, len^]; W [addr*] )
+		LDA                        ( W [first-char] )
+		( first char: b/a/a in the expected order )
+		;t-n LDA #00 EQU ?&c0
+		;t-n LDA #01 EQU ?&c1
+		( n=2: expect a7b8c9d0 )
+		#61 EQU ;t-msg-r0 tap-ok
+		!&adv
+	&c0
+		#62 EQU ;t-msg-r2 tap-ok
+		!&adv
+	&c1
+		#61 EQU ;t-msg-r1 tap-ok
+	&adv
+		STHr POP                   ( drop len^ )
+		STHr                       ( pull ip^ )
+		.k-jt-drop LDZ2 JSR2
+		;t-n LDA INC ;t-n STA
+		!&loop
+	&close
+		POP .k-jt-drop LDZ2 JSR2
+		JMP2r
+
+@t-msg-r0 "row 20 "open 2f 03 2d 30 31 20 "first 00
+@t-msg-r1 "row 20 "open 2f 03 2d 30 32 20 "second 00
+@t-msg-r2 "row 20 "done 2f 03 2d 30 31 20 "last 00
+
+@meta
+	06 00 00 00 00
+	"uxnflo 20 "sort-probe 0a 00
+
+~../src/k-ram.tal
+
+|ff00
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena

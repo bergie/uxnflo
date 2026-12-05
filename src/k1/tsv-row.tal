@@ -49,6 +49,10 @@
 		SWP2
 		;k-memcpy JSR2
 		POP2 POP2
+		( field counter++ )
+		.k-jt-state LDZ2 JSR2 #00a0 ADD2 LDA INC
+		.k-jt-state LDZ2 JSR2 #00a0 ADD2
+		STA
 		STHr
 		.k-jt-drop LDZ2 JSR2
 		!&loop

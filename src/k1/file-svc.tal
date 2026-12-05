@@ -24,9 +24,9 @@
 	JMP2r
 
 ( src* len* -- ; send one data IP carrying len bytes copied from src )
-( len MUST be 1..255 )
+( len MUST be 1..255; the low byte is used )
 @file-svc-data ( src* len* -- )
-	NIP
+	SWP POP
 	#00
 	;ip-data JSR2
 	JMP2r
@@ -86,7 +86,7 @@
 			( dst = sb + 0x100 + length )
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 			#0100 ADD2
-			STH2kr ADD2
+			.k-jt-state LDZ2 JSR2 ADD2
 			STH2kr
 			;k-memcpy JSR2
 			POP2 POP2
@@ -121,32 +121,35 @@
 		STH2
 		.k-jt-state LDZ2 JSR2 #0080 ADD2
 		STH2r
+		SWP2
 		STA2
 		( reply: open(label=op) + chunks + close )
 		.k-jt-state LDZ2 JSR2 LDA
 		;file-svc-open JSR2
-		.k-jt-state LDZ2 JSR2
-		DUP2 #0100 ADD2
-		SWP2 #0080 ADD2 LDA2
-		( buf* got* )
+		( RES data: got at sb+0x80, buffer at sb+0x100 )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 		DUP2 #0000 EQU2 ?&no-data
-		DUP2 #0100 LTH2 ?&one-chunk
+		DUP2 #00ff LTH2 ?&one-chunk
 		( two chunks: 255 then got-255 )
-		STH2
-		DUP STH2
-		#00ff
-		;file-svc-data JSR2
-		STH2kr #00ff ADD2
-		POP2r
-		STH2r
-		#00ff SUB2
-		;file-svc-data JSR2
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		#00ff SWP POP
+		#00
+		;ip-data JSR2
+		.k-jt-state LDZ2 JSR2 #0100 ADD2 #00ff ADD2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2 #00ff SUB2
+		SWP2 SWP POP
+		#00
+		;ip-data JSR2
 		!&close-reply
 		&one-chunk
-		;file-svc-data JSR2
-		!&close-reply
+			.k-jt-state LDZ2 JSR2 #0100 ADD2
+			SWP2
+			SWP POP
+			#00
+			;ip-data JSR2
+			!&close-reply
 		&no-data
-		POP2 POP2
+			POP2
 		&close-reply
 		;file-svc-close JSR2
 		POP2r
