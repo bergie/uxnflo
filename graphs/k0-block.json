@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    { "id": "produce", "component": "uxnflo-test/produce" },
+    { "id": "consume", "component": "uxnflo-test/consume" }
+  ],
+  "edges": [
+    { "source": { "id": "produce", "port": "value" }, "target": { "id": "consume", "port": "value" }, "metadata": { "ring": 1 } }
+  ],
+  "inits": [
+    { "data": "cfg", "target": { "id": "produce", "port": "initial" } }
+  ]
+}

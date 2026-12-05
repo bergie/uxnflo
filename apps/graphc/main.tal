@@ -1,0 +1,58 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( graphc — the uxnflo graph compiler, as a flow.
+  Reads FBP-Protocol graph JSON plus noflo-manifest component manifests
+  through the File device, validates the graph (nodes, component labels,
+  named ports, 1:1 port wiring, ring capacities), and emits the gt tables
+  as Uxntal source, one file per worklist entry.
+  Usage: uxncli graphc.rom  (the worklist rides as the driver's IIP)
+
+  Flow: drive (worklist pairs) -> scan (JSON lexer) -> build (model,
+  validation, formatting) -> write (File2 sink); the writer signals one
+  done bracket per compiled graph.
+
+  sb layouts:
+    drive: +00 worklen +01 cursor +10 worklist copy $40
+    scan:  +00 path-len +02 cur(2) +04 line +05 in-path $40
+    build: +00 depth +01 phase +02 cur-key(2) +04 ref-node +05 ref-port
+           +06 src +07 sport +08 tgt +09 tport +0a cap +0b pool-top(2)
+           +0d (spare) +0e o-cursor(2)
+    write: +00 path-len +02 path $40 +42 w-len(2) )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0050
+@c-s1 $2 @c-s2 $2 @c-s3 $2 @c-s4 $2 @c-s5 $1
+@c-i $1 @c-j $1 @c-k $1 @c-payload $1 @d-top $2 @g-ch $1
+
+~src/kernel.tal
+~lib/fbp/str.tal
+~apps/graphc/comp-drive.tal
+~apps/graphc/comp-scan.tal
+~apps/graphc/comp-build.tal
+~apps/graphc/comp-write.tal
+~apps/graphc/emit.tal
+~apps/graphc/graph.tal
+
+@meta $1
+	( name ) "graphc 0a
+	( desc ) "uxnflo(90K) 20 "graph 20 "compiler 0a
+	( auth ) "By 20 "the 20 "uxnflo 20 "project 0a
+	( date ) "6 20 "Dec 20 "2026 0a0a
+	( . ) 01
+	( - ) 56 0050
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes
+	=graphc-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena =k-nop
+	=k-trace-ring ff
+
+@graphc-main ( -- )
+	#80 .System/state DEO
+	JMP2r
+
+~apps/graphc/ram.tal

@@ -1,0 +1,130 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( graphc/comp-drive.tal — the worklist driver.
+  in0: one IIP: the worklist, comma-separated in-path,out-path pairs.
+  in1: one open bracket per compiled graph from the writer.
+  out0: the per-task setup stream to the writer (out-path).
+  out1: the per-task command stream to the scanner (in-path).
+  The driver loops one task at a time: arm the writer, trigger the
+  scanner, await the done signal. When the worklist is exhausted it
+  sends poison-pill closes on both out ports and returns.
+
+  sb: +00 worklen(2) +02 cursor(2) +10 worklist copy $40 )
+
+@d-e-form "unexpected-drive-input 00
+
+( -- sb* ; the current state block )
+@drive-sb ( -- sb* )
+	.k-jt-state LDZ2 JSR2
+	JMP2r
+
+( -- ; the component loop )
+@comp-drive ( -- )
+	( the worklist IIP )
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #01 EQU ?&wl
+	POP POP
+	;d-e-form ;drive-fail JSR2
+	&wl
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		( the len: the val first, then the addr on top )
+		.c-j STZ ( park it )
+		.c-j LDZ #00 SWP
+		;drive-sb JSR2
+		STA2
+		( the copy into sb+10 )
+		.c-i LDZ .k-jt-ipdata LDZ2 JSR2 ( src* )
+		;drive-sb JSR2 #0010 ADD2 ( dst* )
+		;drive-sb JSR2 LDA2 ( len* )
+		;k-memcpy JSR2
+		POP2 POP2
+		( the slot is consumed: drop it )
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+	( the task loop )
+	&task
+		( the cursor ≥ the worklen? done )
+		;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+		;drive-sb JSR2 LDA2 ( len* )
+		LTH2 ?&more
+		!&poison
+		&more
+			( the in-path: from the cursor to the next comma; drive-next
+			  parks the ptr in c-s1 and the len in c-j )
+			;drive-next JSR2
+			.c-j LDZ
+			.c-s2 STZ
+			.c-s1 LDZ2
+			.c-s3 STZ2
+			( the out-path: the next comma-delimited field )
+			;drive-next JSR2
+			.c-j LDZ
+			.c-s4 STZ
+			( the out-ptr sits in c-s1 )
+			( the setup stream to the writer on out1: open, path, close )
+			;c-payload #00 #02 #03 #01 ;ip-emit JSR2
+			.c-s1 LDZ2 .c-s4 LDZ #01 #03 #01 ;ip-emit JSR2
+			;c-payload #00 #03 #03 #01 ;ip-emit JSR2
+			( the cmd stream to the scanner on out0: open, path, close )
+			;c-payload #00 #02 #03 #00 ;ip-emit JSR2
+			.c-s3 LDZ2 .c-s2 LDZ #01 #03 #00 ;ip-emit JSR2
+			;c-payload #00 #03 #03 #00 ;ip-emit JSR2
+			( await the done signal on in1: one open bracket )
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #02 EQU ?&sig
+			POP POP
+			;d-e-form ;drive-fail JSR2
+			&sig
+				POP
+				.k-jt-drop LDZ2 JSR2
+				!&task
+	&poison
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		JMP2r
+
+( -- ; extract the next comma-delimited path from sb at the cursor;
+  parks the start in c-s1 and the length in c-j, advances the cursor
+  past the comma (or to the worklist end) )
+@drive-next ( -- )
+	( the start = the cursor; the end = the next comma or the worklen )
+	;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+	.c-s1 STZ2 ( park the start )
+	#0000 .c-j STZ ( the length so far )
+	&len
+		( the byte at the cursor + c-j )
+		.c-s1 LDZ2 .c-j LDZ #00 SWP ADD2 LDA
+		DUP ?&nz
+		POP
+		( the worklist end: the cursor = the worklen )
+		;drive-sb JSR2 LDA2 ( the val )
+		;drive-sb JSR2 #0002 ADD2 ( the addr on top )
+		STA2
+		JMP2r
+		&nz
+			DUP #2c EQU ?&comma
+			POP
+			.c-j LDZ INC .c-j STZ
+			!&len
+	&comma
+		( the cursor = start + len + 1: the val first, then the addr )
+		;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+		.c-j LDZ INC #00 SWP ADD2 ( new* )
+		;drive-sb JSR2 #0002 ADD2 ( the addr on top )
+		STA2
+		( the length back to the c-j: the callers use it before the next
+		  extraction, so park the found length in c-s3 and restore the
+		  comma count... simpler: the CALLER reads c-j immediately after
+		  the call, before the next drive-next resets it )
+		( the cursor is already past the comma ✓ )
+		JMP2r
+
+( msg* -- ; print and freeze )
+@drive-fail ( msg* -- )
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+	POP2
+	#0a #19 DEO
+	!k-freeze

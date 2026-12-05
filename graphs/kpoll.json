@@ -1,0 +1,15 @@
+{
+  "nodes": [
+    { "id": "prod1", "component": "uxnflo-test/produce" },
+    { "id": "poller", "component": "uxnflo-test/poller" },
+    { "id": "prod2", "component": "uxnflo-test/produce" }
+  ],
+  "edges": [
+    { "source": { "id": "prod1", "port": "value" }, "target": { "id": "poller", "port": "value1" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "prod2", "port": "value" }, "target": { "id": "poller", "port": "value2" }, "metadata": { "ring": 4 } }
+  ],
+  "inits": [
+    { "dataHex": "0011", "target": { "id": "prod1", "port": "initial" } },
+    { "dataHex": "0022", "target": { "id": "prod2", "port": "initial" } }
+  ]
+}

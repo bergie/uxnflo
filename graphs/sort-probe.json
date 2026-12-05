@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    { "id": "main", "component": "uxnflo-test/main" },
+    { "id": "sort", "component": "uxnflo/sort" }
+  ],
+  "edges": [
+    { "source": { "id": "main", "port": "rows" }, "target": { "id": "sort", "port": "rows" }, "metadata": { "ring": 8 } },
+    { "source": { "id": "sort", "port": "index" }, "target": { "id": "main", "port": "rows" }, "metadata": { "ring": 8 } }
+  ],
+  "inits": []
+}

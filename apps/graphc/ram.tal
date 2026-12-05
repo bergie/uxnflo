@@ -1,0 +1,54 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( graphc/ram.tal — the compiler's complete RAM layout, included last.
+  Replaces src/k-ram.tal for this ROM: the config block carries the
+  kernel structure pointers, so the layout is free — four PCBs are
+  enough for the four-process compiler flow, which leaves room for the
+  compiler's own buffers above the code and below the trace ring. )
+
+|3800
+@k-pcbs $1840
+
+|5040
+@k-conn $200
+
+|5240
+@k-arrays $a0
+
+|52e0
+@k-arena $1040
+
+|6400
+@c-buf $1000
+
+|7400
+@c-str $100
+
+|7500
+@n-pool $400
+
+|7900
+@d-pool $200
+
+|7b00
+@c-hexbuf $100
+
+|7c00
+@c-wbuf $1000
+
+|8c00
+@o-buf $200
+
+|8e00
+@g-nodes $80
+
+|8e80
+@g-edges $100
+
+|8f80
+@g-iips $80
+
+|9000
+@g-regs $700
+
+|a000
+@k-trace-ring $1800

@@ -214,3 +214,22 @@ The uxnflo Level-0 kernel's blocking save/restore is built on exactly those live
 - `make check` still assembles every ROM with the vendored Drifblim fork under uxncli — the fork is a faithful syntax gate, and its output is byte-identical to the JS assembler for all suites (one trailing pad byte apart).
 - The benchmark's T-Deck target must be re-verified: if the firmware VM is the 79K rework, the kernel needs the redesign; this is now a §1.3-adjacent platform risk.
 - The `svc-probe.tal` probe is additionally excluded from `make check`: its cfg block uses the `=` rune on RAM labels (both assemblers reject it).
+
+## Session 8 — the graph compiler as a flow (WIP), and the store convention (2026-06-06)
+
+Building the graph compiler in uxnflo (`apps/graphc/`, per the user's direction that the JSON→gt-tables translation run in Uxn — the tool becomes the platform's first dev-tool utility and doubles as a pre-benchmark platform exercise). The component design: a worklist driver feeding a JSON lexer component, a builder/validator component, and a File2 writer, with the shared `ip-emit` primitive.
+
+### The Uxn store convention, settled empirically
+
+A whole session was spent chasing stores that "didn't land" before the root cause became clear: **the operand order for STA/STA2 is `[value, address]` — the value pushed first (deeper on the working stack), the address pushed second (on top)**. Zero-page stores (STZ/STZ2) take `[value, address-byte]` the same way. Empirically established with micro-ROMs under the vendored Drifblim + uxncli: `#1234 #0304 STA2` stores 0x1234 at 0x0304; `#77 #0302 STA` stores the byte; the reverse order leaves the RAM untouched. This matches every store in the proven k1 kernel code (`val … addr … STA`) and retroactively explains several earlier "garbage writes": in the K3 sorter bug hunt and elsewhere, what looked like an address corruption was this same convention being violated at the call site.
+
+Practical rules for authoring Uxntal stores (now part of the project's stack-discipline notes):
+- store: `value-expression, address-expression, STA` — never "compute the address, then the value";
+- widening a byte for short arithmetic: `#00 SWP` pushes the byte, then zero, then swaps — the short reads (hi=0, lo=value);
+- when a helper returns a short that must be stored, park it in a zp cell only if the address expression itself needs the working stack; otherwise keep the value deeper on the stack and push the address after it.
+
+### Other shakeout results this session
+
+- The uxncli VM's local-stack-pointer semantics (session 7) were confirmed again by the flow behavior: identical ROM bytes deadlock under uxncli and pass under pi-uxn. The pi-uxn VM remains the reference for all kernel development and testing.
+- Zero-page `DEI` on System/wst|rst is load-bearing mid-execution only on 80K-semantics VMs; any 79K-class core (the snapshot-at-BRK behavior) breaks the kernel's blocking save/restore. The volvelle macOS core tracks live depths (`core_live_ptr`) for its harness but deliberately keeps the ROM-facing DEI stale — so the platform hosts CANNOT run the current kernel either. The kernel either needs the save/restore redesign or the cores need a live-pointer fix; this is now a benchmark-blocking question (see the work document).
+- The compiler work surfaced: the 47-char token limit on string literals (fixed upstream in pi-uxn this session), the include-path root-relative conversion, and the assembler's `=` rune = raw-short semantics (class tables emit `=label`).

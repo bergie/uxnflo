@@ -1,0 +1,21 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( graphc/graph.tal — the compiler's own graph, hand-written as the
+  bootstrap. The tool regenerates this file from graph.json with
+  `make graphs`; the committed copy must stay byte-identical to the
+  regenerated one. )
+
+@g-classes =comp-drive =comp-scan =comp-build =comp-write
+@gt-nodes 04
+	0000 0000 00
+	0600 0600 01
+	0b00 0b00 02
+	1100 1100 03
+@gt-edges 04
+	00 00 01 00 04
+	00 01 03 00 04
+	02 00 03 01 08
+	03 00 00 01 04
+@gt-iips 01
+	00 00 01 03 df 0000
+@gt-names "drive 00 "scan 00 "build 00 "write 00
+@gt-data "graphs/k0.json, "graphs/k0.tal, "graphs/k0-block.json, "graphs/k0-block.tal, "graphs/kpoll.json, "graphs/kpoll.tal, "graphs/sort-probe.json, "graphs/sort-probe.tal, "graphs/k3.json, "graphs/k3.tal, "apps/slice1/graph.json, "apps/slice1/graph.tal

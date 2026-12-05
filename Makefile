@@ -23,7 +23,7 @@ DRIF := toolchain/drifblim.rom
 ROMS := $(filter-out test/svc-probe.tal, \
 	$(wildcard test/*-test.tal) $(wildcard test/*-probe.tal) \
 	$(wildcard test/cswitch-*.tal) test/console-probe-rom.tal \
-	apps/slice1/slice1-test.tal)
+	apps/slice1/slice1-test.tal apps/graphc/main.tal)
 
 all: check
 

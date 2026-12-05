@@ -1,0 +1,42 @@
+{
+  "nodes": [
+    { "id": "counter", "component": "uxnflo/counter" },
+    { "id": "fswalk", "component": "uxnflo/fswalk" },
+    { "id": "file1", "component": "uxnflo/file1" },
+    { "id": "parse", "component": "uxnflo/mdparse" },
+    { "id": "row", "component": "uxnflo/tsvrow" },
+    { "id": "sort", "component": "uxnflo/sort" },
+    { "id": "write", "component": "uxnflo/idxwrite" },
+    { "id": "file2", "component": "uxnflo/file2" },
+    { "id": "clock", "component": "uxnflo/clock" },
+    { "id": "toggle", "component": "uxnflo/toggle" },
+    { "id": "quickadd", "component": "uxnflo/quickadd" },
+    { "id": "file3", "component": "uxnflo/file3" },
+    { "id": "file4", "component": "uxnflo/file4" }
+  ],
+  "edges": [
+    { "source": { "id": "counter", "port": "rebuild" }, "target": { "id": "fswalk", "port": "rebuild" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "fswalk", "port": "path" }, "target": { "id": "file1", "port": "req" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "file1", "port": "data" }, "target": { "id": "fswalk", "port": "listing" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "fswalk", "port": "tasks" }, "target": { "id": "parse", "port": "file" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "parse", "port": "tasks" }, "target": { "id": "row", "port": "fields" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "row", "port": "row" }, "target": { "id": "sort", "port": "rows" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "sort", "port": "index" }, "target": { "id": "write", "port": "index" }, "metadata": { "ring": 8 } },
+    { "source": { "id": "write", "port": "write" }, "target": { "id": "file2", "port": "req" }, "metadata": { "ring": 8 } },
+    { "source": { "id": "file2", "port": "reply" }, "target": { "id": "write", "port": "reply" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "write", "port": "done" }, "target": { "id": "counter", "port": "done" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "counter", "port": "clock-req" }, "target": { "id": "clock", "port": "req" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "clock", "port": "ts" }, "target": { "id": "counter", "port": "clock" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "counter", "port": "toggle" }, "target": { "id": "toggle", "port": "cmd" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "toggle", "port": "req" }, "target": { "id": "file3", "port": "req" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "file3", "port": "reply" }, "target": { "id": "toggle", "port": "reply" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "toggle", "port": "done" }, "target": { "id": "counter", "port": "toggle-done" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "counter", "port": "quickadd" }, "target": { "id": "quickadd", "port": "cmd" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "quickadd", "port": "req" }, "target": { "id": "file4", "port": "req" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "file4", "port": "reply" }, "target": { "id": "quickadd", "port": "reply" }, "metadata": { "ring": 4 } },
+    { "source": { "id": "quickadd", "port": "done" }, "target": { "id": "counter", "port": "quickadd-done" }, "metadata": { "ring": 4 } }
+  ],
+  "inits": [
+    { "data": "tasks/personal", "target": { "id": "counter", "port": "scope" } }
+  ]
+}

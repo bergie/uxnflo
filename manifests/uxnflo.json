@@ -1,0 +1,378 @@
+{
+  "format": "noflo-manifest",
+  "version": 1,
+  "id": "uxnflo",
+  "description": "The uxnflo component library: the Level-0 kernel's bundled components (SPEC.md 5.x). Port indexes are the list positions of signature.inports/outports; the Uxntal entry label is the #fragment of path.",
+  "npm": null,
+  "loader": false,
+  "components": [
+    {
+      "name": "uxnflo/counter",
+      "path": "src/k1/counter.tal#comp-counter",
+      "type": "elementary",
+      "description": "Scripted action driver: takes the scope IIP, drives rebuilds and the toggle/quick-add actions, awaits done signals, then closes its ports (the poison pill).",
+      "signature": {
+        "inports": [
+          {
+            "name": "scope",
+            "datatype": "string"
+          },
+          {
+            "name": "done",
+            "datatype": "bang"
+          },
+          {
+            "name": "clock",
+            "datatype": "string"
+          },
+          {
+            "name": "toggle-done",
+            "datatype": "bang"
+          },
+          {
+            "name": "quickadd-done",
+            "datatype": "bang"
+          }
+        ],
+        "outports": [
+          {
+            "name": "rebuild",
+            "datatype": "string"
+          },
+          {
+            "name": "clock-req",
+            "datatype": "bang"
+          },
+          {
+            "name": "toggle",
+            "datatype": "any"
+          },
+          {
+            "name": "quickadd",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/benchdrv",
+      "path": "apps/slice1/driver.tal#comp-benchdrv",
+      "type": "elementary",
+      "description": "The benchmark slice-1 driver (discarded-before-benchmark shakedown): same port contract as uxnflo/counter.",
+      "signature": {
+        "inports": [
+          {
+            "name": "scope",
+            "datatype": "string"
+          },
+          {
+            "name": "done",
+            "datatype": "bang"
+          },
+          {
+            "name": "clock",
+            "datatype": "string"
+          },
+          {
+            "name": "toggle-done",
+            "datatype": "bang"
+          },
+          {
+            "name": "quickadd-done",
+            "datatype": "bang"
+          }
+        ],
+        "outports": [
+          {
+            "name": "rebuild",
+            "datatype": "string"
+          },
+          {
+            "name": "clock-req",
+            "datatype": "bang"
+          },
+          {
+            "name": "toggle",
+            "datatype": "any"
+          },
+          {
+            "name": "quickadd",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/fswalk",
+      "path": "src/k1/fswalk.tal#comp-fswalk",
+      "type": "elementary",
+      "description": "Directory walker: on a rebuild trigger, requests the scope listing on out0 and forwards the walker substream on out1.",
+      "signature": {
+        "inports": [
+          {
+            "name": "rebuild",
+            "datatype": "string"
+          },
+          {
+            "name": "listing",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "path",
+            "datatype": "string"
+          },
+          {
+            "name": "tasks",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/file1",
+      "path": "src/k1/file-svc.tal#file1-svc",
+      "type": "elementary",
+      "description": "File 1 boundary: serves listing read requests (REQ open/data/close in, substream out).",
+      "signature": {
+        "inports": [
+          {
+            "name": "req",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "data",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/file2",
+      "path": "src/k1/file-svc.tal#file2-svc",
+      "type": "elementary",
+      "description": "File 2 boundary: serves write requests (REQ open/data/chunks/close in, reply substream out).",
+      "signature": {
+        "inports": [
+          {
+            "name": "req",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "reply",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/file3",
+      "path": "src/k1/file-svc-ops.tal#file3-svc",
+      "type": "elementary",
+      "description": "File 3 boundary: the toggle component's task-file patching service.",
+      "signature": {
+        "inports": [
+          {
+            "name": "req",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "reply",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/file4",
+      "path": "src/k1/file-svc-ops.tal#file4-svc",
+      "type": "elementary",
+      "description": "File 4 boundary: the quick-add component's task-file creation service.",
+      "signature": {
+        "inports": [
+          {
+            "name": "req",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "reply",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/mdparse",
+      "path": "src/k1/md-parse.tal#comp-mdparse",
+      "type": "elementary",
+      "description": "Task frontmatter parser: consumes the walker's per-file substreams, emits one field substream per valid task; files with no id or an unknown status are skipped with a warning (cumulative across rebuilds).",
+      "signature": {
+        "inports": [
+          {
+            "name": "file",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "tasks",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/tsvrow",
+      "path": "src/k1/tsv-row.tal#comp-tsvrow",
+      "type": "elementary",
+      "description": "Row formatter: consumes a task's field substream (id, status, due, priority, title + close) and emits the tab-delimited row.",
+      "signature": {
+        "inports": [
+          {
+            "name": "fields",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "row",
+            "datatype": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/sort",
+      "path": "src/k1/sort.tal#comp-sort",
+      "type": "elementary",
+      "description": "Index sorter: consumes the row substream, sorts by status/due/priority (pim.md 5.2), emits the header + sorted rows as the index substream.",
+      "signature": {
+        "inports": [
+          {
+            "name": "rows",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "index",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/idxwrite",
+      "path": "src/k1/index-write.tal#comp-idxwrite",
+      "type": "elementary",
+      "description": "Index writer: consumes the index substream, assembles index.tsv, sends the write REQ on out0, consumes the write reply, and signals one rebuild-done open bracket on out1.",
+      "signature": {
+        "inports": [
+          {
+            "name": "index",
+            "datatype": "any"
+          },
+          {
+            "name": "reply",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "write",
+            "datatype": "any"
+          },
+          {
+            "name": "done",
+            "datatype": "bang"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/clock",
+      "path": "src/k1/clock-svc.tal#comp-clock",
+      "type": "elementary",
+      "description": "Clock service: on a request, replies with the formatted UTC timestamp.",
+      "signature": {
+        "inports": [
+          {
+            "name": "req",
+            "datatype": "bang"
+          }
+        ],
+        "outports": [
+          {
+            "name": "ts",
+            "datatype": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/toggle",
+      "path": "src/k1/toggle.tal#comp-toggle",
+      "type": "elementary",
+      "description": "Task toggler: on a command substream (scope, path base, timestamp), reads the task file, patches the status, sends the write REQ, consumes the reply, and signals one action-done open bracket on out1.",
+      "signature": {
+        "inports": [
+          {
+            "name": "cmd",
+            "datatype": "any"
+          },
+          {
+            "name": "reply",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "req",
+            "datatype": "any"
+          },
+          {
+            "name": "done",
+            "datatype": "bang"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/quickadd",
+      "path": "src/k1/quickadd.tal#comp-quickadd",
+      "type": "elementary",
+      "description": "Quick-add: on a command substream (scope, title, due, priority, timestamp), assigns a fresh id, builds the task file, sends the write REQ, consumes the reply, and signals one action-done open bracket on out1.",
+      "signature": {
+        "inports": [
+          {
+            "name": "cmd",
+            "datatype": "any"
+          },
+          {
+            "name": "reply",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "req",
+            "datatype": "any"
+          },
+          {
+            "name": "done",
+            "datatype": "bang"
+          }
+        ]
+      }
+    }
+  ]
+}

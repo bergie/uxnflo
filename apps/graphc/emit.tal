@@ -1,0 +1,28 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( graphc/emit.tal — the shared IP emit helper for the graphc components:
+  create a slot, copy the payload, send it. One definition, shared by
+  the scanner, builder, driver and writer. )
+
+( src* len^ kind^ type^ port^ -- ; create, copy, send )
+@ip-emit ( src len kind type port -- )
+	.c-s5 STZ ( port )
+	.c-s2 STZ ( type )
+	.c-s3 STZ ( kind )
+	.c-s4 STZ ( len )
+	.c-s1 STZ2 ( src — parked under the create args )
+	( recreate the create args: len kind type )
+	.c-s4 LDZ .c-s3 LDZ .c-s2 LDZ
+	.k-jt-create LDZ2 JSR2
+	.c-k STZ ( park the slot )
+	( the payload pointer )
+	.c-k LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+	( stack: src* payload* — the memcpy wants (src dst len) )
+	SWP2
+	.c-s4 LDZ
+	;k-memcpy JSR2
+	POP2 POP2
+	( the send: the ip deeper, the port on top )
+	.c-k LDZ
+	.c-s5 LDZ
+	.k-jt-send LDZ2 JSR2
+	JMP2r

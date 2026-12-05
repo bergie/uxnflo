@@ -1,0 +1,134 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( graphc/comp-write.tal — the output sink.
+  in0: the per-task setup stream: open, data(out-path), close.
+  in1: the text stream: data chunks then close.
+  out0: one open bracket per written file.
+  The poison-pill close on in0 (a close with no open/path) ends the
+  compiler: the writer returns without signalling.
+  The file is written once, at the text stream's close, from the RAM
+  buffer — one atomic write per compiled graph.
+
+  sb: +00 path-len +02 path $40 +42 w-len(2) )
+
+@w-e-form "unexpected-write-input 00
+
+( -- ; the component loop )
+@comp-write ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #02 EQU ?&s-open
+		DUP #03 EQU ?&s-poison
+		DUP #00 EQU ?&s-done
+		POP POP
+		;w-e-form ;write-fail JSR2
+	&s-done
+		( the setup stream closed: the compiler is done )
+		POP POP
+		JMP2r
+	&s-poison
+		POP .k-jt-drop LDZ2 JSR2
+		JMP2r
+	&s-open
+		POP .k-jt-drop LDZ2 JSR2
+		( the path: one data token )
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&s-data
+		POP POP
+		;w-e-form ;write-fail JSR2
+	&s-data
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		.c-j STZ ( len )
+		( the copy: src, dst, len — src first (deeper) )
+		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
+		#0042 .k-jt-state LDZ2 JSR2 ADD2
+		.c-j LDZ
+		;k-memcpy JSR2
+		POP2 POP2
+		( NUL-terminate the path )
+		#00
+		.k-jt-state LDZ2 JSR2 #0042 ADD2 .c-j LDZ #00 SWP ADD2
+		STA
+		( drop the consumed slot )
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		( the path is armed: the text stream may now arrive )
+		#01 .k-jt-state LDZ2 JSR2 STA
+		( the close )
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #03 EQU ?&s-close
+		POP POP
+		;w-e-form ;write-fail JSR2
+	&s-close
+		POP .k-jt-drop LDZ2 JSR2
+		!&loop
+
+( -- ; the text stream: accumulate chunks until the close, then write )
+@comp-write-text ( -- )
+	&loop
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&t-data
+		DUP #03 EQU ?&t-done
+		POP POP
+		;w-e-form ;write-fail JSR2
+	&t-done
+		POP .k-jt-drop LDZ2 JSR2
+		( write the file, then signal done )
+		;write-do JSR2
+		!&loop
+	&t-data
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		.c-j STZ ( len )
+		( the copy: src first, then the dst, then the len )
+		.c-i LDZ .k-jt-ipdata LDZ2 JSR2 ( src* )
+		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( w-len* )
+		;c-wbuf ADD2 ( dst* )
+		.c-j LDZ ( len )
+		;k-memcpy JSR2
+		POP2 POP2
+		( w-len += len: the new parked, then the store )
+		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( old* )
+		.c-j LDZ #00 SWP ADD2 ( new* )
+		.c-s1 STZ2 ( park the new )
+		.k-jt-state LDZ2 JSR2 #0042 ADD2 ( addr* )
+		.c-s1 LDZ2
+		STA2
+		( drop the consumed slot )
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		!&loop
+
+( -- ; write the accumulated buffer and signal done )
+@write-do ( -- )
+	( the path )
+	.k-jt-state LDZ2 JSR2 #0002 ADD2 ( path* )
+	#00b8 DEO2 ( File2/name )
+	( the length: the val first, then the port byte )
+	.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( len* )
+	#00ba DEO2 ( File2/length )
+	( the write: the src ptr, then the write port )
+	;c-wbuf ( src* )
+	#00ae DEO2 ( File2/write )
+	( the done signal: one open bracket on out0 )
+	#00 #02 #03 .k-jt-create LDZ2 JSR2
+	#00
+	.k-jt-send LDZ2 JSR2
+	( reset the buffer length and the path )
+	#0000
+	.k-jt-state LDZ2 JSR2 #0042 ADD2
+	STA2
+	#00
+	.k-jt-state LDZ2 JSR2
+	STA
+	JMP2r
+
+( msg* -- ; print and freeze )
+@write-fail ( msg* -- )
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+	POP2
+	#0a #19 DEO
+	!k-freeze

@@ -1,0 +1,94 @@
+{
+  "format": "noflo-manifest",
+  "version": 1,
+  "id": "uxnflo-test",
+  "description": "Test-fixture components of the uxnflo repository: the entry-point labels used by the kernel test graphs (not part of the uxnflo library proper). Poller: drains ports 0 and 2 via k-poll (port 1 unused).",
+  "npm": null,
+  "loader": false,
+  "components": [
+    {
+      "name": "uxnflo-test/produce",
+      "path": "test/k0-test.tal#comp-produce",
+      "type": "elementary",
+      "signature": {
+        "inports": [
+          {
+            "name": "initial",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "value",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo-test/consume",
+      "path": "test/k0-test.tal#comp-consume",
+      "type": "elementary",
+      "signature": {
+        "inports": [
+          {
+            "name": "value",
+            "datatype": "any"
+          }
+        ],
+        "outports": []
+      }
+    },
+    {
+      "name": "uxnflo-test/poller",
+      "path": "test/kpoll-probe.tal#comp-poller",
+      "type": "elementary",
+      "signature": {
+        "inports": [
+          {
+            "name": "value1",
+            "datatype": "any"
+          },
+          {
+            "name": "unused",
+            "datatype": "any"
+          },
+          {
+            "name": "value2",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "value",
+            "datatype": "any"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo-test/main",
+      "path": "test/sort-probe.tal#t-main",
+      "type": "elementary",
+      "description": "The sort probe's test driver; its in-port 1 receives the sorted index substream (port 0 is unused).",
+      "signature": {
+        "inports": [
+          {
+            "name": "unused",
+            "datatype": "any"
+          },
+          {
+            "name": "rows",
+            "datatype": "any"
+          }
+        ],
+        "outports": [
+          {
+            "name": "rows",
+            "datatype": "any"
+          }
+        ]
+      }
+    }
+  ]
+}
