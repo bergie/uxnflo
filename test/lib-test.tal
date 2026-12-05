@@ -49,7 +49,7 @@
 	( --- fd-read directory --- )
 	#00a0 ;f-docs ;fd-open JSR2
 	#00a0 ;r-buf #0040 ;fd-read JSR2
-	DUP2 #0000 GTH2 SWP2 POP2 ;m-dirgot tap-ok
+	DUP2 #0000 GTH2 ;m-dirgot tap-ok
 	POP2
 	;r-buf #0004 ADD2 LDA #09 EQU ;m-dirtab tap-ok
 	;r-buf #0005 ADD2 LDA #6f EQU ;m-dirname tap-ok
