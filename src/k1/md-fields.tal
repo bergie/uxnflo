@@ -1,0 +1,135 @@
+		&line-body
+			( end of frontmatter at a --- line )
+			DUP2 LDA #2d NEQ ?&parse
+			DUP2 INC2 LDA #2d NEQ ?&parse
+			DUP2 #0002 ADD2 LDA #2d NEQ ?&parse
+			POP2
+			!&fm-end
+		&parse
+			( key: copy until the colon )
+			.k-jt-state LDZ2 JSR2 #00c6 ADD2
+			#3a
+			;md-copy-until JSR2
+			( key match chain — re-fetch the key before each s-eq, since
+			  s-eq consumes both operands )
+			.k-jt-state LDZ2 JSR2 #00c6 ADD2
+			;md-k-id ;s-eq JSR2 ?&f-id
+			.k-jt-state LDZ2 JSR2 #00c6 ADD2
+			;md-k-status ;s-eq JSR2 ?&f-status
+			.k-jt-state LDZ2 JSR2 #00c6 ADD2
+			;md-k-due ;s-eq JSR2 ?&f-due
+			.k-jt-state LDZ2 JSR2 #00c6 ADD2
+			;md-k-priority ;s-eq JSR2 ?&f-priority
+			.k-jt-state LDZ2 JSR2 #00c6 ADD2
+			;md-k-title ;s-eq JSR2 ?&f-title
+			( unknown key: skip the colon, consume the value )
+			INC2
+			&usp LDAk #20 NEQ ?&us2 INC2 !&usp
+			&us2
+			.k-jt-state LDZ2 JSR2 #00d8 ADD2
+			#0a
+			;md-copy-until JSR2
+			INC2
+			!&line
+		&f-id
+			INC2
+			&isp LDAk #20 NEQ ?&is2 INC2 !&isp
+			&is2
+			.k-jt-state LDZ2 JSR2
+			#0a
+			;md-copy-until JSR2
+			.k-jt-state LDZ2 JSR2 #00c0 ADD2
+			DUP2 LDA2 #01 ORA SWP2 STA2
+			INC2
+			!&line
+		&f-status
+			INC2
+			&ssp LDAk #20 NEQ ?&ss2 INC2 !&ssp
+			&ss2
+			.k-jt-state LDZ2 JSR2 #0020 ADD2
+			#0a
+			;md-copy-until JSR2
+			.k-jt-state LDZ2 JSR2 #00c0 ADD2
+			DUP2 LDA2 #02 ORA SWP2 STA2
+			INC2
+			!&line
+		&f-due
+			INC2
+			&dsp LDAk #20 NEQ ?&ds2 INC2 !&dsp
+			&ds2
+			.k-jt-state LDZ2 JSR2 #0040 ADD2
+			#0a
+			;md-copy-until JSR2
+			.k-jt-state LDZ2 JSR2 #00c0 ADD2
+			DUP2 LDA2 #04 ORA SWP2 STA2
+			INC2
+			!&line
+		&f-priority
+			INC2
+			&psp LDAk #20 NEQ ?&ps2 INC2 !&psp
+			&ps2
+			.k-jt-state LDZ2 JSR2 #0060 ADD2
+			#0a
+			;md-copy-until JSR2
+			.k-jt-state LDZ2 JSR2 #00c0 ADD2
+			DUP2 LDA2 #08 ORA SWP2 STA2
+			INC2
+			!&line
+		&f-title
+			INC2
+			&tsp LDAk #20 NEQ ?&ts2 INC2 !&tsp
+			&ts2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2
+			#0a
+			;md-copy-until JSR2
+			.k-jt-state LDZ2 JSR2 #00c0 ADD2
+			DUP2 LDA2 #10 ORA SWP2 STA2
+			INC2
+			!&line
+		&fm-end
+		( the line pointer was already popped by line-body )
+		&data-done
+			STHr
+			.k-jt-drop LDZ2 JSR2
+			!&loop
+	&close
+		POP .k-jt-drop LDZ2 JSR2
+		( batch marker vs per-file close: the walker sends one close
+		  bracket per file after the task data, then one final close
+		  bracket with no open since the last file's close = batch end )
+		.k-jt-state LDZ2 JSR2 #00c4 ADD2 LDA
+		?&task-close
+		( batch end: forward the close bracket )
+		#00 ;ip-close JSR2
+		!&loop
+		&task-close
+		( clear the task-open flag )
+		#00
+		.k-jt-state LDZ2 JSR2 #00c4 ADD2
+		STA
+		( valid when id and status are present and the status is known )
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2 LDA2
+		DUP2 #0003 AND2 #0003 EQU2 ?&st-check
+		POP2 !&warn
+		&st-check
+			POP2
+			.k-jt-state LDZ2 JSR2 #0020 ADD2
+			;md-s-open ;s-eq JSR2 ?&st-ok
+			.k-jt-state LDZ2 JSR2 #0020 ADD2
+			;md-s-done ;s-eq JSR2 ?&st-ok
+			.k-jt-state LDZ2 JSR2 #0020 ADD2
+			;md-s-cancelled ;s-eq JSR2 ?&st-ok
+			( bad status: fall through to the warning )
+		&warn
+			.k-jt-state LDZ2 JSR2 #00c2 ADD2
+			DUP2 LDA2 INC2 SWP2 STA2
+			!&loop
+		&st-ok
+			( emit the five fields in index order, then a close )
+			#0000 ;md-emit-field JSR2
+			#0020 ;md-emit-field JSR2
+			#0040 ;md-emit-field JSR2
+			#0060 ;md-emit-field JSR2
+			#0080 ;md-emit-field JSR2
+			#00 ;ip-close JSR2
+			!&loop

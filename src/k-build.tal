@@ -4,15 +4,15 @@
 ( --- build: config gt tables -> PCBs, connections, port maps, IIP rings --- )
 
 @k-build ( -- )
-	#ff00 LDA2 LDA #08 LTH ?&nok !k-freeze
+	;k-cfg LDA2 LDA #09 LTH ?&nok !k-freeze
 	&nok
-	#ff02 LDA2 LDA #10 LTH ?&eok !k-freeze
+	;k-cfg #0002 ADD2 LDA2 LDA #10 LTH ?&eok !k-freeze
 	&eok
-	#ff04 LDA2 LDA #10 LTH ?&iok !k-freeze
+	;k-cfg #0004 ADD2 LDA2 LDA #10 LTH ?&iok !k-freeze
 	&iok
-	#ff00 LDA2 LDA .k-nc STZ
-	#ff02 LDA2 LDA .k-ec STZ
-	#ff04 LDA2 LDA .k-ic STZ
+	;k-cfg LDA2 LDA .k-nc STZ
+	;k-cfg #0002 ADD2 LDA2 LDA .k-ec STZ
+	;k-cfg #0004 ADD2 LDA2 LDA .k-ic STZ
 	#00 .k-syn STZ
 	( nodes -> PCB entries )
 	#00 .k-i STZ
@@ -20,12 +20,12 @@
 		.k-i LDZ .k-nc LDZ LTH ?&ndb !&ndd
 		&ndb
 			( rec = gt-nodes + 1 + i*5 )
-			#ff00 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
+			;k-cfg LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
 			( entry = classes[ comp-id at rec+4 ] )
 			.k-s1 LDZ2 INC2 INC2 INC2 INC2 LDA #00 SWP #0002 MUL2
-			#ff0a LDA2 ADD2 LDA2 ( entry* )
+			;k-cfg #000a ADD2 LDA2 ADD2 LDA2 ( entry* )
 			( pcb = k-pcbs + i*0x230 ; store entry at pcb+00 )
-			#ff10 LDA2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
+			;k-cfg #0010 ADD2 LDA2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
 			STA2
 			.k-i LDZ INC .k-i STZ
 			!&nd
@@ -35,7 +35,7 @@
 	&e1
 		.k-i LDZ .k-ec LDZ LTH ?&e1b !&e1d
 		&e1b
-			#ff02 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
+			;k-cfg #0002 ADD2 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
 			( outcnt at from-node becomes max of current and from-port+1 )
 			.k-s1 LDZ2 LDA .k-t STZ
 			.k-s1 LDZ2 INC2 LDA INC .k-t2 STZ
@@ -60,7 +60,7 @@
 	&i1
 		.k-i LDZ .k-ic LDZ LTH ?&i1b !&i1d
 		&i1b
-			#ff04 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
+			;k-cfg #0004 ADD2 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
 			.k-s1 LDZ2 LDA .k-t STZ
 			.k-s1 LDZ2 INC2 LDA INC .k-t2 STZ
 			.k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 LDA
@@ -97,7 +97,7 @@
 	&e2
 		.k-i LDZ .k-ec LDZ LTH ?&e2b !&e2d
 		&e2b
-			#ff02 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
+			;k-cfg #0002 ADD2 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
 			.k-p-conn LDZ2 .k-i LDZ #00 SWP #0010 MUL2 ADD2 .k-s2 STZ2
 			( cap = rec+4 ; 1..8 else freeze )
 			.k-s1 LDZ2 #0004 ADD2 LDA

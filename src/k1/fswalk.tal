@@ -6,60 +6,17 @@
   immediately; the working stack stays short-aligned. )
 
 ( len^ -- ; send one REQ: open(label = sb+0x40, len) then a close )
-@fswalk-req ( len^ -- )
-	STH
-	.k-jt-state LDZ2 JSR2 #0040 ADD2
-	STHr #00
-	;ip-open JSR2
-	#00 ;ip-close JSR2
-	JMP2r
 
-( -- ; receive one read reply on in1 and forward it downstream as
-  open(label = name at sb+0x180) data* close; emits nothing when the
-  reply carried no data )
-@fswalk-forward ( -- )
-	( the RES open reply was already consumed by the REQ recv; clear
-	  the substream open flag and receive the data/close tail )
-	.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
-	#00 STH2r STA
-	&chunks
-		#01 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&data
-		DUP #03 EQU ?&last
-		POP POP !k-freeze
-	&data
-		POP
-			DUP STH
-			.k-jt-ipdata LDZ2 JSR2
-			( open the substream on the first chunk )
-			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
-			?&skip-open
-			.k-jt-state LDZ2 JSR2 #0180 ADD2
-			.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2 NIP
-			#01
-			;ip-open JSR2
-			.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
-			#01 STH2r STA
-			&skip-open
-			( [addr*, len^] — forward the chunk )
-			#01
-			;ip-data JSR2
-			STHr
-			.k-jt-drop LDZ2 JSR2
-			!&chunks
-		&last
-			POP .k-jt-drop LDZ2 JSR2
-			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
-			?&fwd-close
-			JMP2r
-			&fwd-close
-				#01 ;ip-close JSR2
-				JMP2r
-
+~fswalk-walk.tal
 @comp-fswalk ( -- )
-	#00 .k-jt-recv LDZ2 JSR2
-	DUP #01 EQU ?&iip
-	POP POP !k-freeze
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&iip
+		( kind 00 = poison pill: end the REQ stream and the pipeline )
+		POP POP
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		JMP2r
 	&iip
 		POP
 		DUP
@@ -221,10 +178,7 @@
 			.k-jt-state LDZ2 JSR2 #01e6 ADD2 LDA2
 			!&entry
 	&walk-done
-		( close the file substream connection, then the REQ stream )
-		#01
-		.k-jt-close LDZ2 JSR2
-		#00 ;ip-close JSR2
-		#00
-		.k-jt-close LDZ2 JSR2
-		JMP2r
+		( batch marker: a close bracket on the file substream — the REQ
+		  stream stays open so the next rebuild can reuse it )
+		#01 ;ip-close JSR2
+		!&loop

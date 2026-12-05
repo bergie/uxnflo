@@ -42,10 +42,12 @@
 @t-main ( -- )
 	tap-init
 	#0003 tap-plan
-	( send the three rows on port 0, then close the stream )
+	( send the three rows on port 0, then a batch-close bracket
+	  (kind 03: triggers the rebuild+emit) followed by the stream pill )
 	;row-a #26 #00 ;ip-data JSR2
 	;row-b #26 #00 ;ip-data JSR2
 	;row-c #28 #00 ;ip-data JSR2
+	#00 ;ip-close JSR2
 	#00 .k-jt-close LDZ2 JSR2
 	( collect the three emitted rows in the expected order:
 	  open/03-01 (b2c3d4e5) first, then open/03-02 (a1b2c3d4),
@@ -102,6 +104,6 @@
 
 ~../src/k-ram.tal
 
-|ff00
+@k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
 	=k-pcbs =k-conn =k-arrays =k-arena

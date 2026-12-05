@@ -14,27 +14,8 @@
   whole request; STH2kr passes non-consuming copies to the fd- helpers.
   Byte values (ip^, len^) are stashed on the return stack immediately. )
 
-( op^ -- ; send an open bracket with a one-byte op label on port 0.
-  The label is the op byte at sb+0 )
-@file-svc-open ( op^ -- )
-	POP
-	.k-jt-state LDZ2 JSR2
-	#01 #00
-	;ip-open JSR2
-	JMP2r
 
-( src* len* -- ; send one data IP carrying len bytes copied from src )
-( len MUST be 1..255; the low byte is used )
-@file-svc-data ( src* len* -- )
-	SWP POP
-	#00
-	;ip-data JSR2
-	JMP2r
-
-( -- ; send a close bracket with an empty label on port 0 )
-@file-svc-close ( -- )
-	#00 ;ip-close JSR2
-	JMP2r
+~file-svc-ops.tal
 
 ( page* -- flag^ ; serve one request; flag = 1 when the REQ stream closed )
 @file-svc-cycle ( page* -- flag^ )
@@ -137,7 +118,7 @@
 		;ip-data JSR2
 		.k-jt-state LDZ2 JSR2 #0100 ADD2 #00ff ADD2
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2 #00ff SUB2
-		SWP2 SWP POP
+		SWP POP
 		#00
 		;ip-data JSR2
 		!&close-reply

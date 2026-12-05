@@ -32,7 +32,7 @@
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&data
 		DUP #03 EQU ?&close
-		( kind 00 = end of stream )
+		( kind 00 = poison pill )
 		POP POP
 		#00
 		.k-jt-close LDZ2 JSR2
@@ -62,6 +62,12 @@
 		!&loop
 	&close
 		POP .k-jt-drop LDZ2 JSR2
+		( batch marker: no fields pending since the last row — forward it )
+		.k-jt-state LDZ2 JSR2 #0140 ADD2 LDA
+		?&row
+		#00 ;ip-close JSR2
+		!&loop
+		&row
 		( row pointer = sb+0xc0 )
 		.k-jt-state LDZ2 JSR2 #0160 ADD2
 		.k-jt-state LDZ2 JSR2 #0142 ADD2

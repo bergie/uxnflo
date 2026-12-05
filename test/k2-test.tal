@@ -1,0 +1,189 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k2-test.tal — K2 step B: the slice-1 pipeline is re-triggerable. The
+  counter component drives three full index rebuilds (initial + two
+  re-triggers) through the same graph; every run must reach quiescence
+  and produce the golden index.tsv. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~../src/kernel.tal
+~../verify/tap.tal
+
+( test state; the golden is 0x2cf bytes so the read buffer needs $400 )
+@t-got $400
+@t-i $1
+@t-ok $1
+
+~../lib/fbp/str.tal
+~../lib/fbp/filedev.tal
+~../lib/fbp/ip.tal
+
+~../src/k1/counter.tal
+~../src/k1/file-svc.tal
+~../src/k1/fswalk.tal
+~../src/k1/md-parse.tal
+~../src/k1/tsv-row.tal
+~../src/k1/sort.tal
+~../src/k1/index-write.tal
+
+@g-classes =comp-counter =comp-fswalk =file1-svc =comp-mdparse =comp-tsvrow =comp-sort =comp-idxwrite =file2-svc
+
+@gt-nodes 08
+	0000 0000 00
+	0800 0800 01
+	0f00 0f00 02
+	1600 1600 03
+	1b00 1b00 04
+	2100 2100 05
+	2800 2800 06
+	3000 3000 07
+@gt-edges 0a
+	00 00 01 00 04
+	01 00 02 00 04
+	02 00 01 01 04
+	01 01 03 00 04
+	03 00 04 00 04
+	04 00 05 00 04
+	05 00 06 00 08
+	06 00 07 00 08
+	07 00 06 01 04
+	06 01 00 01 04
+@gt-iips 01
+	00 00 01 04 0e 0000
+@gt-names "counter 00 "fswalk 00 "file1 00 "parse 00 "row 00 "sort 00 "write 00 "file2 00
+@gt-data "tasks/personal
+
+@t-main ( -- )
+	tap-init
+	#0005 tap-plan
+	( the VM must not have frozen )
+	.System/state DEI #00 EQU ;t-msg-state tap-ok
+	( every process reached DONE )
+	#01 ;t-ok STA
+	#00 ;t-i STA
+	&st
+		;t-i LDA #08 LTH ?&stb
+		!&std
+	&stb
+		;k-pcbs ;t-i LDA #00 SWP #0610 MUL2 ADD2
+		INC2 INC2 LDA #05 EQU ?&stok
+		#00 ;t-ok STA
+	&stok
+		;t-i LDA INC ;t-i STA
+		!&st
+	&std
+	;t-ok LDA ;t-msg-done tap-ok
+	( the parser reported no malformed files )
+	;k-pcbs #0610 ADD2 #0610 ADD2 #0610 ADD2 #00c2 ADD2 LDA2 #0000 EQU2 ;t-msg-warn tap-ok
+	( every IP slot is free )
+	#01 ;t-ok STA
+	#00 ;t-i STA
+	&sl
+		;t-i LDA #10 LTH ?&slb
+		!&sld
+	&slb
+		;k-arena ;t-i LDA #00 SWP #0104 MUL2 ADD2 LDA #ff EQU ?&sf
+		#00 ;t-ok STA
+	&sf
+		;t-i LDA INC ;t-i STA
+		!&sl
+	&sld
+	;t-ok LDA ;t-msg-free tap-ok
+	( the written index matches the golden file byte-exact )
+	;ix-name #a8 DEO2
+	#0400 #aa DEO2
+	;t-got #ac DEO2
+	( flag on the return stack: the read returned exactly the golden size )
+	#a2 DEI2
+	#02cf EQU2
+	STH
+	;t-got ;ix-golden
+	#02cf STH2
+	&cmp
+		STH2kr #0000 EQU2 ?&cmpe
+		( W [got*, gold*]; read both bytes, keeping both pointers )
+		LDAk STH LDAk STHr EQU ?&cmpn
+		POP2 POP2
+		POP2r
+		#00 !&cmpd
+	&cmpn
+		SWP2 INC2 SWP2 INC2
+		STH2r #0001 SUB2 STH2
+		!&cmp
+	&cmpe
+		POP2 POP2
+		POP2r
+		#01
+	&cmpd
+		( flag2 on the working stack, flag1 on the return stack )
+		STHr AND
+		;t-msg-golden tap-ok
+	tap-done
+	JMP2r
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+
+@meta 00
+	"uxnflo-k2 00
+	01
+	56 0050
+
+@ix-golden
+	69 64 09 73 74 61 74 75 73 09 64 75 65 09 70 72
+	69 6f 72 69 74 79 09 74 69 74 6c 65 0a 66 32 61
+	33 62 34 63 35 09 6f 70 65 6e 09 32 30 32 36 2d
+	30 32 2d 32 38 09 68 69 67 68 09 43 61 75 6c 6b
+	20 73 74 61 6e 63 68 69 6f 6e 20 62 61 73 65 73
+	0a 63 33 64 34 65 35 66 36 09 6f 70 65 6e 09 32
+	30 32 36 2d 30 33 2d 30 31 09 68 69 67 68 65 73
+	74 09 52 65 6e 65 77 20 68 61 72 62 6f 72 20 62
+	65 72 74 68 20 63 6f 6e 74 72 61 63 74 0a 61 31
+	62 32 63 33 64 34 09 6f 70 65 6e 09 32 30 32 36
+	2d 30 33 2d 30 32 09 68 69 67 68 09 49 6e 73 70
+	65 63 74 20 59 61 6e 6d 61 72 20 72 61 77 2d 77
+	61 74 65 72 20 69 6d 70 65 6c 6c 65 72 0a 62 32
+	63 33 64 34 65 35 09 6f 70 65 6e 09 32 30 32 36
+	2d 30 33 2d 30 32 09 6e 6f 72 6d 61 6c 09 44 72
+	61 66 74 20 70 72 6f 76 69 73 69 6f 6e 69 6e 67
+	20 6c 69 73 74 0a 63 39 64 30 65 31 66 32 09 6f
+	70 65 6e 09 32 30 32 36 2d 30 33 2d 30 35 09 6c
+	6f 77 09 4c 61 62 65 6c 20 62 72 65 61 6b 65 72
+	20 70 61 6e 65 6c 20 70 c3 a5 20 73 76 65 6e 73
+	6b 61 0a 64 30 65 31 66 32 61 33 09 6f 70 65 6e
+	09 32 30 32 36 2d 30 33 2d 30 38 09 6e 6f 72 6d
+	61 6c 09 57 69 6e 74 65 72 69 7a 65 20 66 72 65
+	73 68 2d 77 61 74 65 72 20 73 79 73 74 65 6d 0a
+	65 35 66 36 61 37 62 38 09 6f 70 65 6e 09 32 30
+	32 36 2d 30 33 2d 31 30 09 68 69 67 68 09 42 6f
+	6f 6b 20 68 61 75 6c 2d 6f 75 74 20 73 75 72 76
+	65 79 20 73 6c 6f 74 0a 64 34 65 35 66 36 61 37
+	09 6f 70 65 6e 09 09 6c 6f 77 09 53 6f 72 74 20
+	73 70 61 72 65 20 62 69 6e 73 20 69 6e 20 6c 61
+	7a 65 72 65 74 74 65 0a 62 38 63 39 64 30 65 31
+	09 63 61 6e 63 65 6c 6c 65 64 09 32 30 32 36 2d
+	30 32 2d 31 34 09 6c 6f 77 09 4f 72 64 65 72 20
+	6e 61 75 74 69 63 61 6c 20 61 6c 6d 61 6e 61 63
+	20 32 30 32 35 0a 66 36 61 37 62 38 63 39 09 64
+	6f 6e 65 09 32 30 32 36 2d 30 32 2d 32 30 09 6e
+	6f 72 6d 61 6c 09 52 65 70 6c 61 63 65 20 67 61
+	6c 6c 65 79 20 66 61 75 63 65 74 20 77 61 73 68
+	65 72 0a 65 31 66 32 61 33 62 34 09 64 6f 6e 65
+	09 32 30 32 36 2d 30 33 2d 30 31 09 68 69 67 68
+	09 4f 72 64 65 72 20 6c 69 66 65 72 61 66 74 20
+	73 65 72 76 69 63 65 20 6b 69 74 0a 61 37 62 38
+	63 39 64 30 09 64 6f 6e 65 09 09 68 69 67 68 65
+	73 74 09 54 65 73 74 20 77 69 6e 64 76 61 6e 65
+	20 73 65 6c 66 2d 73 74 65 65 72 69 6e 67 0a 00
+
+@t-msg-state "vm 20 "state 20 3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-warn "no 20 "malformed 20 "files 00
+@t-msg-free "arena 20 "all 20 "free 00
+@t-msg-golden "golden 20 "match 00
+
+~../src/k-ram.tal

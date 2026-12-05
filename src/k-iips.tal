@@ -6,7 +6,7 @@
 	&ip
 		.k-i LDZ .k-ic LDZ LTH ?&ipb !&ipd
 		&ipb
-			#ff04 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
+			;k-cfg #0004 ADD2 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
 			( conn = inconn[ ibase[node] + port ] )
 			.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0018 ADD2 ADD2 LDA
 			.k-s1 LDZ2 INC2 LDA ADD
@@ -50,7 +50,7 @@
 						.k-s1 LDZ2 INC2 INC2 INC2 LDA .k-s2 LDZ2 INC2 INC2 STA
 						.k-s1 LDZ2 INC2 INC2 INC2 INC2 LDA .k-s2 LDZ2 INC2 INC2 INC2 STA
 						( copy payload: len bytes from gt-data+data-off to slot+4 )
-						.k-s1 LDZ2 #0005 ADD2 LDA2 #ff08 LDA2 ADD2 .k-s3 STZ2
+						.k-s1 LDZ2 #0005 ADD2 LDA2 ;k-cfg #0008 ADD2 LDA2 ADD2 .k-s3 STZ2
 						.k-s2 LDZ2 INC2 INC2 INC2 INC2 .k-d1 STZ2
 						.k-s1 LDZ2 #0004 ADD2 LDA .k-t STZ
 						&cp

@@ -1,0 +1,21 @@
+( op^ -- ; send an open bracket with a one-byte op label on port 0.
+  The label is the op byte at sb+0 )
+@file-svc-open ( op^ -- )
+	POP
+	.k-jt-state LDZ2 JSR2
+	#01 #00
+	;ip-open JSR2
+	JMP2r
+
+( src* len* -- ; send one data IP carrying len bytes copied from src )
+( len MUST be 1..255; the low byte is used )
+@file-svc-data ( src* len* -- )
+	SWP POP
+	#00
+	;ip-data JSR2
+	JMP2r
+
+( -- ; send a close bracket with an empty label on port 0 )
+@file-svc-close ( -- )
+	#00 ;ip-close JSR2
+	JMP2r

@@ -1,6 +1,6 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( uxnflo K0: kernel RAM structures. BSS-style reserves, exported to the
-  kernel through the config block at 0xff00 (see src/kernel.tal). )
+  kernel through the config block (see src/kernel.tal). )
 
 |6000 @k-pcbs $3080
 @k-conn $100

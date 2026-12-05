@@ -7,7 +7,8 @@
     - scheduler with loop-based stack save/restore (SPEC 3.9)
     - contract-violation freeze (SPEC 3.6)
 
-  ROM contract: a config block at 0xff00 (see layout below) with gt table
+  ROM contract: a config block at the @k-cfg label — placed by each ROM
+  immediately after its code so the ROM stays contiguous — with gt table
   pointers, class table, main and meta addresses, plus kernel RAM structure
   pointers (RAM lives in src/k-ram.tal or equivalent). gt tables per SPEC 9.3:
     gt-nodes: count(1), records 5B: name-off(2) comp-off(2) comp-id(1)
@@ -19,7 +20,7 @@
   Statuses: 00 INIT, 01 READY, 02 BLOCKED_SEND, 03 BLOCKED_RECV,
             04 BLOCKED_CREATE, 05 DONE, 06 FAILED.
 
-  Config block layout (0xff00):
+  Config block layout (@k-cfg):
     +00 gt-nodes* +02 gt-edges* +04 gt-iips* +06 gt-names* +08 gt-data*
     +0a class-table* +0c main* +0e meta*
     +10 k-pcbs* +12 k-conn* +14 k-arrays* +16 k-arena*
@@ -51,6 +52,7 @@
 @k-s1 $2
 @k-s2 $2
 @k-s3 $2
+@k-s4 $2
 @k-nc $1
 @k-ec $1
 @k-ic $1
@@ -65,7 +67,7 @@
 
 |0100 @k-reset ( -- )
 	( metadata pointer from config )
-	#ff0e LDA2 #06 DEO2
+	;k-cfg #000e ADD2 LDA2 #06 DEO2
 	( fill the component ABI jump table )
 	;k-create .k-jt-create STZ2
 	;k-send .k-jt-send STZ2
@@ -76,16 +78,16 @@
 	;k-state .k-jt-state STZ2
 	;k-poll .k-jt-poll STZ2
 	( kernel RAM structure pointers from config )
-	#ff10 LDA2 .k-p-pcbs STZ2
-	#ff12 LDA2 .k-p-conn STZ2
-	#ff16 LDA2 .k-p-arena STZ2
-	#ff14 LDA2 .k-p-arrays STZ2
+	;k-cfg #0010 ADD2 LDA2 .k-p-pcbs STZ2
+	;k-cfg #0012 ADD2 LDA2 .k-p-conn STZ2
+	;k-cfg #0016 ADD2 LDA2 .k-p-arena STZ2
+	;k-cfg #0014 ADD2 LDA2 .k-p-arrays STZ2
 	;k-init JSR2
 	;k-build JSR2
 	;k-sched JSR2
 @k-post ( -- )
 	( ROM main, if any )
-	#ff0c LDA2
+	;k-cfg #000c ADD2 LDA2
 	DUP2 #0000 EQU2 ?&nomain
 	JSR2
 	&nomain POP2

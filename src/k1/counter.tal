@@ -1,0 +1,63 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/counter.tal — scripted action driver (K2 slice-1 seed).
+  in0: one IIP carrying the scope path (delivered once at start).
+  in1: one open-bracket "done" signal per completed rebuild from the
+       index writer.
+  out0: the trigger IP (the scope path) per rebuild, then a poison-pill
+       stream close at the end.
+  State: +00 path (NUL-terminated) +40 path length* +42 remaining count. )
+
+( -- ; send the trigger: one data IP carrying the scope path on out0 )
+@counter-trigger ( -- )
+	.k-jt-state LDZ2 JSR2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2 LDA
+	#00
+	;ip-data JSR2
+	JMP2r
+
+@comp-counter ( -- )
+	( take the path IIP, copy it to the state block, drop the slot )
+	#00 .k-jt-recv LDZ2 JSR2
+	POP
+	DUP STH
+	.k-jt-ipdata LDZ2 JSR2
+	#00 SWP
+	.k-jt-state LDZ2 JSR2
+	SWP2
+	;k-memcpy JSR2
+	POP2 POP2
+	( path length at sb+0x40 )
+	.k-jt-state LDZ2 JSR2
+	.k-jt-state LDZ2 JSR2
+	;s-len JSR2
+	SWP2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	STA2
+	STHr
+	.k-jt-drop LDZ2 JSR2
+	( the number of rebuilds is fixed for slice 1: three )
+	#03
+	.k-jt-state LDZ2 JSR2 #0042 ADD2
+	STA
+	( first trigger )
+	;counter-trigger JSR2
+	&loop
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #02 EQU ?&done
+		POP POP !k-freeze
+		&done
+		POP .k-jt-drop LDZ2 JSR2
+		( one rebuild completed: count down and re-trigger or pill )
+		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA
+		DUP #00 EQU ?&finish
+		#01 SUB
+		.k-jt-state LDZ2 JSR2 #0042 ADD2
+		STA
+		;counter-trigger JSR2
+		!&loop
+	&finish
+		POP
+		( poison pill: close the trigger stream, ending the pipeline )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		JMP2r
