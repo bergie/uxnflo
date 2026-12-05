@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: EUPL-1.2
+// Regression runner: assembles and headlessly runs every TAP suite with
+// per-suite fixture resets, using the vendored pi-uxn harness (the 80K
+// reference VM — see docs/FINDINGS.md on the uxncli 79K incompatibility).
+// Run: node scripts/run-tests.mjs [suite ...]
+import { runTests } from '../vendor/pi-uxn/src/runner.js';
+import { execFileSync } from 'child_process';
+import path from 'path';
+import fs from 'fs';
+import url from 'url';
+
+const root = path.dirname(path.dirname(url.fileURLToPath(import.meta.url)));
+const fixturesReset = (script, dir) => {
+  execFileSync(script, [dir], { cwd: root });
+};
+fs.rmSync(path.join(root, 'tmp/ci'), { recursive: true, force: true });
+fs.mkdirSync(path.join(root, 'tmp/ci'), { recursive: true });
+
+const suites = [
+  ['test/k0-test.tal', null],
+  ['test/k0-block-test.tal', null],
+  ['test/lib-test.tal', ['test/fixtures-reset-lib.sh', 'tmp/ci/lib-test']],
+  ['test/kpoll-probe.tal', null],
+  ['test/sort-probe.tal', null],
+  ['test/k1-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k1-test']],
+  ['test/k2-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k2-test']],
+  ['test/k3-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k3-test']],
+  ['apps/slice1/slice1-test.tal', ['apps/slice1/fixtures-reset.sh', 'tmp/ci/slice1-test']],
+];
+let fail = 0;
+const only = process.argv.slice(2);
+for (const [tal, reset] of suites) {
+  if (only.length && !only.some((o) => tal.includes(o))) continue;
+  try {
+    if (reset) fixturesReset(path.join(root, reset[0]), path.join(root, reset[1]));
+    const r = await runTests(tal, {
+      workDir: reset ? path.join(root, reset[1]) : root,
+      maxCycles: 20000000,
+    });
+    console.log(
+      `${tal}: ${r.ok ? 'PASS' : 'FAIL'} assertions=${r.assertions} leaks=${r.stackLeaks} cycles=${r.cycles}${r.ok ? '' : ' ' + (r.failure ?? '')}`,
+    );
+    if (!r.ok) fail = 1;
+  } catch (e) {
+    console.log(`${tal}: ERROR ${e.message?.slice(0, 200)}`);
+    fail = 1;
+  }
+}
+process.exitCode = fail;

@@ -1,0 +1,36 @@
+{
+  "name": "@meri-imperiumi/pi-uxn",
+  "version": "0.3.1",
+  "description": "Pi extension: assemble, lint, headless-test and visually verify Uxn/Varvara ROMs in structured single-turn tool calls",
+  "license": "EUPL-1.2",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-skill",
+    "uxn",
+    "varvara"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.js"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git://github.com/bergie/pi-uxn.git"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "check": "tsc --noEmit",
+    "format": "biome format --write --use-editorconfig=true index.js src scripts test package.json tsconfig.json",
+    "update-roms": "node scripts/update-toolchain-roms.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typebox": "^1.4.7",
+    "typescript": "^5.6.0"
+  }
+}

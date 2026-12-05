@@ -1,3 +1,7 @@
 tmp/
 out.txt
 edit.state
+build/
+toolchain/
+node_modules/
+.DS_Store

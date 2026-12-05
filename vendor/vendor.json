@@ -1,0 +1,84 @@
+[
+  {
+    "name": "drifblim",
+    "version": "100r (stock, metadata-validated seed ROM)",
+    "license": "MIT",
+    "path": "vendor/drifblim.rom",
+    "source": "https://git.sr.ht/~rabbits/drifblim",
+    "sha256": "42b54e0edf91115677e063e9f2314cf61693f3b1bc96cc8557300e64b909dc0f",
+    "justification": "The 100r self-hosting assembler ROM, vendored as data; bootstraps the forked toolchain assembler (Makefile fixpoint). MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "drifblim-fork",
+    "version": "dd158c9 (include-resume)",
+    "license": "MIT",
+    "path": "scripts/drifblim/drifblim.tal",
+    "source": "../edit/scripts/drifblim/drifblim.tal",
+    "sha256": "99247a720b03409bc671121d26f81e450e15e3f71d87f93a9a2d5848e794c7ee",
+    "justification": "The include-resume fork of Drifblim maintained in the edit repository: stock Drifblim processes only the first ~include of an assembly, which every uxnflo ROM needs. Assembled to toolchain/drifblim.rom by the fixpoint rule. MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "drifblim-fork-core",
+    "version": "dd158c9 (include-resume)",
+    "license": "MIT",
+    "path": "scripts/drifblim/core.tal",
+    "source": "../edit/scripts/drifblim/core.tal",
+    "sha256": "ca5ce9223734f3ce9cd10dc6350288a6b945d853153ba3df5a475d6b2c6fd3f1",
+    "justification": "The assembler core of the include-resume Drifblim fork (see drifblim-fork). MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "drifblim-tests-m",
+    "version": "dd158c9 (include-resume)",
+    "license": "MIT",
+    "path": "vendor/drifblim-tests/m.tal",
+    "source": "../edit/vendor/drifblim/tests/m.tal",
+    "sha256": "2ef94250a9d1ccf223c7ca71cefa3d5b5dad38ebb8a415f69b6eeffc99a7eefa",
+    "justification": "The multi-include probe fixture for the forked assembler's make check (probe-include target). MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "drifblim-tests-a",
+    "version": "dd158c9 (include-resume)",
+    "license": "MIT",
+    "path": "vendor/drifblim-tests/a.tal",
+    "source": "../edit/vendor/drifblim/tests/a.tal",
+    "sha256": "8a6a463101353917624e7985afbaeee625aff518848d4e847aaf9fd4304a4a6a",
+    "justification": "Included by the probe fixture m.tal (probe-include target). MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "drifblim-tests-b",
+    "version": "dd158c9 (include-resume)",
+    "license": "MIT",
+    "path": "vendor/drifblim-tests/b.tal",
+    "source": "../edit/vendor/drifblim/tests/b.tal",
+    "sha256": "51bcd6455fac937ff7035017cd0a9b0a962957fccbacc870a72f337f369ac4f2",
+    "justification": "Included by the probe fixture m.tal (probe-include target). MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "drifblim-tests-c",
+    "version": "dd158c9 (include-resume)",
+    "license": "MIT",
+    "path": "vendor/drifblim-tests/c.tal",
+    "source": "../edit/vendor/drifblim/tests/c.tal",
+    "sha256": "e12a05278323bb43b2b9ae119219159d08fdda04544c5fc17795cf7efd8b4592",
+    "justification": "Included by the probe fixture m.tal (probe-include target). MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "drifblim-tests-d",
+    "version": "dd158c9 (include-resume)",
+    "license": "MIT",
+    "path": "vendor/drifblim-tests/d.tal",
+    "source": "../edit/vendor/drifblim/tests/d.tal",
+    "sha256": "50308207507c480c4aa4802355170666b56e7b4a44f5170be10da3d59ae7e383",
+    "justification": "Included by the probe fixture m.tal (probe-include target). MIT, EUPL-1.2 compatible."
+  },
+  {
+    "name": "pi-uxn",
+    "version": "823ceb2 (0.3.1 + oversized-token fix, reference VM for 80K semantics)",
+    "license": "EUPL-1.2",
+    "path": "vendor/pi-uxn",
+    "source": "../pi-uxn",
+    "sha256": "ab5f1617f0d4f3015d1990a547128c80e116007d69b4860808e4b6b6361d3c31",
+    "vendored-sha256": "8e8faba63b80df5bf6d34968232598d16dc9aab71dbce3f4eb5d04eea505f80c",
+    "justification": "The headless Uxn test harness (assembler, VM, TAP runner) used by scripts/run-tests.mjs. Vendored from the sibling checkout at commit 823ceb2; the uxn-ci uxncli cannot run the uxnflo kernel (79K stack-pointer snapshot semantics, docs/FINDINGS.md)."
+  }
+]
