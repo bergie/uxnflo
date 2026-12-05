@@ -20,10 +20,13 @@
 	&data
 		POP
 		STH
-		( header on the first row )
+		( header on the first row; wp starts absolute at sb )
 		.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA
 		?&nohdr
-		( append the header at the write pointer )
+		.k-jt-state LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
+		( append the header at the write pointer; s-len already yields
+		  a short length, so no widening )
 		;ix-header DUP2 ;s-len JSR2
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
 		SWP2
