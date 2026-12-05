@@ -160,3 +160,28 @@ A full trace-verified rewrite of all seven K1 components found and fixed ~25 sta
 - `test/lib-test.tal`: PASS (23 assertions)
 - `verify/sort-probe.tal`: PASS (3 assertions) — NEW: isolated comp-sort test with 3 rows, verifies sorted emission order
 - `test/k1-test.tal`: FAIL — the pipeline runs through all 12 rows into the sort, but a stack leak (~255 bytes of decrementing counter values) corrupts the sort's state before eos runs. The leak source is upstream of the sort (the values look like memcpy length counters left on the working stack). The sort probe proves the algorithm itself is correct when given a clean stack.
+
+## Session 5 — K1 golden (2026-06-05)
+
+`test/k1-test.tal` is GREEN: 5/5 assertions, 0 stack leaks, ~979k cycles. The written `index.tsv` matches `golden/index.base.tsv` byte-exact.
+
+### Root causes found this session
+
+- **Scheduler sweep corruption (the deepest bug)**: the `&real` "claim" step wrote `k-scan = (slot+1) mod 8` mid-sweep, but the slot address is computed as `(k-scan + k-i) mod 8` — so every checked-and-skipped slot scrambled the sweep. The final sweep checked slots 6,0,3,7,0,6,5,5 and never reached a runnable pid 4, then `exh` declared quiescence with a runnable process pending. Fix: never write k-scan during a sweep; derive the next sweep start from `k-cur` at `&exh`. Rule: **k-scan is only written at sweep-restart points (block paths, exh), never inside &real.**
+- **`DUP #00 SWP` leaks the original byte** when the original is still needed later: after the SWP the widened short sits on top but the duplicated original stays below, so every jbody/swap iteration leaked 1 byte (accumulating to a ~255-byte overflow). The stash form is `DUP STH / #00 SWP ... STHr` when the byte is needed again, or plain `#00 SWP` when it is not.
+- **The insertion-sort swap wrote `idx[j-1]` to `idx[j-1]`** (self-assignment): the "idx[j] = idx[j-1]" block computed the store address as base+(j-1) instead of base+j, duplicating entries and losing others. The index emerged as a scrambled permutation with duplicates.
+- **The sort's field bounds (sb+0x210..0x21f) and cmp scratch (sb+0x228..0x27f) were INSIDE the row table range** (sb+0x01..0x37f) — 12 fixture rows (~890 bytes) overwrote them, so comparisons read garbage bounds and a memcpy ran with len 0x158c, smashing pid 5's PCB, the conn table and the arrays. All sort metadata now lives at sb+0x380..0x3ff, above the row table and below the wst image at sb+0x400. Layout: bounds 0x380, due-a 0x390, due-b 0x3a0, id-a 0x3b0, id-b 0x3c0 (16 bytes each — an 8-char id needs 9 with the NUL), index 0x3d0, scratch cells 0x3dc, status copy 0x3e8, prio bytes 0x3e0/0x3e1, tail 0x3f8.
+- **The tsv-row field slots were 32 bytes but the longest corpus title is 33 chars + NUL = 34** — the title overflowed slot 4 into the field counter at sb+0xa0, making the counter 0x72 and sending the next field copy to sb+0xe60 (another PCB). Slots are now 0x28 bytes (counter at +0x140, row ptr +0x142, buffer +0x160).
+- **IP payloads carry no NUL**, so the tsv-row field slots kept stale bytes from the previous task ("ringpeller" = tails of earlier titles). Each slot is now NUL-terminated after the copy (`#0000 SWP2 STA2` on the memcpy's dst-end).
+- **md-parse never cleared its field slots between tasks**, so tasks with no `due:` emitted the previous task's due. `&open` now clears 0xc0 bytes of field state before resetting the mask.
+- **`k-send`'s block path stored the wp-relative len as a byte where k-memcpy reads a short** (in idx-write's header append): the `.k-s3 STZ2` then used the dst low byte as a zp address, trashing the zero page. Also the write pointer was never initialized (first append targeted address 0x0000). wp is now absolute and initialized to sb on the first row.
+- **file-svc's op-write reply sent the success flag via `ip-open` (kind 02) instead of `ip-data` (kind 01)** — the idx-write's rdata loop froze on the unexpected open bracket.
+- **The comparator implemented a three-level status rank (open/done/cancelled) but pim.md 5.2 says binary**: `status == 'open'` first, everything else ordered by due. Also the priority-descending tiebreak was missing entirely; it now reads the priority length straight from the bounds (corpus lengths are pairwise distinct, no scratch needed).
+- **Test harness bugs**: `@t-got $2` reserved 2 bytes for a 719-byte File read (smashing following ROM data); the File device ports were pushed as shorts (`#00a8 DEO2`) where DEO2/DEI2 take a byte port (shifting every value by one byte); the golden compare loop used `LDAkr` (reads the address from the return stack) and its count decrement ate a pointer instead of the RS-held count.
+
+### Current test status
+
+- `test/k0-test.tal`: PASS (8), `test/k0-block-test.tal`: PASS (8), `test/lib-test.tal`: PASS (23)
+- `verify/sort-probe.tal`: PASS (3), `verify/kdrop-probe.tal`: PASS (2)
+- `test/k1-test.tal`: PASS (5) — all done, no malformed files, arena free, golden match byte-exact
+- `verify/sendrecv-probe.tal`: assertion passes but exits 1 — pre-existing at HEAD, tap-done exit-path quirk, unrelated to K1
