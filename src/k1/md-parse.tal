@@ -81,9 +81,10 @@
 				.k-i LDZ INC .k-i STZ
 				!&clr
 			&clrd
-		( reset the field mask )
+		( reset the field mask — both bytes: the high byte sits at +c0,
+		  the low at +c1, and LDA2 reads the short big-endian )
 		.k-jt-state LDZ2 JSR2 #00c0 ADD2 STH2
-		#00 STH2r STA
+		#0000 STH2r STA2
 		( a task is now open; its close is the per-file close )
 		#01
 		.k-jt-state LDZ2 JSR2 #00c4 ADD2
