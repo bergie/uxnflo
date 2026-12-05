@@ -1,0 +1,77 @@
+( SPDX-License-Identifier: CC0-1.0 )
+( benchmark/uxnflo/driver.tal — slice-1 scripted driver for the benchmark.
+  SHAKEOUT ARTIFACT: authored once in the kernel session to verify the
+  platform supports the slice; discarded before the benchmark authoring
+  runs (benchmark/README.md §5 fairness rules).
+  Script: initial rebuild, toggle d4e5f6a7, rebuild, toggle a7b8c9d0,
+  rebuild, quick-add, rebuild; a poison-pill close on every out-port at
+  the end. Reuses the counter.tal helpers (cnt-*, qa-*) and sends toggle
+  commands on out2, quick-add commands on out3 — the same port wiring as
+  the k3 test graph. )
+
+( id* -- ; toggle that task: path base = scope + "/" + id, then send
+  scope, path base and timestamp as three data IPs on out2 )
+@bench-toggle ( id* -- )
+	STH2
+	( timestamp into sb+0x20 )
+	;cnt-clock JSR2
+	( path base at sb+0x40 = scope + "/" + id )
+	.k-jt-state LDZ2 JSR2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	;s-copy JSR2
+	;cnt-s-slash SWP2
+	;s-copy JSR2
+	STH2r SWP2
+	;s-copy JSR2
+	POP2
+	( scope, path base, timestamp on out2 )
+	.k-jt-state LDZ2 JSR2 #0000 ADD2
+	#02
+	;cnt-send JSR2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	#02
+	;cnt-send JSR2
+	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	#14
+	#02
+	;ip-data JSR2
+	JMP2r
+
+@comp-benchdrv ( -- )
+	( take the scope IIP, copy it to the state block, drop the slot )
+	#00 .k-jt-recv LDZ2 JSR2
+	POP
+	DUP STH
+	.k-jt-ipdata LDZ2 JSR2
+	#00 SWP
+	.k-jt-state LDZ2 JSR2
+	SWP2
+	;k-memcpy JSR2
+	POP2 POP2
+	STHr
+	.k-jt-drop LDZ2 JSR2
+	( script: base rebuild, toggle a + rebuild, toggle b + rebuild,
+	  quick-add + rebuild )
+	;cnt-trigger JSR2
+	;cnt-wait-done JSR2
+	;bench-ta ;bench-toggle JSR2
+	#03 ;cnt-wait-sig JSR2
+	;cnt-trigger JSR2
+	;cnt-wait-done JSR2
+	;bench-tb ;bench-toggle JSR2
+	#03 ;cnt-wait-sig JSR2
+	;cnt-trigger JSR2
+	;cnt-wait-done JSR2
+	;cnt-quickadd JSR2
+	#04 ;cnt-wait-sig JSR2
+	;cnt-trigger JSR2
+	;cnt-wait-done JSR2
+	( poison pills: close every mapped out-port, ending the pipeline )
+	#00 .k-jt-close LDZ2 JSR2
+	#01 .k-jt-close LDZ2 JSR2
+	#02 .k-jt-close LDZ2 JSR2
+	#03 .k-jt-close LDZ2 JSR2
+	JMP2r
+
+@bench-ta "d4e5f6a7 00
+@bench-tb "a7b8c9d0 00

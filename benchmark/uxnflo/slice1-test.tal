@@ -1,0 +1,116 @@
+( SPDX-License-Identifier: CC0-1.0 )
+( benchmark/uxnflo/slice1-test.tal — uxnflo Arm B, slice 1 shakeout.
+  SHAKEOUT ARTIFACT: authored once here to verify the uxnflo platform
+  supports the benchmark slice, then discarded before the real Arm B
+  authoring sessions (benchmark/README.md §5 fairness rules).
+  The graph is the k3 topology with the benchmark driver; acceptance is
+  benchmark/README.md §6 criteria 1-5: byte-exact goldens for the base
+  index and both toggles (read from the committed fixture files),
+  malformed files skipped with a warning count, a well-formed quick-add
+  with correct index ordering, field-wise checks on the materialized
+  files, quiescence and zero leaks.
+  The harness workDir must hold the fixture corpus plus the malformed
+  files: see benchmark/uxnflo/fixtures-reset.sh. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+( test state: zero page, above the kernel's block )
+@t-i $1
+@t-ok $1
+@t-name $2
+@t-len $2
+@t-j $2
+@t-hit $2
+@t-lit $2
+@t-n $1
+@t-snapn $1
+@t-h1 $2
+@t-h2 $2
+
+~../../src/kernel.tal
+~../../verify/tap.tal
+
+~../../lib/fbp/str.tal
+~../../lib/fbp/filedev.tal
+~../../lib/fbp/ip.tal
+
+~../../src/k1/sb-util.tal
+~../../src/k1/counter.tal
+~../../src/k1/file-svc.tal
+~../../src/k1/fswalk.tal
+~../../src/k1/md-parse.tal
+~../../src/k1/tsv-row.tal
+~../../src/k1/sort.tal
+~../../src/k1/index-write.tal
+~../../src/k1/clock-svc.tal
+~../../src/k1/toggle.tal
+~../../src/k1/quickadd.tal
+~driver.tal
+
+@g-classes =comp-benchdrv =comp-fswalk =file1-svc =comp-mdparse =comp-tsvrow =comp-sort =comp-idxwrite =file2-svc =comp-clock =comp-toggle =comp-quickadd =file3-svc =file4-svc
+
+@gt-nodes 0d
+	0000 0000 00
+	0800 0800 01
+	0f00 0f00 02
+	1600 1600 03
+	1b00 1b00 04
+	2100 2100 05
+	2800 2800 06
+	3000 3000 07
+	3800 3800 08
+	3f00 3f00 09
+	4600 4600 0a
+	4d00 4d00 0b
+	5400 5400 0c
+@gt-edges 14
+	00 00 01 00 04
+	01 00 02 00 04
+	02 00 01 01 04
+	01 01 03 00 04
+	03 00 04 00 04
+	04 00 05 00 04
+	05 00 06 00 08
+	06 00 07 00 08
+	07 00 06 01 04
+	06 01 00 01 04
+	00 01 08 00 04
+	08 00 00 02 04
+	00 02 09 00 04
+	09 00 0b 00 04
+	0b 00 09 01 04
+	09 01 00 03 04
+	00 03 0a 00 04
+	0a 00 0c 00 04
+	0c 00 0a 01 04
+	0a 01 00 04 04
+@gt-iips 01
+	00 00 01 04 0e 0000
+@gt-names "driver 00 "fswalk 00 "file1 00 "parse 00 "row 00 "sort 00 "write 00 "file2 00 "clock 00 "toggle 00 "quickadd 00 "file3 00 "file4 00
+@gt-data "tasks/personal
+~bench-checks.tal
+~bench-main.tal
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena =t-snap
+	=k-trace-ring ff
+
+@meta 00
+	"uxnflo-bench 00
+	01
+	56 0050
+
+~../../src/k-ram.tal
+
+( capture buffers in free RAM above the kernel arena (ends 0xd3e0),
+  below the trace ring (|e800) )
+|d400 @t-got $400
+|d800 @t-cap0 $380
+|db80 @t-cap1 $380
+|df00 @t-cap2 $380
+|e280 @t-cap3 $380
+|e600 @t-capl 0000 0000 0000 0000

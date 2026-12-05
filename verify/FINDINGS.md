@@ -185,3 +185,15 @@ A full trace-verified rewrite of all seven K1 components found and fixed ~25 sta
 - `verify/sort-probe.tal`: PASS (3), `verify/kdrop-probe.tal`: PASS (2)
 - `test/k1-test.tal`: PASS (5) — all done, no malformed files, arena free, golden match byte-exact
 - `verify/sendrecv-probe.tal`: assertion passes but exits 1 — pre-existing at HEAD, tap-done exit-path quirk, unrelated to K1
+
+## Session 6 — Arm B shakeout (2026-06-06)
+
+The slice-1 app was authored once as a platform shakedown (`benchmark/uxnflo/`, marked discarded-before-benchmark-authoring per benchmark/README.md §5): driver + acceptance test over the k3 topology with the benchmark fixture corpus (13 tasks incl. two malformed), byte-exact golden compares for the base index and both toggles, quick-add with ordering check, field checks on the materialized files. Final: 11/11 assertions, 0 leaks, ~5.2M cycles, 18,672 ROM bytes, all modules pass uxnlin+uxnbal.
+
+### Bugs found (this is the shakeout working as intended)
+
+- **pi-uxn assembler: oversized tokens ended pass 1 silently** (fixed upstream, pi-uxn `24b42b1` + regression `823ceb2`). The JS assembler mirrors the C uxnasm 0x2f-char token buffer, but `nextToken` signals the oversized token by returning null with `tokenError` set, and the walk loop broke on null *before* checking `tokenError` — so pass 1 ended mid-file without a diagnostic and pass 2 reported a misleading "Label unknown" for a later label. Now surfaces "Token size exceeded" with file+line like the C reference. Note for benchmark authoring: keep string literals ≤ 47 chars.
+- **md-parse: single-byte mask clear left stale bits** (fixed in `src/k1/md-fields.tal`). `&open` cleared the found-mask with `#00 STH2r STA` (one byte), but the mask is a short read big-endian via LDA2 — the low byte at +c1 kept the previous task's bits, so a file with no `id:` right after a fully-populated task passed the id+status check and was emitted with an empty id. The fix clears both bytes with `#0000 STH2r STA2`. The k1-k3 tests never caught it because their corpora had no no-id file downstream of a valid one.
+- **Warning counter semantics**: warnings are cumulative across rebuilds (the driver rebuilds re-walk the whole scope, re-parsing every file). The benchmark expectation is `malformed × rebuilds` = 2 × 4 = 8, asserted at PCB +0x09 +0xc2 (the component state block saves at PCB +0x09; a naive `pcb + 0xc2` reads PCB bookkeeping bytes instead — worth a comment in the kernel state docs).
+- **Harness workDir sandbox vs goldens**: the File device refuses paths outside the workDir, so the golden fixtures must be copied into the workDir (`benchmark/uxnflo/fixtures-reset.sh` does corpus + goldens). Benchmark suite configs need per-entry reset scripts that do the same.
+- **Trace-ring raw dump shows stale payloads**: ring records store slot pointers, and freed slots get reused, so dumping the ring after the run prints whatever now occupies the slot (task rows as "labels" of later events). Event/proc/conn structure is reliable; payload text is only reliable while the slot is still live. The flowtrace export path is unaffected (it copies payloads at record time).

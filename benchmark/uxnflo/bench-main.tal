@@ -1,0 +1,139 @@
+( -- ; snapshot hook: capture the just-written index.tsv into the next
+  per-rebuild buffer, called from index-write mid-run )
+@t-snap ( -- )
+	#00a0 ;ix-name ;fd-open JSR2
+	#00a0 ;t-got #0400 ;fd-read JSR2
+	.t-len STZ2
+	;t-got
+	;t-cap0 .t-snapn LDZ #00 SWP #0380 MUL2 ADD2
+	.t-len LDZ2
+	;k-memcpy JSR2
+	POP2 POP2
+	.t-len LDZ2
+	;t-capl .t-snapn LDZ #00 SWP #0002 MUL2 ADD2
+	STA2
+	.t-snapn LDZ INC .t-snapn STZ
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#000b tap-plan
+	( the VM must not have frozen )
+	.System/state DEI #00 EQU ;m-state tap-ok
+	( every process reached DONE )
+	#01 .t-ok STZ
+	#00 .t-i STZ
+	&st
+		.t-i LDZ #0d LTH ?&stb
+		!&std
+	&stb
+		;k-pcbs .t-i LDZ #00 SWP #0610 MUL2 ADD2
+		INC2 INC2 LDA #05 EQU ?&stok
+		#00 .t-ok STZ
+	&stok
+		.t-i LDZ INC .t-i STZ
+		!&st
+	&std
+	.t-ok LDZ ;m-done tap-ok
+	( the parser skipped exactly the two malformed fixtures )
+	;k-pcbs #0610 ADD2 #0610 ADD2 #0610 ADD2 #00cb ADD2 LDA2
+	#0008 EQU2 ;m-warn tap-ok
+	( every IP slot is free )
+	#01 .t-ok STZ
+	#00 .t-i STZ
+	&sl
+		.t-i LDZ #10 LTH ?&slb
+		!&sld
+	&slb
+		;k-arena .t-i LDZ #00 SWP #0104 MUL2 ADD2 LDA #ff EQU ?&sf
+		#00 .t-ok STZ
+	&sf
+		.t-i LDZ INC .t-i STZ
+		!&sl
+	&sld
+	.t-ok LDZ ;m-free tap-ok
+	( the initial index matches the committed base golden )
+	;t-name-gold0 #00 ;t-cmp-gold JSR2
+	;m-gold0 tap-ok
+	( after the first toggle: after-toggle-a golden )
+	;t-name-gold1 #01 ;t-cmp-gold JSR2
+	;m-gold1 tap-ok
+	( after the second toggle: after-toggle-b golden )
+	;t-name-gold2 #02 ;t-cmp-gold JSR2
+	;m-gold2 tap-ok
+	( the final index holds the quick-add row, ordered by due date
+	  between the 2026-03-10 row and the empty-due rows )
+	#00a0 ;ix-name ;fd-open JSR2
+	#00a0 ;t-got #0400 ;fd-read JSR2
+	.t-len STZ2
+	#01 .t-ok STZ
+	;t-row-prev #18 ;t-find JSR2
+	?&o1
+	#00 .t-ok STZ
+	#0000 .t-h1 STZ2
+	!&o2
+	&o1
+	.t-hit LDZ2 .t-h1 STZ2
+	&o2
+	;t-row-new #18 ;t-find JSR2
+	?&o3
+	#00 .t-ok STZ
+	#0000 .t-h2 STZ2
+	!&o4
+	&o3
+	.t-hit LDZ2 .t-h2 STZ2
+	.t-h2 LDZ2 .t-h1 LDZ2 GTH2 ?&o4
+	#00 .t-ok STZ
+	&o4
+	;t-row-next #08 ;t-find JSR2
+	?&o5
+	#00 .t-ok STZ
+	!&o6
+	&o5
+	.t-hit LDZ2 .t-h2 LDZ2 GTH2 ?&o6
+	#00 .t-ok STZ
+	&o6
+	.t-ok LDZ ;m-order tap-ok
+	( the toggled file d4e5f6a7: status done, updated_by, updated )
+	;t-name-ta ;t-read-task JSR2
+	;t-s-done #0c ;t-require JSR2
+	;t-s-by #18 ;t-require JSR2
+	;t-check-updated JSR2
+	?&ta1
+	#00 .t-ok STZ
+	&ta1
+	.t-ok LDZ ;m-ta tap-ok
+	( the toggled file a7b8c9d0: status open, updated_by, updated )
+	;t-name-tb ;t-read-task JSR2
+	;t-s-open #0c ;t-require JSR2
+	;t-s-by #18 ;t-require JSR2
+	;t-check-updated JSR2
+	?&tb1
+	#00 .t-ok STZ
+	&tb1
+	.t-ok LDZ ;m-tb tap-ok
+	( the quick-added file: id, status, updated_by, updated )
+	;t-name-new ;t-read-task JSR2
+	;t-s-newid #0c ;t-require JSR2
+	;t-s-open #0c ;t-require JSR2
+	;t-s-by #18 ;t-require JSR2
+	;t-check-updated JSR2
+	?&ad1
+	#00 .t-ok STZ
+	&ad1
+	.t-ok LDZ ;m-add tap-ok
+	tap-done
+	JMP2r
+
+@m-state "vm 20 "state 20 3d 20 30 00
+@m-done "all 20 "done 00
+@m-warn "malformed 20 "skipped 00
+@m-free "arena 20 "all 20 "free 00
+@m-gold0 "base 20 "golden 00
+@m-gold1 "toggle-a 20 "golden 00
+@m-gold2 "toggle-b 20 "golden 00
+@m-order "quickadd 20 "ordering 00
+@m-ta "toggle-a 20 "file 20 "ok 00
+@m-tb "toggle-b 20 "file 20 "ok 00
+@m-add "added 20 "file 20 "ok 00
+

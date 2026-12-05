@@ -1,0 +1,142 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( benchmark/uxnflo/bench-checks.tal — slice-1 acceptance checks. The
+  capture helpers mirror the k3 test's: per-rebuild index captures via
+  the snapshot hook, golden files read back through File 1, and
+  field-wise checks on the materialized task files. )
+
+( name* n^ -- f^ ; the n-th per-rebuild capture matches the golden
+  file read from disk (the captures live in ROM data space, the golden
+  is read into t-got) )
+@t-cmp-gold ( name* n^ -- f^ )
+	.t-n STZ
+	.t-name STZ2
+	#00a0 .t-name LDZ2 ;fd-open JSR2
+	#00a0 ;t-got #0400 ;fd-read JSR2
+	.t-len STZ2
+	( caplen = t-capl[n] )
+	;t-capl .t-n LDZ #00 SWP #0002 MUL2 ADD2 LDA2
+	.t-j STZ2
+	#01 .t-ok STZ
+	( lengths must match )
+	.t-j LDZ2 .t-len LDZ2 EQU2 ?&glen
+	#00 .t-ok STZ
+	!&gdone
+	&glen
+	#0000 .t-lit STZ2
+	&gloop
+		.t-lit LDZ2 .t-len LDZ2 LTH2 ?&gb
+		!&gdone
+		&gb
+		;t-got .t-lit LDZ2 ADD2 LDA
+		;t-cap0 .t-n LDZ #00 SWP #0380 MUL2 ADD2
+		.t-lit LDZ2 ADD2 LDA
+		EQU ?&gn
+		#00 .t-ok STZ
+		!&gdone
+		&gn
+		.t-lit LDZ2 INC2 .t-lit STZ2
+		!&gloop
+	&gdone
+	.t-ok LDZ
+	JMP2r
+
+( lit* n^ -- f^ ; does the read-back buffer contain the lit bytes?
+  the match offset is left at t-hit )
+@t-find ( lit* n^ -- f^ )
+	.t-n STZ
+	.t-lit STZ2
+	#0000 .t-j STZ2
+	&outer
+		.t-j LDZ2 .t-n LDZ #00 SWP ADD2
+		.t-len LDZ2
+		LTH2 ?&inner
+		#00
+		JMP2r
+		&inner
+		#01 .t-ok STZ
+		#00 .t-i STZ
+		&cmp
+			.t-i LDZ .t-n LDZ LTH ?&cmpb
+			!&found
+			&cmpb
+			;t-got .t-j LDZ2 ADD2
+			.t-i LDZ #00 SWP
+			ADD2 LDA
+			.t-lit LDZ2
+			.t-i LDZ #00 SWP
+			ADD2 LDA
+			EQU ?&cmpn
+			#00 .t-ok STZ
+			!&nextj
+			&cmpn
+			.t-i LDZ INC .t-i STZ
+			!&cmp
+		&found
+			.t-ok LDZ ?&yes
+			!&nextj
+			&yes
+			.t-j LDZ2 .t-hit STZ2
+			#01
+			JMP2r
+		&nextj
+		.t-j LDZ2 INC2 .t-j STZ2
+		!&outer
+
+( -- f^ ; the read-back buffer holds an updated: line whose value
+  is well-formed ISO-8601: 20 chars with T at +19 and Z at +28 )
+@t-check-updated ( -- f^ )
+	;t-s-upd #09 ;t-find JSR2
+	?&have
+	#00
+	JMP2r
+	&have
+	#01 .t-ok STZ
+	( T at hit+19, Z at hit+28 )
+	;t-got .t-hit LDZ2 #0013 ADD2 ADD2 LDA
+	#54 EQU ?&t2
+	#00 .t-ok STZ
+	&t2
+	;t-got .t-hit LDZ2 #001c ADD2 ADD2 LDA
+	#5a EQU ?&t3
+	#00 .t-ok STZ
+	&t3
+	.t-ok LDZ
+	JMP2r
+
+( name* -- f^ ; read a task file through File 1 into t-got )
+@t-read-task ( name* -- f^ )
+	.t-name STZ2
+	#00a0 .t-name LDZ2 ;fd-open JSR2
+	#00a0 ;t-got #0400 ;fd-read JSR2
+	.t-len STZ2
+	#01 .t-ok STZ
+	JMP2r
+
+( lit* n^ -- ; require the lit bytes in the read-back buffer )
+@t-require ( lit* n^ -- )
+	;t-find JSR2
+	?&r1
+	#00 .t-ok STZ
+	&r1
+	JMP2r
+
+( -- flag^ ; the caller's accumulated t-ok )
+@t-done ( -- f^ )
+	.t-ok LDZ
+	JMP2r
+
+@t-s-upd "updated: 20 00
+@t-s-by "updated_by: 20 "uxnflo-bench 00
+@t-s-done "status: 20 "done 00
+@t-s-open "status: 20 "open 00
+@t-s-newid "id: 20 "7560d62f 00
+@t-row-new "7560d62f 09 "open 09 "2026-03-15 00
+@t-row-prev "e5f6a7b8 09 "open 09 "2026-03-10 00
+@t-row-next "d4e5f6a7 00
+@t-name-base "tasks/personal/ 00
+@t-name-gold0 "golden/index.base.tsv 00
+@t-name-gold1 "golden/index.after-toggle-a.tsv 00
+@t-name-gold2 "golden/index.after-toggle-b.tsv 00
+@t-name-ta "tasks/personal/d4e5f6a7.md 00
+@t-name-tb "tasks/personal/a7b8c9d0.md 00
+@t-name-new "tasks/personal/7560d62f.md 00
