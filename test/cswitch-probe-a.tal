@@ -14,16 +14,29 @@
 	;meta #06 DEO2
 	tap-init
 	#0001 tap-plan
-	#aa #aa #aa #aa #aa #aa #aa #aa STH STH STH STH STH STH STH STH
+	#11 #22 #33 #44 #55 #66 #77 #88
 	#07d0 .cnt2 STZ2
 	&loop
-
+		;buf STA
+;buf INC2 STA
+;buf INC2 INC2 STA
+;buf INC2 INC2 INC2 STA
+;buf INC2 INC2 INC2 INC2 STA
+;buf INC2 INC2 INC2 INC2 INC2 STA
+;buf INC2 INC2 INC2 INC2 INC2 INC2 STA
+;buf INC2 INC2 INC2 INC2 INC2 INC2 INC2 STA
+;buf INC2 INC2 INC2 INC2 INC2 INC2 INC2 LDA
+;buf INC2 INC2 INC2 INC2 INC2 INC2 LDA
+;buf INC2 INC2 INC2 INC2 INC2 LDA
+;buf INC2 INC2 INC2 INC2 LDA
+;buf INC2 INC2 INC2 LDA
+;buf INC2 INC2 LDA
+;buf INC2 LDA
+		;buf LDA
 		.cnt2 LDZ2 #0001 SUB2 DUP2 .cnt2 STZ2
 		#0000 NEQ2 ?&loop
-	( the top return byte survived; drain the rest )
-	STHr #aa EQU ;m-ok tap-ok
-	STHr POP STHr POP STHr POP STHr POP STHr POP STHr POP STHr POP
-	#00 .System/rst DEO
+	#88 DUP EQU ;m-ok tap-ok
+	#00 .System/wst DEO
 	tap-done
 	BRK
 
@@ -34,4 +47,4 @@
 	01
 	56 0050
 
-~tap.tal
+~test/tap.tal

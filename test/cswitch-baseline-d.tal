@@ -7,36 +7,22 @@
 |10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-|00f0 @cnt2 $2
+|00f0 @cnt2 $2 @bp $2 @si $1 @dep $1
 |0a00 @buf $100
 
 |0100 @on-reset ( -- )
 	;meta #06 DEO2
 	tap-init
 	#0001 tap-plan
-	#11 #22 #33 #44 #55 #66 #77 #88
+	#11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44
 	#07d0 .cnt2 STZ2
 	&loop
-		;buf STA
-;buf INC2 STA
-;buf INC2 INC2 STA
-;buf INC2 INC2 INC2 STA
-;buf INC2 INC2 INC2 INC2 STA
-;buf INC2 INC2 INC2 INC2 INC2 STA
-;buf INC2 INC2 INC2 INC2 INC2 INC2 STA
-;buf INC2 INC2 INC2 INC2 INC2 INC2 INC2 STA
-;buf INC2 INC2 INC2 INC2 INC2 INC2 INC2 LDA
-;buf INC2 INC2 INC2 INC2 INC2 INC2 LDA
-;buf INC2 INC2 INC2 INC2 INC2 LDA
-;buf INC2 INC2 INC2 INC2 LDA
-;buf INC2 INC2 INC2 LDA
-;buf INC2 INC2 LDA
-;buf INC2 LDA
-		;buf LDA
-		.cnt2 LDZ2 #0001 SUB2 DUP2 .cnt2 STZ2
-		#0000 NEQ2 ?&loop
-	#88 DUP EQU ;m-ok tap-ok
+
+	.cnt2 LDZ2 #0001 SUB2 DUP2 .cnt2 STZ2
+	#0000 NEQ2 ?&loop
+	#11 DUP EQU ;m-ok tap-ok
 	#00 .System/wst DEO
+
 	tap-done
 	BRK
 
@@ -47,4 +33,4 @@
 	01
 	56 0050
 
-~tap.tal
+~test/tap.tal

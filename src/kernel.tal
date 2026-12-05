@@ -162,7 +162,7 @@
 @k-nop ( -- )
 	JMP2r
 
-~k-trace.tal
+~src/k-trace.tal
 
-~k-build.tal
-~k-sched.tal
+~src/k-build.tal
+~src/k-sched.tal

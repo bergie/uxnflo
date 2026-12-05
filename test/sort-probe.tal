@@ -7,20 +7,20 @@
 |00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-~../src/kernel.tal
+~src/kernel.tal
 
-~../verify/tap.tal
+~test/tap.tal
 
 ( test state )
 @t-n $1
 @t-first $2
 @t-msgs
 
-~../lib/fbp/str.tal
-~../lib/fbp/filedev.tal
-~../lib/fbp/ip.tal
+~lib/fbp/str.tal
+~lib/fbp/filedev.tal
+~lib/fbp/ip.tal
 
-~../src/k1/sort.tal
+~src/k1/sort.tal
 
 @g-classes =t-main =comp-sort
 
@@ -102,7 +102,7 @@
 	06 00 00 00 00
 	"uxnflo 20 "sort-probe 0a 00
 
-~../src/k-ram.tal
+~src/k-ram.tal
 
 |d400 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta

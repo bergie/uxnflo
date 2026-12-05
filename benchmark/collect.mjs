@@ -68,7 +68,11 @@ export function sourceMetrics(entryFile, root = process.cwd()) {
     for (const raw of text.split('\n')) {
       const inc = raw.trim().match(/^~(\S+)/);
       if (inc) {
-        const target = inc[1].startsWith('/') ? inc[1] : path.join(path.dirname(abs), inc[1]);
+        // resolution matches the assembler: file-relative first, then CWD
+        const target = inc[1].startsWith('/') ? inc[1]
+          : fs.existsSync(path.join(path.dirname(abs), inc[1]))
+            ? path.join(path.dirname(abs), inc[1])
+            : path.join(root, inc[1]);
         walk(target);
       }
     }

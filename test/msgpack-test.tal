@@ -8,7 +8,7 @@
 |0034 @test/ep $2
 |0036 @test/n $2
 
-~ret-zp.tal
+~test/ret-zp.tal
 |0100 @on-reset ( -- )
 	;tap-init JSR2
 	#000c ;tap-plan JSR2
@@ -158,10 +158,10 @@ BRK
 	37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 ]
 @buf $100
 
-~ret-msgpack.tal
+~test/ret-msgpack.tal
 @meta 00
 	"Msgpack 00
 	01
 	56 0050
 
-~tap.tal
+~test/tap.tal

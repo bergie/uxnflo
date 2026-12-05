@@ -101,4 +101,4 @@
 			.k-cur LDZ INC #0f AND .k-scan STZ
 			!k-post
 
-~k-abi.tal
+~src/k-abi.tal

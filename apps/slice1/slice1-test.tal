@@ -30,25 +30,25 @@
 @t-h1 $2
 @t-h2 $2
 
-~../../src/kernel.tal
-~../../verify/tap.tal
+~src/kernel.tal
+~test/tap.tal
 
-~../../lib/fbp/str.tal
-~../../lib/fbp/filedev.tal
-~../../lib/fbp/ip.tal
+~lib/fbp/str.tal
+~lib/fbp/filedev.tal
+~lib/fbp/ip.tal
 
-~../../src/k1/sb-util.tal
-~../../src/k1/counter.tal
-~../../src/k1/file-svc.tal
-~../../src/k1/fswalk.tal
-~../../src/k1/md-parse.tal
-~../../src/k1/tsv-row.tal
-~../../src/k1/sort.tal
-~../../src/k1/index-write.tal
-~../../src/k1/clock-svc.tal
-~../../src/k1/toggle.tal
-~../../src/k1/quickadd.tal
-~driver.tal
+~src/k1/sb-util.tal
+~src/k1/counter.tal
+~src/k1/file-svc.tal
+~src/k1/fswalk.tal
+~src/k1/md-parse.tal
+~src/k1/tsv-row.tal
+~src/k1/sort.tal
+~src/k1/index-write.tal
+~src/k1/clock-svc.tal
+~src/k1/toggle.tal
+~src/k1/quickadd.tal
+~apps/slice1/driver.tal
 
 @g-classes =comp-benchdrv =comp-fswalk =file1-svc =comp-mdparse =comp-tsvrow =comp-sort =comp-idxwrite =file2-svc =comp-clock =comp-toggle =comp-quickadd =file3-svc =file4-svc
 
@@ -91,8 +91,8 @@
 	00 00 01 04 0e 0000
 @gt-names "driver 00 "fswalk 00 "file1 00 "parse 00 "row 00 "sort 00 "write 00 "file2 00 "clock 00 "toggle 00 "quickadd 00 "file3 00 "file4 00
 @gt-data "tasks/personal
-~bench-checks.tal
-~bench-main.tal
+~apps/slice1/bench-checks.tal
+~apps/slice1/bench-main.tal
 
 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
@@ -104,7 +104,7 @@
 	01
 	56 0050
 
-~../../src/k-ram.tal
+~src/k-ram.tal
 
 ( capture buffers in free RAM above the kernel arena (ends 0xd3e0),
   below the trace ring (|e800) )

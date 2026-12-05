@@ -105,7 +105,7 @@
 	STH2 #00 STH2r STA
 	JMP2r
 
-~sortcmp.tal
+~src/k1/sortcmp.tal
 
 @comp-sort ( -- )
 	( tail = sb + 1 )
@@ -161,4 +161,4 @@
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 
-~sort-sort.tal
+~src/k1/sort-sort.tal

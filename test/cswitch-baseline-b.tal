@@ -14,13 +14,13 @@
 	;meta #06 DEO2
 	tap-init
 	#0001 tap-plan
-	#11 #22 #33 #44 #55 #66 #77 #88
+	#11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44
 	#07d0 .cnt2 STZ2
 	&loop
 
 		.cnt2 LDZ2 #0001 SUB2 DUP2 .cnt2 STZ2
 		#0000 NEQ2 ?&loop
-	#88 DUP EQU ;m-ok tap-ok
+	#44 DUP EQU ;m-ok tap-ok
 	#00 .System/wst DEO
 	tap-done
 	BRK
@@ -32,4 +32,4 @@
 	01
 	56 0050
 
-~tap.tal
+~test/tap.tal

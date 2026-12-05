@@ -15,7 +15,7 @@
   Byte values (ip^, len^) are stashed on the return stack immediately. )
 
 
-~file-svc-ops.tal
+~src/k1/file-svc-ops.tal
 
 ( page* -- flag^ ; serve one request; flag = 1 when the REQ stream closed )
 @file-svc-cycle ( page* -- flag^ )

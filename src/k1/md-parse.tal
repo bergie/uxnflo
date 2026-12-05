@@ -119,7 +119,7 @@
 			POP2
 			!&data-done
 
-~md-fields.tal
+~src/k1/md-fields.tal
 
 @md-k-id "id 00
 @md-k-status "status 00

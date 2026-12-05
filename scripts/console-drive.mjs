@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: EUPL-1.2
-// Driver for the Console probe ROM (verify/console-probe-rom.tal).
+// Driver for the Console probe ROM (test/console-probe-rom.tal).
 // Verifies SPEC §7.1 checklist items 3/4: binary-clean Console (including
 // 0x00 and high bytes, both directions) and the Console type/marker behavior.
 //
@@ -7,7 +7,7 @@
 // sequence (types 2/3/4). The ROM records every (type, byte) pair, echoes
 // every byte, and halts itself through System/state on the type-4 marker.
 //
-// Run: node verify/console-drive.mjs
+// Run: node scripts/console-drive.mjs
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 

@@ -202,5 +202,5 @@
 	01
 	56 0050
 
-~cobs-lib.tal
-~tap.tal
+~test/cobs-lib.tal
+~test/tap.tal

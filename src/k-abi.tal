@@ -145,4 +145,4 @@
 				.k-cpcb LDZ2 #0004 ADD2 LDA .k-t STZ
 				!&try
 
-~k-abi2.tal
+~src/k-abi2.tal

@@ -5,8 +5,8 @@
 |00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-~../src/kernel.tal
-~../verify/tap.tal
+~src/kernel.tal
+~test/tap.tal
 
 @t-csb $2
 @t-free $1
@@ -124,4 +124,4 @@
 @t-msg-s0 "node0 20 "done 00
 @t-msg-s1 "node1 20 "done 00
 
-~../src/k-ram.tal
+~src/k-ram.tal

@@ -119,7 +119,7 @@
 			.k-i LDZ INC .k-i STZ
 			!&e2
 		&e2d
-~k-iips.tal
+~src/k-iips.tal
 
 ( src* dst* len* -- dst-end* src-end* ; byte copy via kernel zp scratch )
 @k-memcpy ( src* dst* len* -- src-end* dst-end* )

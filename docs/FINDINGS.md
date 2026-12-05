@@ -197,3 +197,20 @@ The slice-1 app was authored once as a platform shakedown (`benchmark/uxnflo/`, 
 - **Warning counter semantics**: warnings are cumulative across rebuilds (the driver rebuilds re-walk the whole scope, re-parsing every file). The benchmark expectation is `malformed × rebuilds` = 2 × 4 = 8, asserted at PCB +0x09 +0xc2 (the component state block saves at PCB +0x09; a naive `pcb + 0xc2` reads PCB bookkeeping bytes instead — worth a comment in the kernel state docs).
 - **Harness workDir sandbox vs goldens**: the File device refuses paths outside the workDir, so the golden fixtures must be copied into the workDir (`benchmark/uxnflo/fixtures-reset.sh` does corpus + goldens). Benchmark suite configs need per-entry reset scripts that do the same.
 - **Trace-ring raw dump shows stale payloads**: ring records store slot pointers, and freed slots get reused, so dumping the ring after the run prints whatever now occupies the slot (task rows as "labels" of later events). Event/proc/conn structure is reliable; payload text is only reliable while the slot is still live. The flowtrace export path is unaffected (it copies payloads at record time).
+
+## Session 7 — CI setup and the uxncli 79K incompatibility (2026-06-06)
+
+The repository was reorganized after the volvelle/utility repo layout: verification probes moved from `verify/` into `test/`, verification reports into `docs/`, the slice-1 shakeout app into `apps/slice1/`, and all `~include` paths are now project-root-relative (the assembler resolution is file-relative-then-CWD, so both the vendored Drifblim fork and the JS assembler accept them).
+
+### The uxn-ci uxncli cannot run the uxnflo kernel (79K vs 80K semantics)
+
+Setting up the edit-style POSIX toolchain surfaced a VM-level incompatibility that the assembler byte-parity check hid: the vendored uxn-ci `uxncli` (the rns fork, self-reporting "Varvara(79K) Emulator, 17 Nov 2026") implements the Uxn opcode rework with the **stack pointers held in a local snapshot during eval** — `Uint8 _ptr[2] = {ptr[0], ptr[1]}` — and only writes them back to the global `ptr` at BRK. The DEI handlers (`[0x04] = system_dei_wst`, `[0x05] = system_dei_rst`) read the **global** `ptr`, so mid-vector `.System/wst DEI` / `.System/rst DEI` return the pointer as of the last BRK (0x00 inside a vector), and `.System/wst DEO` clears only the global copy, leaving the live stack untouched.
+
+The uxnflo Level-0 kernel's blocking save/restore is built on exactly those live reads: k-send/k-recv/k-create block paths drain the live stacks into the PCB image with a `DEI`-guarded `STHr`/`STA` loop, zero the stacks via `DEO`, and the scheduler restores by re-pushing image bytes. Under the 79K uxncli the save loops see empty stacks, so a blocked process resumes through whatever return frames the *previous* process left on the live return stack — `k0-block-test` runs `B0 V0 R1 k1` then lands the producer's continuation in k-recv's block path (`R0 k0`), deadlocking the ping-pong that passes byte-identically under the pi-uxn VM.
+
+**Verdict:** the kernel is correct for classic Varvara 80K semantics (live stack-pointer DEI/DEO, which the classic 100r uxn.c implements and pi-uxn reproduces) and MUST NOT be declared runnable on the 79K VM until either the VM restores live-pointer semantics or the kernel's save/restore is redesigned without them. Practical consequences:
+
+- `make test` runs the suites through the vendored pi-uxn harness (Node), not uxncli.
+- `make check` still assembles every ROM with the vendored Drifblim fork under uxncli — the fork is a faithful syntax gate, and its output is byte-identical to the JS assembler for all suites (one trailing pad byte apart).
+- The benchmark's T-Deck target must be re-verified: if the firmware VM is the 79K rework, the kernel needs the redesign; this is now a §1.3-adjacent platform risk.
+- The `svc-probe.tal` probe is additionally excluded from `make check`: its cfg block uses the `=` rune on RAM labels (both assemblers reject it).

@@ -23,24 +23,24 @@
 @t-n $1
 @t-snapn $1
 
-~../src/kernel.tal
-~../verify/tap.tal
+~src/kernel.tal
+~test/tap.tal
 
-~../lib/fbp/str.tal
-~../lib/fbp/filedev.tal
-~../lib/fbp/ip.tal
+~lib/fbp/str.tal
+~lib/fbp/filedev.tal
+~lib/fbp/ip.tal
 
-~../src/k1/sb-util.tal
-~../src/k1/counter.tal
-~../src/k1/file-svc.tal
-~../src/k1/fswalk.tal
-~../src/k1/md-parse.tal
-~../src/k1/tsv-row.tal
-~../src/k1/sort.tal
-~../src/k1/index-write.tal
-~../src/k1/clock-svc.tal
-~../src/k1/toggle.tal
-~../src/k1/quickadd.tal
+~src/k1/sb-util.tal
+~src/k1/counter.tal
+~src/k1/file-svc.tal
+~src/k1/fswalk.tal
+~src/k1/md-parse.tal
+~src/k1/tsv-row.tal
+~src/k1/sort.tal
+~src/k1/index-write.tal
+~src/k1/clock-svc.tal
+~src/k1/toggle.tal
+~src/k1/quickadd.tal
 
 @g-classes =comp-counter =comp-fswalk =file1-svc =comp-mdparse =comp-tsvrow =comp-sort =comp-idxwrite =file2-svc =comp-clock =comp-toggle =comp-quickadd =file3-svc =file4-svc
 
@@ -137,7 +137,7 @@
 	JMP2r
 
 
-~k3-checks.tal
+~test/k3-checks.tal
 
 ( -- ; snapshot hook: capture the just-written index.tsv into the
   next per-rebuild buffer, called from index-write mid-run )
@@ -175,7 +175,7 @@
 	01
 	56 0050
 
-~../src/k-ram.tal
+~src/k-ram.tal
 
 ( read-back buffer: 0x400 bytes, in free RAM above the kernel arena
   (which ends at 0xd3e0) — ROM data space stays well below 0x6000 so

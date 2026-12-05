@@ -7,7 +7,7 @@
 |10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-|00f0 @cnt2 $2
+|00f0 @cnt2 $2 @bp $2 @si $1 @dep $1
 |0a00 @buf $100
 
 |0100 @on-reset ( -- )
@@ -17,11 +17,32 @@
 	#11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44 #11 #22 #33 #44
 	#07d0 .cnt2 STZ2
 	&loop
-
-		.cnt2 LDZ2 #0001 SUB2 DUP2 .cnt2 STZ2
-		#0000 NEQ2 ?&loop
-	#44 DUP EQU ;m-ok tap-ok
+		( loop-based save: pop D bytes into buf via a running pointer )
+		;buf .bp STZ2
+		#00 .si STZ
+		&sv
+			.si LDZ .dep LDZ LTH ?&sv-body
+			!&sv-done
+			&sv-body
+				.bp LDZ2 .si LDZ ADD STA
+				.si LDZ #01 ADD .si STZ
+				!&sv
+			&sv-done
+		( loop-based restore: push buf[D-1] .. buf[0] )
+		.dep LDZ .si STZ
+		&rs
+			.si LDZ ?&rs-body
+			!&rs-done
+			&rs-body
+				.si LDZ #01 SUB DUP .si STZ
+				.bp LDZ2 .si LDZ ADD LDA
+				!&rs
+			&rs-done
+	.cnt2 LDZ2 #0001 SUB2 DUP2 .cnt2 STZ2
+	#0000 NEQ2 ?&loop
+	#11 DUP EQU ;m-ok tap-ok
 	#00 .System/wst DEO
+
 	tap-done
 	BRK
 
@@ -32,4 +53,4 @@
 	01
 	56 0050
 
-~tap.tal
+~test/tap.tal

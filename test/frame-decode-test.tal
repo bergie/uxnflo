@@ -10,7 +10,7 @@
 |10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-~ret-zp.tal
+~test/ret-zp.tal
 |0030 @mptr $2 @mlen $1 @midx $1 @mi $1 @mlen2 $1 @mtcur $2
 |0038 @got-ptr $2 @got-len $2 @got-ptr2 $2 @ft $1 @fcnt $2
 
@@ -158,5 +158,5 @@
 	01
 	56 0050
 
-~ret-msgpack.tal
-~tap.tal
+~test/ret-msgpack.tal
+~test/tap.tal

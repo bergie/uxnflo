@@ -10,8 +10,8 @@
 |b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-~../src/kernel.tal
-~../verify/tap.tal
+~src/kernel.tal
+~test/tap.tal
 
 ( test state )
 ( t-got holds the file read-back: the golden is 0x2cf bytes, so a full
@@ -21,16 +21,16 @@
 @t-i $1
 @t-ok $1
 
-~../lib/fbp/str.tal
-~../lib/fbp/filedev.tal
-~../lib/fbp/ip.tal
+~lib/fbp/str.tal
+~lib/fbp/filedev.tal
+~lib/fbp/ip.tal
 
-~../src/k1/file-svc.tal
-~../src/k1/fswalk.tal
-~../src/k1/md-parse.tal
-~../src/k1/tsv-row.tal
-~../src/k1/sort.tal
-~../src/k1/index-write.tal
+~src/k1/file-svc.tal
+~src/k1/fswalk.tal
+~src/k1/md-parse.tal
+~src/k1/tsv-row.tal
+~src/k1/sort.tal
+~src/k1/index-write.tal
 
 @g-classes =comp-fswalk =file1-svc =comp-mdparse =comp-tsvrow =comp-sort =comp-idxwrite =file2-svc
 
@@ -183,7 +183,7 @@
 @t-msg-free "arena 20 "free 00
 @t-msg-golden "golden 20 "match 00
 
-~../src/k-ram.tal
+~src/k-ram.tal
 
 |d400 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta

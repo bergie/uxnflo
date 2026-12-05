@@ -7,7 +7,7 @@
 
 ( len^ -- ; send one REQ: open(label = sb+0x40, len) then a close )
 
-~fswalk-walk.tal
+~src/k1/fswalk-walk.tal
 @comp-fswalk ( -- )
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2

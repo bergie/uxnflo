@@ -195,5 +195,5 @@
 	01
 	56 0050
 
-~file-helpers.tal
-~tap.tal
+~test/file-helpers.tal
+~test/tap.tal
