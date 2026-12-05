@@ -1,0 +1,125 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/clock-svc.tal — Datetime boundary service.
+  in0: any data IP is a timestamp request; out0: one data IP carrying
+  the current time formatted as ISO-8601 (YYYY-MM-DDTHH:MM:SSZ, 20
+  bytes). Device access stays behind the boundary so components never
+  touch Datetime directly. State: ts at sb+0x00..0x13, scratch at
+  sb+0x90..0x95. )
+
+@comp-clock ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&req
+		( kind 00 = end of stream )
+		POP POP
+		#00 .k-jt-close LDZ2 JSR2
+		JMP2r
+	&req
+		POP .k-jt-drop LDZ2 JSR2
+		;clock-emit JSR2
+		!&loop
+
+( -- ; format Datetime into sb+0x00 and send it on port 0 )
+@clock-emit ( -- )
+	( year: ports c0+0/c0+1 )
+	#c0 DEI2
+	.k-jt-state LDZ2 JSR2 #0090 ADD2 STA2
+	( thousands )
+	.k-jt-state LDZ2 JSR2 #0090 ADD2 LDA2
+	#03e8 DIV2 NIP
+	#00 SWP
+	;clock-dig JSR2
+	( hundreds: y/100 mod 10 )
+	.k-jt-state LDZ2 JSR2 #0090 ADD2 LDA2
+	#0064 DIV2
+	;clock-mod10 JSR2
+	#01 SWP
+	;clock-dig JSR2
+	( tens: y/10 mod 10 )
+	.k-jt-state LDZ2 JSR2 #0090 ADD2 LDA2
+	#000a DIV2
+	;clock-mod10 JSR2
+	#02 SWP
+	;clock-dig JSR2
+	( units: y mod 10 )
+	.k-jt-state LDZ2 JSR2 #0090 ADD2 LDA2
+	;clock-mod10 JSR2
+	#03 SWP
+	;clock-dig JSR2
+	#04 #2d ;clock-put JSR2
+	( month: the device month is 0-based )
+	#c2 DEI INC
+	#05 SWP
+	;clock-dig2 JSR2
+	#07 #2d ;clock-put JSR2
+	( day )
+	#c3 DEI
+	#08 SWP
+	;clock-dig2 JSR2
+	#0a #54 ;clock-put JSR2
+	( hour )
+	#c4 DEI
+	#0b SWP
+	;clock-dig2 JSR2
+	#0d #3a ;clock-put JSR2
+	( minute )
+	#c5 DEI
+	#0e SWP
+	;clock-dig2 JSR2
+	#10 #3a ;clock-put JSR2
+	( second )
+	#c6 DEI
+	#11 SWP
+	;clock-dig2 JSR2
+	#13 #5a ;clock-put JSR2
+	( send as one data IP on port 0 )
+	.k-jt-state LDZ2 JSR2
+	#14
+	#00
+	;ip-data JSR2
+	JMP2r
+
+( v* -- r^ ; v mod 10 )
+@clock-mod10 ( v* -- r^ )
+	DUP2 #000a DIV2 #000a MUL2 SUB2
+	NIP
+	JMP2r
+
+( off^ v^ -- ; write one decimal digit at sb+off )
+@clock-dig ( off^ v^ -- )
+	#30 ADD
+	SWP
+	#00 SWP
+	.k-jt-state LDZ2 JSR2
+	ADD2
+	STA
+	JMP2r
+
+( off^ c^ -- ; write a raw character at sb+off )
+@clock-put ( off^ c^ -- )
+	SWP
+	#00 SWP
+	.k-jt-state LDZ2 JSR2
+	ADD2
+	STA
+	JMP2r
+
+( off^ v^ -- ; write two decimal digits at sb+off, sb+off+1 )
+@clock-dig2 ( off^ v^ -- )
+	( stash v at sb+0x94, off at sb+0x95 )
+	.k-jt-state LDZ2 JSR2 #0094 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0095 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0094 ADD2 LDA
+	( d1 = v/10 )
+	DUP #0a DIV
+	.k-jt-state LDZ2 JSR2 #0092 ADD2 STA
+	( d0 = v minus v/10 times 10 )
+	DUP #0a DIV #0a MUL SUB
+	.k-jt-state LDZ2 JSR2 #0093 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0095 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0092 ADD2 LDA
+	;clock-dig JSR2
+	.k-jt-state LDZ2 JSR2 #0095 ADD2 LDA INC
+	.k-jt-state LDZ2 JSR2 #0093 ADD2 LDA
+	;clock-dig JSR2
+	JMP2r

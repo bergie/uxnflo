@@ -4,11 +4,11 @@
 @k-recv ( port -- ip kind )
 	.k-t STZ
 	( conn = inconn[ ibase[ cur ] + port ] )
-	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0018 ADD2 ADD2 LDA
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0030 ADD2 ADD2 LDA
 	.k-t LDZ ADD
 	#00 SWP .k-p-arrays LDZ2 #0060 ADD2 ADD2 LDA
 	.k-c STZ
-	.k-c LDZ #0f LTH ?&cok !k-freeze
+	.k-c LDZ #1f LTH ?&cok !k-freeze
 	&cok
 		&try
 			.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
@@ -73,7 +73,7 @@
 				.k-c LDZ .k-cpcb LDZ2 INC2 INC2 INC2 STA
 				( register on the connection so a push can wake us )
 				.k-cur LDZ .k-s1 LDZ2 #0004 ADD2 STA
-				.k-cur LDZ INC #07 AND .k-scan STZ
+				.k-cur LDZ INC #0f AND .k-scan STZ
 				!k-scanloop
 			&retry
 				.k-cpcb LDZ2 INC2 INC2 INC2 LDA .k-c STZ
@@ -91,7 +91,7 @@
 	( wake every BLOCKED_CREATE process )
 	#00 .k-i STZ
 	&w
-		.k-i LDZ #08 LTH ?&wb !&wd
+		.k-i LDZ .k-nc LDZ LTH ?&wb !&wd
 		&wb
 			.k-p-pcbs LDZ2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
 			INC2 INC2 LDA #04 EQU ?&wset !&wnext
@@ -107,12 +107,12 @@
 
 @k-close ( port -- )
 	.k-t STZ
-	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0010 ADD2 ADD2 LDA
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
 	.k-t LDZ ADD
-	#00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
+	#00 SWP .k-p-arrays LDZ2 #0040 ADD2 ADD2 LDA
 	.k-c STZ
 	( closing an unmapped out-port is a no-op: nothing downstream )
-	.k-c LDZ #0f LTH ?&close-ok
+	.k-c LDZ #1f LTH ?&close-ok
 	JMP2r
 	&close-ok
 	.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2

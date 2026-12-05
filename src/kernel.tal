@@ -105,7 +105,7 @@
 	&om
 		.k-i LDZ #40 LTH ?&omb !&omd
 		&omb
-			#ff .k-p-arrays LDZ2 #0020 ADD2 .k-i LDZ #00 SWP ADD2 STA
+			#ff .k-p-arrays LDZ2 #0040 ADD2 .k-i LDZ #00 SWP ADD2 STA
 			#ff .k-p-arrays LDZ2 #0060 ADD2 .k-i LDZ #00 SWP ADD2 STA
 			.k-i LDZ INC .k-i STZ
 			!&om

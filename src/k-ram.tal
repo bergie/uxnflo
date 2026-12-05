@@ -2,7 +2,7 @@
 ( uxnflo K0: kernel RAM structures. BSS-style reserves, exported to the
   kernel through the config block (see src/kernel.tal). )
 
-|6000 @k-pcbs $3080
-@k-conn $100
+|6000 @k-pcbs $6100
+@k-conn $200
 @k-arrays $a0
 @k-arena $1040

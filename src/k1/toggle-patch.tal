@@ -1,0 +1,162 @@
+( -- ; rebuild sb+0x100 into sb+0x280 with the three patched fields )
+@t-patch ( -- )
+	#0000
+	.k-jt-state LDZ2 JSR2 #0082 ADD2
+	STA2
+	.k-jt-state LDZ2 JSR2 #0280 ADD2
+	.k-jt-state LDZ2 JSR2 #0084 ADD2
+	STA2
+	.k-jt-state LDZ2 JSR2 #0100 ADD2
+	.k-jt-state LDZ2 JSR2 #0086 ADD2
+	STA2
+	&line
+		( src >= read end ? done )
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+		ADD2
+		LTH2 ?&body
+		!&done
+		&body
+		( find the line end: scan to 0x0a or the read end )
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #008a ADD2 STA2
+		&scan
+			.k-jt-state LDZ2 JSR2 #008a ADD2 LDA2
+			.k-jt-state LDZ2 JSR2 #0100 ADD2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+			ADD2
+			LTH2 ?&sc2
+			!&scanend
+			&sc2
+			.k-jt-state LDZ2 JSR2 #008a ADD2 LDA2
+			LDA #0a EQU ?&scanend
+			.k-jt-state LDZ2 JSR2 #008a ADD2 LDA2 INC2
+			.k-jt-state LDZ2 JSR2 #008a ADD2 STA2
+			!&scan
+		&scanend
+		( status line: flip the value )
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+		;t-k-status #08
+		;sb-memlit JSR2
+		?&st
+		( updated line: substitute the timestamp )
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+		;t-k-upd #09
+		;sb-memlit JSR2
+		?&upd
+		( updated_by line: fixed replacement )
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+		;t-k-by #0c
+		;sb-memlit JSR2
+		?&by
+		( any other line: copy verbatim )
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #008a ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+		SUB2
+		NIP
+		;sb-append JSR2
+		;t-s-lf #01
+		;sb-append JSR2
+		!&adv
+		&st
+			;t-k-status #08
+			;sb-append JSR2
+			( value == "done" ? emit "open" : emit "done" )
+			.k-jt-state LDZ2 JSR2 #0086 ADD2 LDA2
+			#0008 ADD2
+			;t-k-done #04
+			;sb-memlit JSR2
+			?&st-open
+			;t-k-done #04
+			;sb-append JSR2
+			!&st-lf
+			&st-open
+				;t-k-open #04
+				;sb-append JSR2
+			&st-lf
+			;t-s-lf #01
+			;sb-append JSR2
+			!&adv
+		&upd
+			;t-k-upd #09
+			;sb-append JSR2
+			.k-jt-state LDZ2 JSR2 #0020 ADD2
+			#14
+			;sb-append JSR2
+			;t-s-lf #01
+			;sb-append JSR2
+			!&adv
+		&by
+			;t-k-by2 #19
+			;sb-append JSR2
+		&adv
+		( src = eol + 1 )
+		.k-jt-state LDZ2 JSR2 #008a ADD2 LDA2 INC2
+		.k-jt-state LDZ2 JSR2 #0086 ADD2 STA2
+		!&line
+		&done
+	JMP2r
+
+( -- ; send the write REQ: open(03 ^ name) + content chunks + close )
+@t-req-write ( -- )
+	#03 ;t-req-open JSR2
+	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
+	DUP2 #0000 EQU2 ?&nodata
+	DUP2 #00ff GTH2 ?&two
+	( one chunk: up to 255 bytes )
+	.k-jt-state LDZ2 JSR2 #0280 ADD2
+	SWP2
+	SWP POP
+	#00
+	;ip-data JSR2
+	!&wclose
+	&two
+		( 255 bytes then the remainder )
+		.k-jt-state LDZ2 JSR2 #0280 ADD2
+		#ff
+		#00
+		;ip-data JSR2
+		.k-jt-state LDZ2 JSR2 #0280 ADD2
+		#00ff ADD2
+		.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
+		#00ff SUB2
+		SWP2
+		SWP POP
+		#00
+		;ip-data JSR2
+	!&wclose
+	&nodata
+		POP2
+	&wclose
+	#00 ;ip-close JSR2
+	JMP2r
+
+( -- ; consume a write reply: open + success byte + close )
+@t-drain-write ( -- )
+	&loop
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #02 EQU ?&wopen
+		DUP #01 EQU ?&wdata
+		DUP #03 EQU ?&wclose2
+		POP POP !k-freeze
+		&wopen
+			POP .k-jt-drop LDZ2 JSR2
+			!&loop
+		&wdata
+			POP .k-jt-drop LDZ2 JSR2
+			!&loop
+		&wclose2
+			POP .k-jt-drop LDZ2 JSR2
+			JMP2r
+
+@t-s-md ".md 00
+@t-s-lf 0a 00
+@t-k-status "status: 20 00
+@t-k-upd "updated: 20 00
+@t-k-by "updated_by: 20 00
+@t-k-by2 "updated_by: 20 "uxnflo-bench 0a 00
+@t-k-done "done 00
+@t-k-open "open 00
+

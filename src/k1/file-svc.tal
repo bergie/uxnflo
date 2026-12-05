@@ -154,15 +154,14 @@
 		.k-jt-state LDZ2 JSR2 #0100 ADD2
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 		;fd-write JSR2
-		STH2
-		( flush: re-write the name, which closes and flushes )
+		( got* stays on the working stack; flush: re-write the name,
+		  which closes and flushes )
 		STH2kr
 		.k-jt-state LDZ2 JSR2 INC2
 		;fd-open JSR2
 		( reply: open(03) + data(success) + close )
 		#03 ;file-svc-open JSR2
 		( success = 1 when the written count equals the requested length )
-		STH2r
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 		EQU2
 		( stash the flag byte at sb+1 as the data payload )

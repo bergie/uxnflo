@@ -19,3 +19,23 @@
 @file-svc-close ( -- )
 	#00 ;ip-close JSR2
 	JMP2r
+
+( -- ; File 3 boundary: shares page a0 with file1 — the action
+  components only issue REQs while the rebuild pipeline is quiesced,
+  so the two services never drive the device concurrently )
+@file3-svc ( -- )
+	&loop
+		#00a0 ;file-svc-cycle JSR2
+		?&done
+		!&loop
+	&done
+	JMP2r
+
+( -- ; File 4 boundary: same page-sharing contract as file3 )
+@file4-svc ( -- )
+	&loop
+		#00a0 ;file-svc-cycle JSR2
+		?&done
+		!&loop
+	&done
+	JMP2r

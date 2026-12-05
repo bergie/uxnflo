@@ -1,0 +1,146 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/toggle.tal — task status toggle action.
+  in0: commands from the counter — per action, three data IPs: the scope
+  path, the path base "scope/<id>" without extension, and the formatted
+  timestamp; a pill ends the stream.
+  in1: file-service replies for the REQ substream on out0.
+  out0: file REQ (a read then a write of <path>.md through the file
+  boundary); out1: the action-done signal (an empty-label open bracket)
+  to the counter, which then re-arms the rebuild.
+  The toggle flips "status: open" <-> "status: done" and rewrites
+  "updated:" with the timestamp and "updated_by:" with uxnflo-bench,
+  rebuilding the file line by line into a second buffer.
+  State: path base sb+0x00, ts sb+0x20, scope sb+0x40, name sb+0x60,
+  REQ label sb+0xa0, read length sb+0x80, patch src cursor sb+0x86,
+  line-end scan sb+0x8a, read buffer sb+0x100 (0x180), write buffer
+  sb+0x280 (0x180); sb-util cursor/len/scratch at 0x84/0x82/0x88.
+  Requires the sb-util helpers to be included once by the ROM. )
+
+
+@comp-toggle ( -- )
+	&loop
+		( command 1: scope )
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&cmd1
+		( kind 00 = end of stream: close the REQ and trigger streams )
+		POP POP
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		JMP2r
+	&cmd1
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0040 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		( command 2: path base )
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&cmd2
+		POP POP !k-freeze
+		&cmd2
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		( command 3: timestamp )
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&cmd3
+		POP POP !k-freeze
+		&cmd3
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0020 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		( name = path base + ".md" at sb+0x60 )
+		.k-jt-state LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2 #0060 ADD2
+		;s-copy JSR2
+		;t-s-md SWP2
+		;s-copy JSR2
+		POP2
+		( read the file )
+		#01 ;t-req-open JSR2
+		#00 ;ip-close JSR2
+		;t-drain-read JSR2
+		( rebuild the patched file into sb+0x280 )
+		;t-patch JSR2
+		( write it back )
+		;t-req-write JSR2
+		;t-drain-write JSR2
+		( action done: an empty-label open bracket on out1 to the counter )
+		#0000 #00 #01
+		;ip-open JSR2
+		!&loop
+
+( op^ -- ; send a REQ open+close on port 0: label = op + name )
+@t-req-open ( op^ -- )
+	.k-jt-state LDZ2 JSR2 #00a0 ADD2
+	STA
+	.k-jt-state LDZ2 JSR2 #0060 ADD2
+	.k-jt-state LDZ2 JSR2 #00a1 ADD2
+	;s-copy JSR2
+	POP2
+	( label*, len^ = 1 + name length, port 0 )
+	.k-jt-state LDZ2 JSR2 #00a0 ADD2
+	.k-jt-state LDZ2 JSR2 #00a1 ADD2
+	;s-len JSR2
+	NIP INC
+	#00
+	;ip-open JSR2
+	JMP2r
+
+( -- ; drain a read reply into sb+0x100, length at sb+0x80 )
+@t-drain-read ( -- )
+	#0000
+	.k-jt-state LDZ2 JSR2 #0080 ADD2
+	STA2
+	&loop
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #02 EQU ?&ropen
+		DUP #01 EQU ?&rdata
+		DUP #03 EQU ?&rclose
+		POP POP !k-freeze
+		&ropen
+			POP .k-jt-drop LDZ2 JSR2
+			!&loop
+		&rdata
+			POP
+			DUP STH
+			.k-jt-ipdata LDZ2 JSR2
+			#00 SWP
+			STH2
+			( dst = sb+0x100 + length so far )
+			.k-jt-state LDZ2 JSR2 #0100 ADD2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+			ADD2
+			STH2
+			STH2r STH2r
+			;k-memcpy JSR2
+			POP2
+			( length = dst-end - sb+0x100 )
+			.k-jt-state LDZ2 JSR2 #0100 ADD2
+			SUB2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2
+			STA2
+			STHr
+			.k-jt-drop LDZ2 JSR2
+			!&loop
+		&rclose
+			POP .k-jt-drop LDZ2 JSR2
+			JMP2r
+
+~toggle-patch.tal

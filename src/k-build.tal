@@ -4,11 +4,11 @@
 ( --- build: config gt tables -> PCBs, connections, port maps, IIP rings --- )
 
 @k-build ( -- )
-	;k-cfg LDA2 LDA #09 LTH ?&nok !k-freeze
+	;k-cfg LDA2 LDA #10 LTH ?&nok !k-freeze
 	&nok
-	;k-cfg #0002 ADD2 LDA2 LDA #10 LTH ?&eok !k-freeze
+	;k-cfg #0002 ADD2 LDA2 LDA #20 LTH ?&eok !k-freeze
 	&eok
-	;k-cfg #0004 ADD2 LDA2 LDA #10 LTH ?&iok !k-freeze
+	;k-cfg #0004 ADD2 LDA2 LDA #20 LTH ?&iok !k-freeze
 	&iok
 	;k-cfg LDA2 LDA .k-nc STZ
 	;k-cfg #0002 ADD2 LDA2 LDA .k-ec STZ
@@ -47,10 +47,10 @@
 			( incnt at to-node becomes max of current and to-port+1 )
 			.k-s1 LDZ2 INC2 INC2 LDA .k-t STZ
 			.k-s1 LDZ2 INC2 INC2 INC2 LDA INC .k-t2 STZ
-			.k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 LDA
+			.k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 LDA
 			.k-t2 LDZ LTH ?&up2 !&e1i
 			&up2
-				.k-t2 LDZ .k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 STA
+				.k-t2 LDZ .k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 STA
 			&e1i
 				.k-i LDZ INC .k-i STZ
 				!&e1
@@ -63,10 +63,10 @@
 			;k-cfg #0004 ADD2 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
 			.k-s1 LDZ2 LDA .k-t STZ
 			.k-s1 LDZ2 INC2 LDA INC .k-t2 STZ
-			.k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 LDA
+			.k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 LDA
 			.k-t2 LDZ LTH ?&upi !&i1i
 			&upi
-				.k-t2 LDZ .k-p-arrays LDZ2 #0008 ADD2 .k-t LDZ #00 SWP ADD2 STA
+				.k-t2 LDZ .k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 STA
 			&i1i
 				.k-i LDZ INC .k-i STZ
 				!&i1
@@ -75,9 +75,9 @@
 	#00 .k-t STZ
 	#00 .k-i STZ
 	&ob
-		.k-i LDZ #08 LTH ?&obb !&obd
+		.k-i LDZ .k-nc LDZ LTH ?&obb !&obd
 		&obb
-			.k-t LDZ .k-p-arrays LDZ2 #0010 ADD2 .k-i LDZ #00 SWP ADD2 STA
+			.k-t LDZ .k-p-arrays LDZ2 #0020 ADD2 .k-i LDZ #00 SWP ADD2 STA
 			.k-t LDZ .k-p-arrays LDZ2 .k-i LDZ #00 SWP ADD2 LDA ADD .k-t STZ
 			.k-i LDZ INC .k-i STZ
 			!&ob
@@ -85,10 +85,10 @@
 	#00 .k-t STZ
 	#00 .k-i STZ
 	&ib
-		.k-i LDZ #08 LTH ?&ibb !&ibd
+		.k-i LDZ .k-nc LDZ LTH ?&ibb !&ibd
 		&ibb
-			.k-t LDZ .k-p-arrays LDZ2 #0018 ADD2 .k-i LDZ #00 SWP ADD2 STA
-			.k-t LDZ .k-p-arrays LDZ2 #0008 ADD2 .k-i LDZ #00 SWP ADD2 LDA ADD .k-t STZ
+			.k-t LDZ .k-p-arrays LDZ2 #0030 ADD2 .k-i LDZ #00 SWP ADD2 STA
+			.k-t LDZ .k-p-arrays LDZ2 #0010 ADD2 .k-i LDZ #00 SWP ADD2 LDA ADD .k-t STZ
 			.k-i LDZ INC .k-i STZ
 			!&ib
 		&ibd
@@ -108,12 +108,12 @@
 				.k-s2 LDZ2 INC2 INC2 STA
 			( outconn[ obase[from-node] + from-port ] = edge )
 			.k-i LDZ
-			.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0010 ADD2 ADD2 LDA
+			.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
 			.k-s1 LDZ2 INC2 LDA ADD
-			#00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 STA
+			#00 SWP .k-p-arrays LDZ2 #0040 ADD2 ADD2 STA
 			( inconn[ ibase[to-node] + to-port ] = edge )
 			.k-i LDZ
-			.k-s1 LDZ2 INC2 INC2 LDA #00 SWP .k-p-arrays LDZ2 #0018 ADD2 ADD2 LDA
+			.k-s1 LDZ2 INC2 INC2 LDA #00 SWP .k-p-arrays LDZ2 #0030 ADD2 ADD2 LDA
 			.k-s1 LDZ2 INC2 INC2 INC2 LDA ADD
 			#00 SWP .k-p-arrays LDZ2 #0060 ADD2 ADD2 STA
 			.k-i LDZ INC .k-i STZ

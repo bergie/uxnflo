@@ -1,0 +1,44 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/sb-util.tal — shared component state-block helpers.
+  Convention across consumers: the write cursor lives at sb+0x84
+  (short), the written length at sb+0x82 (short), and sb+0x88 holds a
+  scratch short. Both components using these helpers keep their own
+  buffers above sb+0x100. )
+
+( src* n^ -- ; append n bytes to the sb buffer at the cursor )
+@sb-append ( src* n^ -- )
+	#00 SWP
+	.k-jt-state LDZ2 JSR2 #0088 ADD2 STA2
+	.k-jt-state LDZ2 JSR2 #0084 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0088 ADD2 LDA2
+	;k-memcpy JSR2
+	POP2
+	.k-jt-state LDZ2 JSR2 #0084 ADD2 STA2
+	( len += n )
+	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0088 ADD2 LDA2
+	ADD2
+	.k-jt-state LDZ2 JSR2 #0082 ADD2 STA2
+	JMP2r
+
+( p* lit* n^ -- f^ ; does memory at p equal the n lit bytes? )
+@sb-memlit ( p* lit* n^ -- f^ )
+	.k-s1 STZ ( n^ ; top-down, loop is synchronous )
+	.k-s2 STZ2 ( lit* )
+	&loop
+		.k-s1 LDZ ?&more
+		POP2
+		#01
+		JMP2r
+		&more
+		LDAk
+		.k-s2 LDZ2 LDA
+		EQU ?&ok
+		POP2
+		#00
+		JMP2r
+		&ok
+		INC2
+		.k-s2 LDZ2 INC2 .k-s2 STZ2
+		.k-s1 LDZ #01 SUB .k-s1 STZ
+		!&loop

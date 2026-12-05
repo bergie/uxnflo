@@ -1,22 +1,126 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
-( k1/counter.tal — scripted action driver (K2 slice-1 seed).
+( k1/counter.tal — scripted action driver (K2 slice-1).
   in0: one IIP carrying the scope path (delivered once at start).
   in1: one open-bracket "done" signal per completed rebuild from the
-       index writer.
-  out0: the trigger IP (the scope path) per rebuild, then a poison-pill
-       stream close at the end.
-  State: +00 path (NUL-terminated) +40 path length* +42 remaining count. )
+  index writer.
+  in2: timestamp replies from the clock service.
+  out0: the rebuild trigger (the scope path) per rebuild.
+  out1: timestamp requests to the clock service.
+  out2: toggle commands — per action, the scope, the path base and the
+  timestamp as three data IPs.
+  out3: quick-add commands — the scope, the title, the due date, the
+  priority and the timestamp as five data IPs.
+  The script: one initial rebuild, then one toggle, then one quick-add,
+  each followed by a full index rebuild; a poison-pill close on every
+  out-port at the end.
+  State: scope sb+0x00, ts sb+0x20, path base sb+0x40. )
 
-( -- ; send the trigger: one data IP carrying the scope path on out0 )
-@counter-trigger ( -- )
-	.k-jt-state LDZ2 JSR2
-	.k-jt-state LDZ2 JSR2 #0040 ADD2 LDA
+( -- ; send the rebuild trigger: the scope path on out0 )
+@cnt-trigger ( -- )
+	.k-jt-state LDZ2 JSR2 #0000 ADD2
 	#00
+	;cnt-send JSR2
+	JMP2r
+
+( -- ; wait for one rebuild-done open bracket on in1 )
+@cnt-wait-done ( -- )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #02 EQU ?&ok
+	POP POP !k-freeze
+	&ok
+		POP .k-jt-drop LDZ2 JSR2
+	JMP2r
+
+( port^ -- ; wait for one action-done open bracket on the given port )
+@cnt-wait-sig ( port^ -- )
+	.k-jt-recv LDZ2 JSR2
+	DUP #02 EQU ?&sok
+	POP POP !k-freeze
+	&sok
+		POP .k-jt-drop LDZ2 JSR2
+	JMP2r
+
+( -- ; fetch the timestamp from the clock service into sb+0x20 )
+@cnt-clock ( -- )
+	( request: one byte on out1 )
+	.k-jt-state LDZ2 JSR2
+	#01
+	#01
+	;ip-data JSR2
+	( reply on in2 )
+	#02 .k-jt-recv LDZ2 JSR2
+	DUP #01 EQU ?&ts
+	POP POP !k-freeze
+	&ts
+		POP
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0020 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+	JMP2r
+
+( -- ; toggle action: path base = scope + "/" + id at sb+0x40,
+  then send scope, path base, timestamp on out2 )
+@cnt-toggle1 ( -- )
+	;cnt-clock JSR2
+	.k-jt-state LDZ2 JSR2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	;s-copy JSR2
+	;cnt-s-slash SWP2
+	;s-copy JSR2
+	;cnt-t1 SWP2
+	;s-copy JSR2
+	POP2
+	.k-jt-state LDZ2 JSR2 #0000 ADD2
+	#02
+	;cnt-send JSR2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	#02
+	;cnt-send JSR2
+	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	#14
+	#02
+	;ip-data JSR2
+	JMP2r
+
+( -- ; quick-add action: send scope, title, due, priority, timestamp
+  as five data IPs on out3 )
+@cnt-quickadd ( -- )
+	;cnt-clock JSR2
+	.k-jt-state LDZ2 JSR2 #0000 ADD2
+	#03
+	;cnt-send JSR2
+	;qa-title
+	#03
+	;cnt-send JSR2
+	;qa-due
+	#03
+	;cnt-send JSR2
+	;qa-prio
+	#03
+	;cnt-send JSR2
+	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	#14
+	#03
+	;ip-data JSR2
+	JMP2r
+
+( src* port^ -- ; send a NUL-terminated string as one data IP )
+@cnt-send ( src* port^ -- )
+	STH
+	DUP2
+	;s-len JSR2
+	NIP
+	STHr
 	;ip-data JSR2
 	JMP2r
 
 @comp-counter ( -- )
-	( take the path IIP, copy it to the state block, drop the slot )
+	( take the scope IIP, copy it to the state block, drop the slot )
 	#00 .k-jt-recv LDZ2 JSR2
 	POP
 	DUP STH
@@ -26,38 +130,28 @@
 	SWP2
 	;k-memcpy JSR2
 	POP2 POP2
-	( path length at sb+0x40 )
-	.k-jt-state LDZ2 JSR2
-	.k-jt-state LDZ2 JSR2
-	;s-len JSR2
-	SWP2
-	.k-jt-state LDZ2 JSR2 #0040 ADD2
-	STA2
 	STHr
 	.k-jt-drop LDZ2 JSR2
-	( the number of rebuilds is fixed for slice 1: three )
-	#03
-	.k-jt-state LDZ2 JSR2 #0042 ADD2
-	STA
-	( first trigger )
-	;counter-trigger JSR2
-	&loop
-		#01 .k-jt-recv LDZ2 JSR2
-		DUP #02 EQU ?&done
-		POP POP !k-freeze
-		&done
-		POP .k-jt-drop LDZ2 JSR2
-		( one rebuild completed: count down and re-trigger or pill )
-		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA
-		DUP #00 EQU ?&finish
-		#01 SUB
-		.k-jt-state LDZ2 JSR2 #0042 ADD2
-		STA
-		;counter-trigger JSR2
-		!&loop
-	&finish
-		POP
-		( poison pill: close the trigger stream, ending the pipeline )
-		#00 .k-jt-close LDZ2 JSR2
-		#01 .k-jt-close LDZ2 JSR2
-		JMP2r
+	( script: initial rebuild, toggle + rebuild, quick-add + rebuild )
+	;cnt-trigger JSR2
+	;cnt-wait-done JSR2
+	;cnt-toggle1 JSR2
+	#03 ;cnt-wait-sig JSR2
+	;cnt-trigger JSR2
+	;cnt-wait-done JSR2
+	;cnt-quickadd JSR2
+	#04 ;cnt-wait-sig JSR2
+	;cnt-trigger JSR2
+	;cnt-wait-done JSR2
+	( poison pills: close every out-port, ending the pipeline )
+	#00 .k-jt-close LDZ2 JSR2
+	#01 .k-jt-close LDZ2 JSR2
+	#02 .k-jt-close LDZ2 JSR2
+	#03 .k-jt-close LDZ2 JSR2
+	JMP2r
+
+@cnt-s-slash "/ 00
+@cnt-t1 "f2a3b4c5 00
+@qa-title "Bleed 20 "diesel 20 "heater 20 "line 00
+@qa-due "2026-03-15 00
+@qa-prio "normal 00

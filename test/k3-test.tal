@@ -1,0 +1,165 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k3-test.tal — K2 step C: the mutation actions. The scripted driver
+  runs one initial rebuild, then a toggle (f2a3b4c5 open -> done) and a
+  quick-add, each followed by a full index rebuild, checked against
+  committed goldens plus field checks on the materialized files. The
+  harness workDir must contain a pristine fixture corpus, see
+  test/fixtures-reset.sh. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+( test state: zero page, above the kernel's |00..0x40 block )
+@t-i $1
+@t-ok $1
+@t-gold $2
+@t-name $2
+@t-len $2
+@t-j $2
+@t-hit $2
+@t-lit $2
+@t-n $1
+
+~../src/kernel.tal
+~../verify/tap.tal
+
+( read-back buffer: 0x400 bytes in ROM data space, after code )
+@t-got $400
+
+~../lib/fbp/str.tal
+~../lib/fbp/filedev.tal
+~../lib/fbp/ip.tal
+
+~../src/k1/sb-util.tal
+~../src/k1/counter.tal
+~../src/k1/file-svc.tal
+~../src/k1/fswalk.tal
+~../src/k1/md-parse.tal
+~../src/k1/tsv-row.tal
+~../src/k1/sort.tal
+~../src/k1/index-write.tal
+~../src/k1/clock-svc.tal
+~../src/k1/toggle.tal
+~../src/k1/quickadd.tal
+
+@g-classes =comp-counter =comp-fswalk =file1-svc =comp-mdparse =comp-tsvrow =comp-sort =comp-idxwrite =file2-svc =comp-clock =comp-toggle =comp-quickadd =file3-svc =file4-svc
+
+@gt-nodes 0d
+	0000 0000 00
+	0800 0800 01
+	0f00 0f00 02
+	1600 1600 03
+	1b00 1b00 04
+	2100 2100 05
+	2800 2800 06
+	3000 3000 07
+	3800 3800 08
+	3f00 3f00 09
+	4600 4600 0a
+	4d00 4d00 0b
+	5400 5400 0c
+@gt-edges 14
+	00 00 01 00 04
+	01 00 02 00 04
+	02 00 01 01 04
+	01 01 03 00 04
+	03 00 04 00 04
+	04 00 05 00 04
+	05 00 06 00 08
+	06 00 07 00 08
+	07 00 06 01 04
+	06 01 00 01 04
+	00 01 08 00 04
+	08 00 00 02 04
+	00 02 09 00 04
+	09 00 0b 00 04
+	0b 00 09 01 04
+	09 01 00 03 04
+	00 03 0a 00 04
+	0a 00 0c 00 04
+	0c 00 0a 01 04
+	0a 01 00 04 04
+@gt-iips 01
+	00 00 01 04 0e 0000
+@gt-names "counter 00 "fswalk 00 "file1 00 "parse 00 "row 00 "sort 00 "write 00 "file2 00 "clock 00 "toggle 00 "quickadd 00 "file3 00 "file4 00
+@gt-data "tasks/personal
+
+@t-main ( -- )
+	tap-init
+	#0009 tap-plan
+	( the VM must not have frozen )
+	.System/state DEI #00 EQU ;t-msg-state tap-ok
+	( every process reached DONE )
+	#01 .t-ok STZ
+	#00 .t-i STZ
+	&st
+		.t-i LDZ #0d LTH ?&stb
+		!&std
+	&stb
+		;k-pcbs .t-i LDZ #00 SWP #0610 MUL2 ADD2
+		INC2 INC2 LDA #05 EQU ?&stok
+		#00 .t-ok STZ
+	&stok
+		.t-i LDZ INC .t-i STZ
+		!&st
+	&std
+	.t-ok LDZ ;t-msg-done tap-ok
+	( the parser reported no malformed files )
+	;k-pcbs #0610 ADD2 #0610 ADD2 #0610 ADD2 #00c2 ADD2 LDA2 #0000 EQU2 ;t-msg-warn tap-ok
+	( every IP slot is free )
+	#01 .t-ok STZ
+	#00 .t-i STZ
+	&sl
+		.t-i LDZ #10 LTH ?&slb
+		!&sld
+	&slb
+		;k-arena .t-i LDZ #00 SWP #0104 MUL2 ADD2 LDA #ff EQU ?&sf
+		#00 .t-ok STZ
+	&sf
+		.t-i LDZ INC .t-i STZ
+		!&sl
+	&sld
+	.t-ok LDZ ;t-msg-free tap-ok
+	( the initial index matches the committed corpus golden )
+	;t-golden0 ;ix-name ;t-cmp-file JSR2
+	;t-msg-gold0 tap-ok
+	( the index after the toggle matches its golden )
+	;t-golden1 ;ix-name ;t-cmp-file JSR2
+	;t-msg-gold1 tap-ok
+	( the index after the quick-add matches its golden )
+	;t-golden2 ;ix-name ;t-cmp-file JSR2
+	;t-msg-gold2 tap-ok
+	( the toggled file: status flipped, updated_by set, updated intact )
+	;t-check-toggled JSR2
+	;t-msg-toggle tap-ok
+	( the quick-added file: id, status, updated_by, updated )
+	;t-check-added JSR2
+	;t-msg-add tap-ok
+	tap-done
+	JMP2r
+
+
+~k3-checks.tal
+
+@t-msg-state "vm 20 "state 20 3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-warn "no 20 "malformed 20 "files 00
+@t-msg-free "arena 20 "all 20 "free 00
+@t-msg-gold0 "initial 20 "golden 00
+@t-msg-gold1 "toggled 20 "golden 00
+@t-msg-gold2 "quickadded 20 "golden 00
+@t-msg-toggle "toggled 20 "file 20 "ok 00
+@t-msg-add "added 20 "file 20 "ok 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+
+@meta 00
+	"uxnflo-k3 00
+	01
+	56 0050
+
+~../src/k-ram.tal

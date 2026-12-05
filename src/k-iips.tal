@@ -8,11 +8,11 @@
 		&ipb
 			;k-cfg #0004 ADD2 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
 			( conn = inconn[ ibase[node] + port ] )
-			.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0018 ADD2 ADD2 LDA
+			.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0030 ADD2 ADD2 LDA
 			.k-s1 LDZ2 INC2 LDA ADD
 			#00 SWP .k-p-arrays LDZ2 #0060 ADD2 ADD2 LDA
 			DUP #ff EQU ?&synth
-			DUP #0f LTH ?&havec !k-freeze
+			DUP #1f LTH ?&havec !k-freeze
 			&havec
 				.k-c STZ
 				!&alloc
@@ -20,7 +20,7 @@
 				( unmapped IIP port: synthesize a deliver-once connection )
 				POP
 				.k-ec LDZ .k-syn LDZ ADD ( c )
-				DUP #0f LTH ?&syok !k-freeze
+				DUP #1f LTH ?&syok !k-freeze
 				&syok
 					.k-c STZ
 					.k-syn LDZ INC .k-syn STZ
@@ -30,7 +30,7 @@
 					#01 .k-s2 LDZ2 INC2 INC2 INC2 STA
 					( wire inconn[ ibase[node] + port ] = c )
 					.k-c LDZ
-					.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0018 ADD2 ADD2 LDA
+					.k-s1 LDZ2 LDA #00 SWP .k-p-arrays LDZ2 #0030 ADD2 ADD2 LDA
 					.k-s1 LDZ2 INC2 LDA ADD
 					#00 SWP .k-p-arrays LDZ2 #0060 ADD2 ADD2 STA
 			&alloc

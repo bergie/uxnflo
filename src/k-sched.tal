@@ -8,8 +8,8 @@
 	&scan
 		#00 .k-i STZ
 		&try
-			.k-i LDZ #08 EQU ?&exh
-			.k-scan LDZ .k-i LDZ ADD #07 AND .k-t STZ
+			.k-i LDZ #10 EQU ?&exh
+			.k-scan LDZ .k-i LDZ ADD #0f AND .k-t STZ
 			( only real nodes are schedulable )
 			.k-t LDZ .k-nc LDZ LTH ?&real !&next
 			&real
@@ -86,7 +86,7 @@
 			( quiescence: the RST may hold stale frames from blocked
 			  processes' saved images, so jump — do not return.
 			  Derive the next sweep start from the last dispatched pid. )
-			.k-cur LDZ INC #07 AND .k-scan STZ
+			.k-cur LDZ INC #0f AND .k-scan STZ
 			!k-post
 
 ~k-abi.tal
