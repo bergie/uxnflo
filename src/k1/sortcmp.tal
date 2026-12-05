@@ -4,103 +4,111 @@
   sort-cmp; the id/due scratch buffers hold NUL-terminated copies made by
   sort-fcopy. )
 
+( pim.md 5.2: status == 'open' ranks first; everything else is one class
+  ordered by due. Returns 0 for open, 1 otherwise. )
 @sort-rank-status ( -- r^ )
-	.k-jt-state LDZ2 JSR2 #0214 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0216 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #03e0 ADD2
+	.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0386 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #03e8 ADD2
 	;sort-fcopy JSR2
-	.k-jt-state LDZ2 JSR2 #03e0 ADD2
+	.k-jt-state LDZ2 JSR2 #03e8 ADD2
 	;sort-open ;s-eq JSR2 ?&r0
-	.k-jt-state LDZ2 JSR2 #03e0 ADD2
-	;sort-done ;s-eq JSR2 ?&r1
-	.k-jt-state LDZ2 JSR2 #03e0 ADD2
-	;sort-cancelled ;s-eq JSR2 ?&r2
-	#03 JMP2r
+	#01 JMP2r
 	&r0 #00 JMP2r
-	&r1 #01 JMP2r
-	&r2 #02 JMP2r
 
-@sort-rank-priority ( -- r^ )
-	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0228 ADD2
-	;sort-fcopy JSR2
-	.k-jt-state LDZ2 JSR2 #0228 ADD2
-	;sort-highest ;s-eq JSR2 ?&rh
-	.k-jt-state LDZ2 JSR2 #0228 ADD2
-	;sort-high ;s-eq JSR2 ?&rhi
-	.k-jt-state LDZ2 JSR2 #0228 ADD2
-	;sort-normal ;s-eq JSR2 ?&rno
-	#00 JMP2r
-	&rh #03 JMP2r
-	&rhi #02 JMP2r
-	&rno #01 JMP2r
+( -- r^ ; priority rank for the descending tiebreak, read straight from
+  the bounds — the corpus vocabulary has pairwise-distinct lengths, so
+  no scratch copy is needed: highest=3 high=2 normal=1 low/other=0 )
+@sort-prio ( -- r^ )
+	.k-jt-state LDZ2 JSR2 #038e ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #038c ADD2 LDA2
+	SUB2
+	DUP2 #0007 EQU2 ?&p3
+	DUP2 #0004 EQU2 ?&p2
+	DUP2 #0006 EQU2 ?&p1
+	POP2 #00 JMP2r
+	&p3 POP2 #03 JMP2r
+	&p2 POP2 #02 JMP2r
+	&p1 POP2 #01 JMP2r
 
 ( -- lt^ ; 1 when row a (sb+0x290) sorts before row b (sb+0x291) )
 @sort-cmp ( -- lt^ )
 	( row a: load bounds, rank and due-emptiness )
-	.k-jt-state LDZ2 JSR2 #03d0 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03dc ADD2 LDA
 	#00 SWP
 	;sort-load JSR2
 	;sort-rank-status JSR2
-	.k-jt-state LDZ2 JSR2 #03d2 ADD2 STA
-	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #03de ADD2 STA
+	;sort-prio JSR2
+	.k-jt-state LDZ2 JSR2 #03e0 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 	SUB2 #0000 EQU2
-	.k-jt-state LDZ2 JSR2 #03d6 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #03e2 ADD2 STA
 	( copy due-a and id-a before row b's load clobbers the bounds )
-	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0228 ADD2
+	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0390 ADD2
 	;sort-fcopy JSR2
-	.k-jt-state LDZ2 JSR2 #0210 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0212 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0268 ADD2
+	.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #03b0 ADD2
 	;sort-fcopy JSR2
 	( row b )
-	.k-jt-state LDZ2 JSR2 #03d1 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03dd ADD2 LDA
 	#00 SWP
 	;sort-load JSR2
 	;sort-rank-status JSR2
-	.k-jt-state LDZ2 JSR2 #03d3 ADD2 STA
-	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #03df ADD2 STA
+	;sort-prio JSR2
+	.k-jt-state LDZ2 JSR2 #03e1 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 	SUB2 #0000 EQU2
-	.k-jt-state LDZ2 JSR2 #03d7 ADD2 STA
-	.k-jt-state LDZ2 JSR2 #0218 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #021a ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0248 ADD2
+	.k-jt-state LDZ2 JSR2 #03e3 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #038a ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #03a0 ADD2
 	;sort-fcopy JSR2
-	.k-jt-state LDZ2 JSR2 #0210 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0212 ADD2 LDA2
-	.k-jt-state LDZ2 JSR2 #0278 ADD2
+	.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #03c0 ADD2
 	;sort-fcopy JSR2
 	( rank: open first )
-	.k-jt-state LDZ2 JSR2 #03d2 ADD2 LDA
-	.k-jt-state LDZ2 JSR2 #03d3 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03de ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03df ADD2 LDA
 	DUP2 LTH ?&ryes
 	DUP2 GTH ?&rno
 	POP POP
 	( due: non-empty dues ascending, empty dues last )
-	.k-jt-state LDZ2 JSR2 #03d6 ADD2 LDA
-	.k-jt-state LDZ2 JSR2 #03d7 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e2 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #03e3 ADD2 LDA
 	DUP2 LTH ?&ryes
 	DUP2 GTH ?&rno
 	POP POP
 	( due strings )
-	.k-jt-state LDZ2 JSR2 #0228 ADD2
-	.k-jt-state LDZ2 JSR2 #0248 ADD2
+	.k-jt-state LDZ2 JSR2 #0390 ADD2
+	.k-jt-state LDZ2 JSR2 #03a0 ADD2
 	;s-lt JSR2 ?&ryes2
 	( equal dues: id ascending )
-	.k-jt-state LDZ2 JSR2 #0228 ADD2
-	.k-jt-state LDZ2 JSR2 #0248 ADD2
+	.k-jt-state LDZ2 JSR2 #0390 ADD2
+	.k-jt-state LDZ2 JSR2 #03a0 ADD2
 	;s-eq JSR2 ?&cmp-id
 	#00 JMP2r
 	&cmp-id
-		.k-jt-state LDZ2 JSR2 #0268 ADD2
-		.k-jt-state LDZ2 JSR2 #0278 ADD2
+		( equal dues: priority descending )
+		.k-jt-state LDZ2 JSR2 #03e0 ADD2 LDA
+		.k-jt-state LDZ2 JSR2 #03e1 ADD2 LDA
+		DUP2 GTH ?&pyes
+		DUP2 LTH ?&pno
+		POP POP
+		( equal priority: id ascending )
+		.k-jt-state LDZ2 JSR2 #03b0 ADD2
+		.k-jt-state LDZ2 JSR2 #03c0 ADD2
 		;s-lt JSR2
 		JMP2r
+		&pyes POP2 #01 JMP2r
+		&pno POP2 #00 JMP2r
 	&ryes
 		POP2
 		#01 JMP2r

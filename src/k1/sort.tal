@@ -6,11 +6,14 @@
   Rows are variable-length records [len* bytes..] in the state block;
   insertion sort over a byte index array. Ordering per pim.md 5.2 with
   the ascending-id tiebreak. )
-( State: +00 row count, +01..037f rows [len* bytes..], +3c0 index, +3d0 scratch, +3e0 status copy, +3f0 tail*
-  array, +210..21f field bounds (id/status/due/priority start-end pairs),
-  +228 due-a scratch +248 due-b scratch +268 id-a scratch +278 id-b scratch
-  +290 idx-a +291 idx-b +292 rank-a +293 rank-b +296 nodue-a +297 nodue-b
-  +298 j +299 cmp-lt +29a tmp )
+( State: +00 row count, +01..037f rows [len* bytes..], +380..38f field
+  bounds (id/status/due/priority start-end pairs), +390 due-a copy
+  +3a0 due-b copy +3b0 id-a copy +3c0 id-b copy (16 bytes each: an 8-char
+  id needs 9 with the NUL), +3d0 index array, +3dc scratch cells (idx-a,
+  idx-b, rank-a, rank-b, nodue-a, nodue-b, j, lt, tmp), +3e8 status copy,
+  +3f8 tail*. Bounds and scratch live ABOVE the row table so row appends
+  can never overwrite them (the wst image occupies sb+400..4ff and the rst
+  image sb+500..5ff, so nothing may live at or past sb+400). )
 ( Stack discipline: byte values (ip^, len^, ranks, indices) are widened
   with #00 SWP or stashed on the return stack immediately; the working
   stack stays short-aligned. sort-fields/sort-fcopy own the kernel
@@ -61,27 +64,27 @@
 	.k-s2 STZ2
 	&f0
 		.k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0210 ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0380 ADD2 STA2
 		.k-s1 LDZ2 .k-s2 LDZ2 ;sort-scan JSR2 .k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0212 ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
 		.k-s1 LDZ2 INC2
 	&f1
 		.k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0214 ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0384 ADD2 STA2
 		.k-s1 LDZ2 .k-s2 LDZ2 ;sort-scan JSR2 .k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0216 ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0386 ADD2 STA2
 		.k-s1 LDZ2 INC2
 	&f2
 		.k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0218 ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #0388 ADD2 STA2
 		.k-s1 LDZ2 .k-s2 LDZ2 ;sort-scan JSR2 .k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #021a ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #038a ADD2 STA2
 		.k-s1 LDZ2 INC2
 	&f3
 		.k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #021c ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #038c ADD2 STA2
 		.k-s1 LDZ2 .k-s2 LDZ2 ;sort-scan JSR2 .k-s1 STZ2
-		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #021e ADD2 STA2
+		.k-s1 LDZ2 .k-jt-state LDZ2 JSR2 #038e ADD2 STA2
 	JMP2r
 
 ( fs* fe* dst* -- ; copy [fs, fe) to dst, NUL-terminated )
@@ -106,7 +109,7 @@
 @comp-sort ( -- )
 	( tail = sb + 1 )
 	.k-jt-state LDZ2 JSR2
-	DUP2 INC2 SWP2 #03f0 ADD2 STA2
+	DUP2 INC2 SWP2  #03f8 ADD2 STA2
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&data
@@ -120,7 +123,7 @@
 		( on the first row, the tail starts at the row table: sb+1 )
 		.k-jt-state LDZ2 JSR2 LDA ?&notfirst
 		.k-jt-state LDZ2 JSR2 INC2
-		.k-jt-state LDZ2 JSR2 #03f0 ADD2
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2
 		SWP2 STA2
 		&notfirst
 		.k-jt-ipdata LDZ2 JSR2       ( consumes one ip; W [addr*, len^] )
@@ -128,18 +131,18 @@
 		SWP2                         ( W [len*, addr*] — addr stashed first )
 		STH2                         ( RS [ip, addr] ; W [len] )
 		STH2                         ( RS [ip, addr, len] ; W [] )
-		.k-jt-state LDZ2 JSR2 #03f0 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
 		STH2kr                       ( peek len: [tail, len] )
 		SWP2                         ( [len, tail] )
 		STA2                         ( len at tail )
-		.k-jt-state LDZ2 JSR2 #03f0 ADD2 LDA2 #0002 ADD2
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2 #0002 ADD2
 		STH2r                        ( pull len: [dst, len] )
 		STH2r                        ( pull addr: [dst, len, addr] )
 		ROT2 ROT2                    ( [addr, dst, len] )
 		;k-memcpy JSR2
 		POP2                         ( [dst-end] )
 		( store the advanced tail )
-		.k-jt-state LDZ2 JSR2 #03f0 ADD2
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2
 		STA2                         ( tail = dst-end )
 		( row count++ )
 		.k-jt-state LDZ2 JSR2 LDA INC
@@ -150,7 +153,7 @@
 	&eos
 		( identity index: idx[i] = i )
 		.k-jt-state LDZ2 JSR2 LDA #00 SWP
-		.k-jt-state LDZ2 JSR2 #03c0 ADD2
+		.k-jt-state LDZ2 JSR2 #03d0 ADD2
 		;sort-ident SWP2 ROT2
 		;k-memcpy JSR2
 		POP2 POP2
@@ -163,10 +166,10 @@
 		&ibody
 			STH
 			STHkr
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 STA
 			!&inner
 		&inner
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
 			DUP ?&jbody
 			POP
 			STHr INC
@@ -175,56 +178,56 @@
 			( idx[j] -> sb+0x3d0, idx[j-1] -> sb+0x3d1 )
 			DUP STH                    ( RS [j^]; W [j^] )
 			#00 SWP                    ( W [j as a short] )
-			.k-jt-state LDZ2 JSR2 #03c0 ADD2
+			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
-			.k-jt-state LDZ2 JSR2 #03d0 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03dc ADD2 STA
 			STHr                       ( pull j^ )
 			#01 SUB #00 SWP            ( W [j-1 as a short] )
-			.k-jt-state LDZ2 JSR2 #03c0 ADD2
+			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
-			.k-jt-state LDZ2 JSR2 #03d1 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03dd ADD2 STA
 			( lt^ at sb+0x3d9 )
 			;sort-cmp JSR2
-			.k-jt-state LDZ2 JSR2 #03d9 ADD2 STA
-			.k-jt-state LDZ2 JSR2 #03d9 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e5 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e5 ADD2 LDA
 			?&swap
 			( no swap: j-- and continue )
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
 			#01 SUB
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 STA
 			!&inner
 		&swap
 			( tmp = idx[j] )
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
 			#00 SWP                    ( W [j as a short] )
-			.k-jt-state LDZ2 JSR2 #03c0 ADD2
+			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
-			.k-jt-state LDZ2 JSR2 #03da ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e6 ADD2 STA
 			( idx[j] = idx[j-1] )
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
-			#01 SUB #00 SWP            ( W [j-1 as a short] )
-			.k-jt-state LDZ2 JSR2 #03c0 ADD2
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
+			#00 SWP                    ( W [j as a short] )
+			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2
 			STH2
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
 			#01 SUB #00 SWP            ( W [j-1 as a short] )
-			.k-jt-state LDZ2 JSR2 #03c0 ADD2
+			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2 LDA
 			STH2r
 			STA
 			( idx[j-1] = tmp )
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
 			#01 SUB #00 SWP            ( W [j-1 as a short] )
-			.k-jt-state LDZ2 JSR2 #03c0 ADD2
+			.k-jt-state LDZ2 JSR2 #03d0 ADD2
 			ADD2
 			STH2
-			.k-jt-state LDZ2 JSR2 #03da ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e6 ADD2 LDA
 			STH2r
 			STA
 			( j-- and continue )
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 LDA
 			#01 SUB
-			.k-jt-state LDZ2 JSR2 #03d8 ADD2 STA
+			.k-jt-state LDZ2 JSR2 #03e4 ADD2 STA
 			!&inner
 		&sorted
 			( emit idx[n] for n = 0..count-1 in sorted order )
@@ -237,7 +240,7 @@
 				( stash n for the increment; idx[n] as a short )
 				DUP STH
 				#00 SWP
-				.k-jt-state LDZ2 JSR2 #03c0 ADD2
+				.k-jt-state LDZ2 JSR2 #03d0 ADD2
 				ADD2 LDA
 				( row idx as a short; get row ptr )
 				#00 SWP
