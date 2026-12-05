@@ -1,0 +1,26 @@
+# uxnflo CI — the reusable Uxn toolbox (VM build, Drifblim verification,
+# metadata validation) plus this repo's own make targets.
+#
+# `check` assembles every ROM with the vendored include-resume Drifblim
+# fork (POSIX: uxncli + make + awk only). `test` runs the TAP suites
+# through the vendored pi-uxn harness — the 80K reference VM — because the
+# uxn-ci uxncli (79K rework) snapshots the stack pointers at BRK and the
+# kernel's blocking save/restore needs live System/wst|rst DEI
+# (docs/FINDINGS.md). No product ROM is committed yet (benchmark arms and
+# the future dev-tool utilities will add rom/ dirs); metadata validation
+# stays off until then.
+name: uxnflo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: bergie/uxn-ci/.github/workflows/ci.yml@main
+    with:
+      make-targets: "check test lint vendor"
