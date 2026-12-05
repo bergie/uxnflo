@@ -99,6 +99,9 @@
 				!&wkd
 				&waked POP
 				&wkd
+				( trace: send complete; slot into k-t3 for the recorder )
+				.k-t LDZ .k-t3 STZ
+				#00 ;k-trace JSR2
 				JMP2r
 			&block
 				;k-send/retry STH2
@@ -132,6 +135,9 @@
 				.k-t LDZ .k-cpcb LDZ2 #0004 ADD2 STA
 				( register on the connection so a pop can wake us )
 				.k-cur LDZ .k-s1 LDZ2 #0005 ADD2 STA
+				( trace: send blocked; port into k-t for the recorder )
+				.k-t2 LDZ .k-t STZ
+				#31 ;k-trace JSR2
 				.k-cur LDZ INC #0f AND .k-scan STZ
 				!k-scanloop
 			&retry

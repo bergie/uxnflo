@@ -1,0 +1,90 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k-trace.tal — trace ring writer (SPEC 8.1 Level-0 profile, flowtrace
+  event vocabulary). Included from kernel.tal; the ring itself is placed
+  by the build via the config block. )
+
+( trace ring: Level-0 profile of the SPEC 8.1 event ring, recorded in
+  the flowtrace event vocabulary (noflo documents/flowtrace.md) so one
+  dump path serves both. Pushes the base kind; the standard kernel
+  scratch holds the event context: proc = k-cur, port = k-t (block,
+  lifecycle code) or k-t2 (send), conn = k-c, slot = k-t3.
+  Base 0x00 = send: the ip kind at the slot selects the event
+  (0x01 DATA 0x02 BEGIN_BRACKET 0x03 END_BRACKET, pill/invalid ->
+  0x30, uxnflo-specific). Other bases pass through:
+  0x0d/0x0e ACTIVATION_BEGIN/END, 0x31 send-block 0x32 recv-block
+  (uxnflo-specific), 0x06 LIFECYCLE, 0x7f freeze (always recorded).
+  The config mask byte gates classes: bit0 sends, bit1 activations,
+  bit2 blocks, bit3 lifecycle; 0 means all.
+  Record: tick* event^ proc^ port^ conn^ slot^ len^ pad — 8 bytes,
+  768 records, drop-oldest-when-full (ring order is time order). )
+@k-trace ( base^ -- )
+	.k-p-trace LDZ2 ORA ?&on
+	POP JMP2r
+	&on
+	( resolve the class mask bit for this base; 0x7f always records )
+	DUP #7f EQU ?&go
+	DUP #00 EQU ?&b-send
+	DUP #0d EQU ?&b-act
+	DUP #0e EQU ?&b-act
+	DUP #31 EQU ?&b-blk
+	DUP #32 EQU ?&b-blk
+	DUP #06 EQU ?&b-life
+	POP
+	JMP2r
+	&b-send #01 !&gate
+	&b-act #02 !&gate
+	&b-blk #04 !&gate
+	&b-life #08
+	&gate
+	( [base, bit] — mask 0 means record everything )
+	.k-tr-mask LDZ DUP ?&masked
+	POP2 !&go
+	&masked
+	AND ?&go
+	POP JMP2r
+	&go
+	( event byte: map the ip kind for the send base )
+	DUP ?&plain
+	.k-t3 LDZ #40 LTH ?&ip
+	POP #30 .k-tr-e STZ !&rec
+	&ip
+	.k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 LDA
+	DUP #00 EQU ?&pill
+	.k-tr-e STZ
+	POP !&rec
+	&pill
+	POP POP #30 .k-tr-e STZ
+	!&rec
+	&plain
+	.k-tr-e STZ
+	&rec
+	( len: the payload length for send events with a valid slot, else 0 )
+	#00 .k-tr-l STZ
+	.k-tr-e LDZ #04 LTH ?&len1
+	!&len3
+	&len1
+	.k-t3 LDZ #40 LTH ?&len2
+	!&len3
+	&len2
+	.k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 #0003 ADD2 LDA
+	.k-tr-l STZ
+	&len3
+	( record addr = ring + w*8 )
+	.k-p-trace LDZ2 .k-tr-w LDZ2 #0008 MUL2 ADD2 .k-s1 STZ2
+	.k-tick LDZ .k-s1 LDZ2 STA
+	.k-tick INC LDZ .k-s1 LDZ2 INC2 STA
+	.k-tr-e LDZ .k-s1 LDZ2 #0002 ADD2 STA
+	.k-cur LDZ .k-s1 LDZ2 #0003 ADD2 STA
+	.k-t LDZ .k-s1 LDZ2 #0004 ADD2 STA
+	.k-c LDZ .k-s1 LDZ2 #0005 ADD2 STA
+	.k-t3 LDZ .k-s1 LDZ2 #0006 ADD2 STA
+	.k-tr-l LDZ .k-s1 LDZ2 #0007 ADD2 STA
+	( w = ( w + 1 ) mod 768 )
+	.k-tr-w LDZ2 INC2
+	DUP2 #0300 EQU2 ?&wrap
+	.k-tr-w STZ2
+	JMP2r
+	&wrap
+	POP2
+	#0000 .k-tr-w STZ2
+	JMP2r

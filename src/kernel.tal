@@ -42,6 +42,12 @@
 @k-jt-state $2
 @k-jt-poll $2
 @k-jt-snap $2
+@k-p-trace $2
+@k-tr-w $2
+@k-tr-mask $1
+@k-tick $2
+@k-tr-e $1
+@k-tr-l $1
 @k-cur $1
 @k-cpcb $2
 @k-scan $1
@@ -89,10 +95,26 @@
 	;k-cfg #0012 ADD2 LDA2 .k-p-conn STZ2
 	;k-cfg #0016 ADD2 LDA2 .k-p-arena STZ2
 	;k-cfg #0014 ADD2 LDA2 .k-p-arrays STZ2
+	;k-cfg #001a ADD2 LDA2 .k-p-trace STZ2
+	;k-cfg #001c ADD2 LDA .k-tr-mask STZ
+	( lifecycle: network start )
+	#01 .k-t STZ
+	#06 ;k-trace JSR2
 	;k-init JSR2
 	;k-build JSR2
 	;k-sched JSR2
+
 @k-post ( -- )
+	( lifecycle: network stopped — reached both by falling through the
+	  boot sequence and by the scheduler's jump at quiescence; skipped
+	  after a freeze, which records its own event )
+	#00 .System/state DEI
+	#00 EQU ?&lc-stop
+	!&lc-done
+	&lc-stop
+	#02 .k-t STZ
+	#06 ;k-trace JSR2
+	&lc-done
 	( ROM main, if any )
 	;k-cfg #000c ADD2 LDA2
 	DUP2 #0000 EQU2 ?&nomain
@@ -101,6 +123,7 @@
 	BRK
 
 @k-freeze ( -- ; contract violation: halt network, set VM status, SPEC 3.6 )
+	#7f ;k-trace JSR2
 	#01 .System/state DEO
 	#00 .System/wst DEO
 	#00 .System/rst DEO
@@ -138,6 +161,8 @@
 
 @k-nop ( -- )
 	JMP2r
+
+~k-trace.tal
 
 ~k-build.tal
 ~k-sched.tal

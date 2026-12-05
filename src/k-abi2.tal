@@ -73,6 +73,8 @@
 				.k-c LDZ .k-cpcb LDZ2 INC2 INC2 INC2 STA
 				( register on the connection so a push can wake us )
 				.k-cur LDZ .k-s1 LDZ2 #0004 ADD2 STA
+				( trace: recv blocked )
+				#32 ;k-trace JSR2
 				.k-cur LDZ INC #0f AND .k-scan STZ
 				!k-scanloop
 			&retry

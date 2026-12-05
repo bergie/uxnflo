@@ -132,6 +132,8 @@
 	=k-pcbs =k-conn =k-arrays =k-arena
 	( snapshot hook: not used by this test, must stay a no-op )
 	=t-nop
+	( trace ring pointer + class mask: all classes )
+	=k-trace-ring ff
 
 @meta 00
 	"uxnflo-k2 00

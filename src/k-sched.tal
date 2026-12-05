@@ -27,11 +27,19 @@
 			&isinit
 				POP
 				#01 .k-cpcb LDZ2 INC2 INC2 STA
+				( trace: activation begin; load 1 )
+				.k-tick LDZ2 INC2 .k-tick STZ2
+				#01 .k-t STZ
+				#0d ;k-trace JSR2
 				.k-cpcb LDZ2 LDA2 JSR2
 			&afterrun
 				( a process returned: mark DONE, check for leaks )
 				#00 .System/wst DEO
 				#05 .k-cpcb LDZ2 INC2 INC2 STA
+				( trace: activation end; load 0 )
+				.k-tick LDZ2 INC2 .k-tick STZ2
+				#00 .k-t STZ
+				#0e ;k-trace JSR2
 				#00 .k-t2 STZ
 				&lk
 					.k-t2 LDZ #10 LTH ?&lkb !&scan
@@ -55,6 +63,10 @@
 			&resume
 				( consume the status byte, then restore the saved context )
 				POP
+				( trace: activation begin; load 1 )
+				.k-tick LDZ2 INC2 .k-tick STZ2
+				#01 .k-t STZ
+				#0d ;k-trace JSR2
 				( restore WST: push img[ len-1-i ] for i = 0..len-1 )
 				#00 .k-i STZ
 				&rw

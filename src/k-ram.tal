@@ -6,3 +6,8 @@
 @k-conn $200
 @k-arrays $a0
 @k-arena $1040
+
+( trace ring: 768 events x 8 bytes, placed by the build through the
+  config block; Level-0 profile of the SPEC 8.1 event ring recorded in
+  the flowtrace event vocabulary, drop-oldest-when-full )
+|e800 @k-trace-ring $1800
