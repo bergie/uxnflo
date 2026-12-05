@@ -30,7 +30,7 @@
 				( wake a blocked sender )
 				.k-s1 LDZ2 #0005 ADD2 LDA
 				DUP #ff EQU ?&wks
-				#01 SWP #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STA
+				#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
 				#ff .k-s1 LDZ2 #0005 ADD2 STA
 				!&wkd
 				&wks POP
@@ -96,8 +96,9 @@
 			.k-p-pcbs LDZ2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
 			INC2 INC2 LDA #04 EQU ?&wset !&wnext
 			&wset
-				#01 .k-p-pcbs LDZ2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
-				INC2 INC2 STA
+				.k-p-pcbs LDZ2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
+				INC2 INC2
+				STH2 #01 STH2r STA
 			&wnext
 				.k-i LDZ INC .k-i STZ
 				!&w
@@ -120,7 +121,7 @@
 	.k-s1 LDZ2 INC2 LDA ?&done
 	.k-s1 LDZ2 #0004 ADD2 LDA
 	DUP #ff EQU ?&done
-	#01 SWP #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STA
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
 	#ff .k-s1 LDZ2 #0004 ADD2 STA
 	&done
 	JMP2r

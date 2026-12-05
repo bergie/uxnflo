@@ -77,7 +77,7 @@
 				( wake a blocked receiver )
 				.k-s1 LDZ2 #0004 ADD2 LDA
 				DUP #ff EQU ?&waked
-				#01 SWP #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STA
+				#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
 				#ff .k-s1 LDZ2 #0004 ADD2 STA
 				!&wkd
 				&waked POP

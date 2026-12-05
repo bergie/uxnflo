@@ -18,9 +18,9 @@
 		POP POP
 		!&eos
 	&data
-		( [ip, kind] — header on the first row )
 		POP
-		DUP
+		STH
+		( header on the first row )
 		.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA
 		?&nohdr
 		( append the header at the write pointer )
@@ -35,7 +35,8 @@
 		.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2
 		#01 STH2r STA
 		&nohdr
-		( append the row at the write pointer )
+		( append the row: stashed ip, widen it for k-ipdata )
+		STHr
 		DUP
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
@@ -57,11 +58,13 @@
 		STH2r
 		;s-copy JSR2
 		POP2
-		( open + chunks + close on out0 )
-		.k-jt-state LDZ2 JSR2 #0390 ADD2
+		( open + chunks + close on out0; keep the label while
+		  computing len = wp - label )
+		.k-jt-state LDZ2 JSR2 #0390 ADD2 STH2
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
-		SWP2 SUB2
+		STH2r SUB2
 		NIP
+		SWP2
 		#00
 		;ip-open JSR2
 		( chunk offsets: remaining = ptr - sb, offset = 0 )

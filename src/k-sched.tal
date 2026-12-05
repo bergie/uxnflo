@@ -59,8 +59,11 @@
 				&rw
 					.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA LTH ?&rwb !&rwd
 					&rwb
+						( index via the RS so it never interleaves with restored values )
 						.k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA #01 SUB .k-i LDZ SUB
-						#00 SWP .k-cpcb LDZ2 #0409 ADD2 ADD2 LDA
+						#00 SWP STH2
+						.k-cpcb LDZ2 #0409 ADD2
+						STH2r ADD2 LDA
 						.k-i LDZ INC .k-i STZ
 						!&rw
 					&rwd

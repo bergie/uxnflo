@@ -207,7 +207,6 @@
 			.k-jt-state LDZ2 JSR2 #0298 ADD2 STA
 			!&inner
 		&sorted
-			STHr POP
 			#00
 			&emit
 				DUP .k-jt-state LDZ2 JSR2 LDA LTH ?&emitb
