@@ -63,6 +63,20 @@
 		JMP2r
 	&open
 		POP .k-jt-drop LDZ2 JSR2
+		( clear the field slots: tasks may omit fields (e.g. due), and a
+		  stale value from the previous task would otherwise be emitted )
+		#00 .k-i STZ
+		&clr
+			.k-i LDZ #c0 LTH ?&clrb !&clrd
+			&clrb
+				#00
+				.k-jt-state LDZ2 JSR2
+				.k-i LDZ #00 SWP
+				ADD2
+				STA
+				.k-i LDZ INC .k-i STZ
+				!&clr
+			&clrd
 		( reset the field mask )
 		.k-jt-state LDZ2 JSR2 #00c0 ADD2 STH2
 		#00 STH2r STA

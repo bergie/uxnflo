@@ -4,15 +4,16 @@
        then a close per task; one final close at the end of the stream.
   out0: one data IP per task carrying the TAB-separated index row
        (terminated by LF), then a final close. )
-( State: +00..9f five field slots (0x20 each) +a0 field counter
-  +a2 row write-ptr* +c0..15f row buffer )
+( State: +00..13f five field slots (0x28 each; the longest corpus
+  field is a 33-char title + NUL, so 0x20-byte slots would overflow into
+  the counter) +140 field counter +142 row write-ptr* +160..1df row buffer )
 
 ( off* sepsrc* -- ; append the field at sb+off, then the separator byte
   at sepsrc, to the row at sb+0xc0, advancing the row pointer at sb+0xa2 )
 @tsv-append ( off* sepsrc* -- )
 	STH2
 	( p = sb+0xa2 LDA2 ; field = sb + off )
-	.k-jt-state LDZ2 JSR2 #00a2 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0142 ADD2 LDA2
 	SWP2 .k-jt-state LDZ2 JSR2 ADD2
 	DUP2 ;s-len JSR2
 	ROT2 SWP2
@@ -23,7 +24,7 @@
 	;k-memcpy JSR2
 	POP2
 	( store the new row pointer )
-	.k-jt-state LDZ2 JSR2 #00a2 ADD2 STA2
+	.k-jt-state LDZ2 JSR2 #0142 ADD2 STA2
 	JMP2r
 
 @comp-tsvrow ( -- )
@@ -41,17 +42,20 @@
 		DUP STH
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
-		( dst = sb + counter * 0x20 )
-		.k-jt-state LDZ2 JSR2 #00a0 ADD2 LDA
+		( dst = sb + counter * 0x28 )
+		.k-jt-state LDZ2 JSR2 #0140 ADD2 LDA
 		#00 SWP
-		#0020 MUL2
+		#0028 MUL2
 		.k-jt-state LDZ2 JSR2 ADD2
 		SWP2
 		;k-memcpy JSR2
-		POP2 POP2
+		POP2
+		( NUL-terminate the slot: payloads carry no NUL, and s-len
+		  would otherwise read stale bytes from the previous task )
+		#0000 SWP2 STA2
 		( field counter++ )
-		.k-jt-state LDZ2 JSR2 #00a0 ADD2 LDA INC
-		.k-jt-state LDZ2 JSR2 #00a0 ADD2
+		.k-jt-state LDZ2 JSR2 #0140 ADD2 LDA INC
+		.k-jt-state LDZ2 JSR2 #0140 ADD2
 		STA
 		STHr
 		.k-jt-drop LDZ2 JSR2
@@ -59,23 +63,23 @@
 	&close
 		POP .k-jt-drop LDZ2 JSR2
 		( row pointer = sb+0xc0 )
-		.k-jt-state LDZ2 JSR2 #00c0 ADD2
-		.k-jt-state LDZ2 JSR2 #00a2 ADD2
+		.k-jt-state LDZ2 JSR2 #0160 ADD2
+		.k-jt-state LDZ2 JSR2 #0142 ADD2
 		STA2
 		#0000 ;tsv-tab ;tsv-append JSR2
-		#0020 ;tsv-tab ;tsv-append JSR2
-		#0040 ;tsv-tab ;tsv-append JSR2
-		#0060 ;tsv-tab ;tsv-append JSR2
-		#0080 ;tsv-lf ;tsv-append JSR2
-		( emit the row: len = p - sb+0xc0 )
-		.k-jt-state LDZ2 JSR2 #00a2 ADD2 LDA2
-		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		#0028 ;tsv-tab ;tsv-append JSR2
+		#0050 ;tsv-tab ;tsv-append JSR2
+		#0078 ;tsv-tab ;tsv-append JSR2
+		#00a0 ;tsv-lf ;tsv-append JSR2
+		( emit the row: len = p - sb+0x160 )
+		.k-jt-state LDZ2 JSR2 #0142 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0160 ADD2
 		SUB2
-		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		.k-jt-state LDZ2 JSR2 #0160 ADD2
 		SWP2 NIP #00
 		;ip-data JSR2
 		( reset the field counter )
-		.k-jt-state LDZ2 JSR2 #00a0 ADD2 STH2
+		.k-jt-state LDZ2 JSR2 #0140 ADD2 STH2
 		#00 STH2r STA
 		!&loop
 
