@@ -14,9 +14,10 @@
 			.k-t LDZ .k-nc LDZ LTH ?&real !&next
 			&real
 			.k-t LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 .k-cpcb STZ2
-			( claim the slot: set current process and next scan start )
+			( claim the slot: set current process. The next-scan pointer is
+			  derived at quiescence/block time — writing it here would corrupt
+			  the in-flight sweep, since slot = ( scan + i ) mod 8 )
 			.k-t LDZ .k-cur STZ
-			.k-t LDZ INC #07 AND .k-scan STZ
 			( dispatch on status; the status byte stays on the stack )
 			.k-cpcb LDZ2 INC2 INC2 LDA
 			DUP #00 EQU ?&isinit
@@ -83,7 +84,9 @@
 				!&try
 		&exh
 			( quiescence: the RST may hold stale frames from blocked
-			  processes' saved images, so jump — do not return )
+			  processes' saved images, so jump — do not return.
+			  Derive the next sweep start from the last dispatched pid. )
+			.k-cur LDZ INC #07 AND .k-scan STZ
 			!k-post
 
 ~k-abi.tal
