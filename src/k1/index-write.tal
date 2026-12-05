@@ -7,62 +7,70 @@
 ( State: +00.. index buffer +380 header flag +382 write-ptr*
   +384 chunk offset* +386 chunk remaining* +388 chunk length*
   +390 request label )
+( Stack discipline: byte values (ip^, len^) are stashed on the return
+  stack immediately; the working stack stays short-aligned. )
 
 @comp-idxwrite ( -- )
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&data
-		DUP #00 EQU ?&eos
-		POP POP !k-freeze
+		( kind 00 = end of stream )
+		POP POP
+		!&eos
 	&data
+		( [ip, kind] — header on the first row )
 		POP
 		DUP
-		( header on the first row )
 		.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA
 		?&nohdr
-		;ix-header
-		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
-		OVR2 ;s-len JSR2
-		;k-memcpy JSR2
-		POP2
-		.k-jt-state LDZ2 JSR2 #0382 ADD2 DUP2 LDA2 #001d ADD2 SWP2 STA2
-		.k-jt-state LDZ2 JSR2 #0380 ADD2
-		#01 SWP2 STA
-		POP2
-		&nohdr
-		.k-jt-ipdata LDZ2 JSR2
-		( append the row )
+		( append the header at the write pointer )
+		;ix-header DUP2 ;s-len JSR2
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
 		SWP2
 		;k-memcpy JSR2
 		POP2
-		.k-jt-state LDZ2 JSR2 #0382 ADD2 SWP2 STA2
+		( store the advanced write pointer )
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
+		( set the header flag )
+		.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2
+		#01 STH2r STA
+		&nohdr
+		( append the row at the write pointer )
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		SWP2
+		;k-memcpy JSR2
+		POP2
+		( store the advanced write pointer )
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 	&eos
-		POP POP
-		( build the request label: 03 + index.tsv )
-		.k-jt-state LDZ2 JSR2 #0390 ADD2
-		DUP2 #0003 SWP2 STA
-		POP2
-		.k-jt-state LDZ2 JSR2 #0391 ADD2
-		;ix-name SWP2
+		( build the request label: 03 + index.tsv at sb+0x390 )
+		.k-jt-state LDZ2 JSR2 #0390 ADD2 STH2
+		#03 STH2r STA
+		.k-jt-state LDZ2 JSR2 #0390 ADD2 INC2
+		STH2
+		;ix-name
+		STH2r
 		;s-copy JSR2
 		POP2
 		( open + chunks + close on out0 )
 		.k-jt-state LDZ2 JSR2 #0390 ADD2
-		#0b
-		;ip-open JSR2
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		SWP2 SUB2
+		NIP
 		#00
-		.k-jt-send LDZ2 JSR2
-		( chunk offsets )
+		;ip-open JSR2
+		( chunk offsets: remaining = ptr - sb, offset = 0 )
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2
 		SUB2
-		.k-jt-state LDZ2 JSR2 #0386 ADD2 SWP2 STA2
-		.k-jt-state LDZ2 JSR2 #0384 ADD2
-		#0000 SWP2 STA2
-		POP2
+		.k-jt-state LDZ2 JSR2 #0386 ADD2 STA2
+		.k-jt-state LDZ2 JSR2 #0384 ADD2 STH2
+		#0000 STH2r STA2
 		&chunks
 			.k-jt-state LDZ2 JSR2 #0386 ADD2 LDA2
 			DUP2 #0000 GTH2 ?&chunkb
@@ -73,15 +81,14 @@
 			!&havenn
 		&small
 		&havenn
-			.k-jt-state LDZ2 JSR2 #0388 ADD2 SWP2 STA2
-			( src = buf + off )
+			( [n*] )
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 STA2
+			( src = sb + off )
 			.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
 			.k-jt-state LDZ2 JSR2 ADD2
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
-			SWP NIP
+			NIP #00
 			;ip-data JSR2
-			#00
-			.k-jt-send LDZ2 JSR2
 			( off += n ; rem -= n )
 			.k-jt-state LDZ2 JSR2 #0384 ADD2 DUP2 LDA2
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
@@ -91,9 +98,7 @@
 			SUB2 SWP2 STA2
 			!&chunks
 		&chunks-done
-			;ip-close JSR2
-			#00
-			.k-jt-send LDZ2 JSR2
+			#00 ;ip-close JSR2
 			( close the REQ stream: the file service finishes )
 			#00
 			.k-jt-close LDZ2 JSR2

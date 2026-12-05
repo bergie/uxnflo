@@ -1,0 +1,88 @@
+( Probe: k-create + k-send + k-recv through a mapped edge )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+
+~../src/kernel.tal
+~../lib/fbp/ip.tal
+~../verify/tap.tal
+
+@comp-produce ( -- ; node 0: create one data IP and send it on out0 )
+	( label "hi at sb+0x40 )
+	.k-jt-state LDZ2 JSR2 #0040 ADD2 STH2
+	#68 STH2r STA
+	.k-jt-state LDZ2 JSR2 #0041 ADD2 STH2
+	#69 STH2r STA
+	.k-jt-state LDZ2 JSR2 #0042 ADD2 STH2
+	#00 STH2r STA
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	#02 #00
+	;ip-open JSR2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	#03 #00
+	;ip-data JSR2
+	#00 ;ip-close JSR2
+	#00 .k-jt-close LDZ2 JSR2
+	JMP2r
+
+@comp-consume ( -- ; node 1: recv from in0, verify the IP arrived )
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #02 EQU ?&open
+	POP POP !k-freeze
+	&open
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		( [ip addr len] )
+		POP2 POP
+		.k-jt-drop LDZ2 JSR2
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #03 EQU ?&close
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&data
+		POP .k-jt-drop LDZ2 JSR2
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #03 EQU ?&close
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&close
+		POP .k-jt-drop LDZ2 JSR2
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&eos
+		POP POP !k-freeze
+	&eos
+		POP POP
+		( success )
+		#01 ;m-arrived tap-ok
+		JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0001 tap-plan
+	tap-done
+	JMP2r
+
+@m-arrived "send-recv 20 "works 00
+
+@gt-nodes 02
+	0000 0000 00
+	0800 0800 01
+@gt-edges 01
+	00 00 01 00 04
+@gt-iips 00
+@gt-names "prod 00 "cons 00
+@gt-data 00
+@g-classes =comp-produce =comp-consume
+
+@k-ram
+|6000 @k-pcbs $1000
+|9080 @k-conn $100
+|9180 @k-arrays $80
+|9220 @k-arena $1040
+
+@meta 00 "sendrecv-probe 00
+	01
+	56 0050
+
+|ff00
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena

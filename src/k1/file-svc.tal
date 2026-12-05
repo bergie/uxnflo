@@ -9,44 +9,31 @@
   then returns, so the graph can reach quiescence.
   State: +0 op +1 name... +80 length* +100.. buffer (read target and
   write accumulator; a request is either a read or a write, never both).
-  Reads cap at 0x180 bytes (two chunks); writes accumulate up to 0x300. )
+  Reads cap at 0x180 bytes (two chunks); writes accumulate up to 0x300.
+  Stack discipline: the device page stays on the return stack for the
+  whole request; STH2kr passes non-consuming copies to the fd- helpers.
+  Byte values (ip^, len^) are stashed on the return stack immediately. )
 
-( op^ -- ; send an open bracket with a one-byte op label on port 0 )
-( R: page* )
+( op^ -- ; send an open bracket with a one-byte op label on port 0.
+  The label is the op byte at sb+0 )
 @file-svc-open ( op^ -- )
-	#01 #02 #05
-	.k-jt-create LDZ2 JSR2
-	STH2
-	OVR2r .k-jt-ipdata LDZ2 JSR2
 	POP
-	STA
-	OVR2r #00
-	.k-jt-send LDZ2 JSR2
-	POP2r
+	.k-jt-state LDZ2 JSR2
+	#01 #00
+	;ip-open JSR2
 	JMP2r
 
 ( src* len* -- ; send one data IP carrying len bytes copied from src )
-( len MUST be 1..255 ; R: page* )
+( len MUST be 1..255 )
 @file-svc-data ( src* len* -- )
-	SWP NIP STH
-	#01 #04
-	.k-jt-create LDZ2 JSR2
-	STH2
-	OVR2r .k-jt-ipdata LDZ2 JSR2
-	( src* len* paddr* plen* )
-	ROT2 ROT2 POP2
-	;k-memcpy JSR2 POP2 POP2
-	OVR2r #00
-	.k-jt-send LDZ2 JSR2
-	POP2r
+	NIP
+	#00
+	;ip-data JSR2
 	JMP2r
 
-( -- ; send a close bracket with an empty label on port 0 ; R: page* )
+( -- ; send a close bracket with an empty label on port 0 )
 @file-svc-close ( -- )
-	#00 #03 #05
-	.k-jt-create LDZ2 JSR2
-	#00
-	.k-jt-send LDZ2 JSR2
+	#00 ;ip-close JSR2
 	JMP2r
 
 ( page* -- flag^ ; serve one request; flag = 1 when the REQ stream closed )
@@ -55,74 +42,86 @@
 	#00 .k-jt-recv LDZ2 JSR2
 	DUP #00 EQU ?&done
 	DUP #02 EQU ?&open
-	( only open brackets carry requests )
+	DUP #03 EQU ?&bare-close
+	( unexpected kind on the REQ stream )
 	POP .k-jt-drop LDZ2 JSR2
-	POP
+	POP2r
 	!k-freeze
+	&bare-close
+		POP .k-jt-drop LDZ2 JSR2
+		POP2r
+		#00
+		JMP2r
 	&open
+		( [ip, kind] — copy the label: op at sb+0, name at sb+1.. )
 		POP
-		DUP STH
+		DUP
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
-		( copy the label: op at sb+0, name at sb+1.. )
 		.k-jt-state LDZ2 JSR2
 		SWP2
 		;k-memcpy JSR2
-		POP2
-		DUP2 #0000 SWP2 STA
-		POP2
-		STHr
+		POP2 POP2
 		.k-jt-drop LDZ2 JSR2
 		( drain the rest of the request: data chunks accumulate, close ends )
-		.k-jt-state LDZ2 JSR2 #0080 ADD2
-		#0000 SWP2 STA2
-		POP2
+		( length = 0 at sb+0x80 )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 STH2
+		#0000 STH2r STA2
 		&drain
 			#00 .k-jt-recv LDZ2 JSR2
 			DUP #03 EQU ?&drain-close
 			DUP #01 EQU ?&drain-data
-			POP .k-jt-drop LDZ2 JSR2
-			POP
+			POP POP
+			POP2r
 			!k-freeze
 		&drain-close
 			POP .k-jt-drop LDZ2 JSR2
 			!&dispatch
 		&drain-data
 			POP
-			DUP STH
+			DUP
 			.k-jt-ipdata LDZ2 JSR2
 			#00 SWP
-			DUP2 STH2
-			.k-jt-state LDZ2 JSR2
-			DUP2 #0080 ADD2 LDA2 #0100 ADD2 ADD2
-			;k-memcpy JSR2 POP2 POP2
+			STH2
+			( dst = sb + 0x100 + length )
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+			#0100 ADD2
+			STH2kr ADD2
+			STH2kr
+			;k-memcpy JSR2
+			POP2 POP2
 			( length += chunk length )
 			STH2r
-			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2 ADD2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+			ADD2
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 STA2
-			STHr
 			.k-jt-drop LDZ2 JSR2
 			!&drain
 		&dispatch
 			.k-jt-state LDZ2 JSR2 LDA
-			DUP #01 EQU ?&op-list
+			DUP #01 EQU ?&op-read
 			DUP #02 EQU ?&op-read
 			DUP #03 EQU ?&op-write
-			POP !k-freeze
+			POP
+			POP2r
+			!k-freeze
 
-	&op-list
 	&op-read
 		POP
 		( open the name at sb+1 )
+		STH2kr
 		.k-jt-state LDZ2 JSR2 INC2
-		OVR2r SWP2 ;fd-open JSR2
+		;fd-open JSR2
 		( read up to 0x180 bytes into sb+0x100 )
-		OVR2r
+		STH2kr
 		.k-jt-state LDZ2 JSR2 #0100 ADD2
 		#0180
 		;fd-read JSR2
 		( stash got at sb+0x80 )
-		.k-jt-state LDZ2 JSR2 SWP2 #0080 ADD2 STA2
+		STH2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2
+		STH2r
+		STA2
 		( reply: open(label=op) + chunks + close )
 		.k-jt-state LDZ2 JSR2 LDA
 		;file-svc-open JSR2
@@ -133,57 +132,64 @@
 		DUP2 #0000 EQU2 ?&no-data
 		DUP2 #0100 LTH2 ?&one-chunk
 		( two chunks: 255 then got-255 )
-		STH2 STH2
-		OVR2r #ff
+		STH2
+		DUP STH2
+		#00ff
 		;file-svc-data JSR2
-		OVR2r #00ff ADD2
-		SWP2r STH2r #00ff SUB2
-		SWP NIP
+		STH2kr #00ff ADD2
+		POP2r
+		STH2r
+		#00ff SUB2
 		;file-svc-data JSR2
 		!&close-reply
 		&one-chunk
-		SWP NIP
 		;file-svc-data JSR2
 		!&close-reply
 		&no-data
 		POP2 POP2
 		&close-reply
 		;file-svc-close JSR2
-		POP2r #00
+		POP2r
+		#00
 		JMP2r
 
 	&op-write
 		POP
 		( clear append so the first write replaces the file )
-		OVR2r #0007 ADD2 SWP POP
-		#00 SWP DEO
+		STH2kr
+		NIP
+		#07 ADD
+		#00 SWP
+		DEO
 		( open the name at sb+1 )
+		STH2kr
 		.k-jt-state LDZ2 JSR2 INC2
-		OVR2r SWP2 ;fd-open JSR2
+		;fd-open JSR2
 		( write length bytes from sb+0x100 )
-		OVR2r
+		STH2kr
 		.k-jt-state LDZ2 JSR2 #0100 ADD2
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 		;fd-write JSR2
+		STH2
 		( flush: re-write the name, which closes and flushes )
+		STH2kr
 		.k-jt-state LDZ2 JSR2 INC2
-		OVR2r SWP2 ;fd-open JSR2
+		;fd-open JSR2
 		( reply: open(03) + data(success) + close )
 		#03 ;file-svc-open JSR2
 		( success = 1 when the written count equals the requested length )
+		STH2r
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 		EQU2
-		#01 #01 #04
-		.k-jt-create LDZ2 JSR2
-		STH2
-		OVR2r .k-jt-ipdata LDZ2 JSR2
-		POP
+		( stash the flag byte at sb+1 as the data label )
+		.k-jt-state LDZ2 JSR2 INC2
 		STA
-		OVR2r #00
-		.k-jt-send LDZ2 JSR2
-		POP2r
+		.k-jt-state LDZ2 JSR2 INC2
+		#01 #00
+		;ip-open JSR2
 		;file-svc-close JSR2
-		POP2r #00
+		POP2r
+		#00
 		JMP2r
 
 	&done

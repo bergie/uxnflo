@@ -79,6 +79,8 @@
 				.k-i LDZ INC .k-i STZ
 				!&try
 		&exh
-			JMP2r
+			( quiescence: the RST may hold stale frames from blocked
+			  processes' saved images, so jump — do not return )
+			!k-post
 
 ~k-abi.tal

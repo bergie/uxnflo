@@ -1,0 +1,46 @@
+( Probe: k-drop must set owner=0xff on the slot )
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+
+~../src/kernel.tal
+~../verify/tap.tal
+
+@t-main ( -- )
+	tap-init
+	#0002 tap-plan
+	( create an IP, then drop it )
+	#00 #01 #04 .k-jt-create LDZ2 JSR2
+	( check the slot is owned by us: owner byte = k-cur = 0 )
+	;k-p-arena LDZ2 LDA #00 EQU ;m-owned tap-ok
+	( drop it )
+	.k-jt-drop LDZ2 JSR2
+	;k-p-arena LDZ2 LDA #ff EQU ;m-freed tap-ok
+	tap-done
+	JMP2r
+
+@m-owned "drop 20 "owner 00
+@m-freed "drop 20 "freed 00
+
+@gt-nodes 01
+	0000 0000 00
+@gt-edges 00
+@gt-iips 00
+@gt-names 00
+@gt-data 00
+
+|6000 @k-pcbs $1000
+|9080 @k-conn $100
+|9180 @k-arrays $80
+|9220 @k-arena $1040
+
+( minimal meta )
+@meta 00 "k-drop-probe 00
+	01
+	56 0050
+
+|ff00
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+
+@g-classes =t-main
+
+@g-classes-dummy 00

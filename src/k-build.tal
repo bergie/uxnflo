@@ -121,7 +121,7 @@
 		&e2d
 ~k-iips.tal
 
-( src* dst* len* -- src-end* dst-end* ; byte copy via kernel zp scratch )
+( src* dst* len* -- dst-end* src-end* ; byte copy via kernel zp scratch )
 @k-memcpy ( src* dst* len* -- src-end* dst-end* )
 	.k-s3 STZ2
 	.k-s2 STZ2
@@ -129,10 +129,10 @@
 	&cp
 		.k-s3 LDZ2 #0000 EQU2 ?&done
 		.k-s3 LDZ2 #0001 SUB2 .k-s3 STZ2
-		.k-s2 LDZ2 LDA
-		.k-s1 LDZ2 STA
-		.k-s2 LDZ2 INC2 .k-s2 STZ2
+		.k-s1 LDZ2 LDA
+		.k-s2 LDZ2 STA
 		.k-s1 LDZ2 INC2 .k-s1 STZ2
+		.k-s2 LDZ2 INC2 .k-s2 STZ2
 		!&cp
 	&done
 	.k-s2 LDZ2 .k-s1 LDZ2

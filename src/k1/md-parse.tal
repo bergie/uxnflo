@@ -8,32 +8,45 @@
   status outside the pim.md 5.1 vocabulary. )
 ( State: +00 id +20 status +40 due +60 priority +80 title, each 32 bytes
   +c0 found-mask +c2 warnings* +c6 key scratch +d8 value scratch )
+( Stack discipline: byte values (ip^, len^) go to the return stack or the
+  kernel zero-page scratch immediately; the working stack stays
+  short-aligned. md-copy-until is a leaf — the kernel scratch is safe
+  because no kernel call happens inside it. )
 
-( src* stop* dst* -- src-end* ; copy until the stop byte (exclusive),
+( src* dst* stop^ -- src-end* ; copy until the stop byte (exclusive),
   NUL-terminate dst; the stop byte is not consumed )
-@md-copy-until ( src* stop* dst* -- src-end* )
-	ROT2 STH2
-	SWP2
+@md-copy-until ( src* dst* stop^ -- src-end* )
+	STH .k-s1 STHr STZ
+	.k-s2 STZ2
+	.k-s3 STZ2
 	&cp
-		LDAk STHkr EQU ?&done
-		LDAk OVR2 STA
-		SWP2 INC2 SWP2 INC2
-		!&cp
+		.k-s3 LDZ2 LDA
+		DUP .k-s1 LDZ EQU ?&done
+		DUP ?&nz
+		( NUL reached: terminate and return src )
+		POP
+		!&term
 	&done
-	POP2r
-	SWP2
-	DUP2 #0000 SWP2 STA
-	POP2
-	JMP2r
+		POP
+	&term
+		#00 .k-s2 LDZ2 STA
+		.k-s3 LDZ2
+		JMP2r
+	&nz
+		( [c] )
+		.k-s2 LDZ2
+		STA
+		.k-s2 LDZ2 INC2 .k-s2 STZ2
+		.k-s3 LDZ2 INC2 .k-s3 STZ2
+		!&cp
 
 ( slot-offset* -- ; emit one data IP from a state slot )
 @md-emit-field ( slot* -- )
 	.k-jt-state LDZ2 JSR2 ADD2
 	DUP2 ;s-len JSR2
-	SWP NIP
-	;ip-data JSR2
+	NIP
 	#00
-	.k-jt-send LDZ2 JSR2
+	;ip-data JSR2
 	JMP2r
 
 @comp-mdparse ( -- )
@@ -42,42 +55,52 @@
 		DUP #02 EQU ?&open
 		DUP #01 EQU ?&data
 		DUP #03 EQU ?&close
-		DUP #00 EQU ?&eos
-		POP POP !k-freeze
+		( kind 00 = end of stream )
+		POP POP
+		#00
+		.k-jt-close LDZ2 JSR2
+		JMP2r
 	&open
 		POP .k-jt-drop LDZ2 JSR2
 		( reset the field mask )
-		.k-jt-state LDZ2 JSR2 #00c0 ADD2
-		#00 SWP2 STA
-		POP2
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2 STH2
+		#00 STH2r STA
 		!&loop
 	&data
 		POP
 		DUP STH
 		.k-jt-ipdata LDZ2 JSR2
+		POP
 		( require the --- LF prefix )
-		OVR2 LDA #2d EQU
-		OVR2 INC2 LDA #2d EQU AND
-		OVR2 #0002 ADD2 LDA #2d EQU AND
-		OVR2 #0003 ADD2 LDA #0a EQU AND
-		?&fm-ok
-		STHr .k-jt-drop LDZ2 JSR2
-		!&loop
-		&fm-ok
-		POP2
-		#0004 ADD2
+		DUP2 LDA #2d NEQ ?&fm-bad
+		DUP2 INC2 LDA #2d NEQ ?&fm-bad
+		DUP2 #0002 ADD2 LDA #2d NEQ ?&fm-bad
+		DUP2 #0003 ADD2 LDA #0a NEQ ?&fm-bad
+		( all matched: line = addr + 4 )
+		INC2 INC2 INC2 INC2
+		!&fm-cont
+		&fm-bad
+			POP2
+			STHr
+			.k-jt-drop LDZ2 JSR2
+			!&loop
+	&fm-cont
 		&line
 			LDAk ?&line-body
-			POP2 !&data-done
+			POP2
+			!&data-done
 		&line-body
 			( end of frontmatter at a --- line )
-			DUP2 LDA #2d EQU
-			OVR2 INC2 LDA #2d EQU AND
-			OVR2 #0002 ADD2 LDA #2d EQU AND
-			?&fm-end
+			DUP2 LDA #2d NEQ ?&parse
+			DUP2 INC2 LDA #2d NEQ ?&parse
+			DUP2 #0002 ADD2 LDA #2d NEQ ?&parse
+			POP2
+			!&fm-end
+		&parse
 			( key: copy until the colon )
 			.k-jt-state LDZ2 JSR2 #00c6 ADD2
-			#3a ;md-copy-until JSR2
+			#3a
+			;md-copy-until JSR2
 			( key match chain )
 			.k-jt-state LDZ2 JSR2 #00c6 ADD2
 			;md-k-id ;s-eq JSR2 ?&f-id
@@ -85,12 +108,13 @@
 			;md-k-due ;s-eq JSR2 ?&f-due
 			;md-k-priority ;s-eq JSR2 ?&f-priority
 			;md-k-title ;s-eq JSR2 ?&f-title
-			( unknown key: consume the value into scratch )
+			( unknown key: skip the colon, consume the value )
 			INC2
 			&usp LDAk #20 EQU ?&us2 INC2 !&usp
 			&us2
 			.k-jt-state LDZ2 JSR2 #00d8 ADD2
-			#0a ;md-copy-until JSR2
+			#0a
+			;md-copy-until JSR2
 			INC2
 			!&line
 		&f-id
@@ -98,7 +122,8 @@
 			&isp LDAk #20 EQU ?&is2 INC2 !&isp
 			&is2
 			.k-jt-state LDZ2 JSR2
-			#0a ;md-copy-until JSR2
+			#0a
+			;md-copy-until JSR2
 			.k-jt-state LDZ2 JSR2 #00c0 ADD2
 			OVR2 LDA #01 ORA STA
 			INC2
@@ -108,7 +133,8 @@
 			&ssp LDAk #20 EQU ?&ss2 INC2 !&ssp
 			&ss2
 			.k-jt-state LDZ2 JSR2 #0020 ADD2
-			#0a ;md-copy-until JSR2
+			#0a
+			;md-copy-until JSR2
 			.k-jt-state LDZ2 JSR2 #00c0 ADD2
 			OVR2 LDA #02 ORA STA
 			INC2
@@ -118,7 +144,8 @@
 			&dsp LDAk #20 EQU ?&ds2 INC2 !&dsp
 			&ds2
 			.k-jt-state LDZ2 JSR2 #0040 ADD2
-			#0a ;md-copy-until JSR2
+			#0a
+			;md-copy-until JSR2
 			.k-jt-state LDZ2 JSR2 #00c0 ADD2
 			OVR2 LDA #04 ORA STA
 			INC2
@@ -128,7 +155,8 @@
 			&psp LDAk #20 EQU ?&ps2 INC2 !&psp
 			&ps2
 			.k-jt-state LDZ2 JSR2 #0060 ADD2
-			#0a ;md-copy-until JSR2
+			#0a
+			;md-copy-until JSR2
 			.k-jt-state LDZ2 JSR2 #00c0 ADD2
 			OVR2 LDA #08 ORA STA
 			INC2
@@ -138,13 +166,14 @@
 			&tsp LDAk #20 EQU ?&ts2 INC2 !&tsp
 			&ts2
 			.k-jt-state LDZ2 JSR2 #0080 ADD2
-			#0a ;md-copy-until JSR2
+			#0a
+			;md-copy-until JSR2
 			.k-jt-state LDZ2 JSR2 #00c0 ADD2
 			OVR2 LDA #10 ORA STA
 			INC2
 			!&line
 		&fm-end
-			POP2 !&data-done
+			POP2
 		&data-done
 			STHr
 			.k-jt-drop LDZ2 JSR2
@@ -175,16 +204,8 @@
 			#0040 ;md-emit-field JSR2
 			#0060 ;md-emit-field JSR2
 			#0080 ;md-emit-field JSR2
-			;ip-close JSR2
-			#00
-			.k-jt-send LDZ2 JSR2
+			#00 ;ip-close JSR2
 			!&loop
-	&eos
-		POP POP
-		( end of the upstream stream: close downstream )
-		#00
-		.k-jt-close LDZ2 JSR2
-		JMP2r
 
 @md-k-id "id 00
 @md-k-status "status 00

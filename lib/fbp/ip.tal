@@ -1,36 +1,57 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( lib/fbp/ip.tal — IP construction helpers for uxnflo components.
-  Each returns a fresh IP handle; the caller sends it on its own port.
-  The length argument is a BYTE (payloads are at most 255 bytes). )
+  Each helper creates, fills and sends one IP on the given port.
+  The length argument is a BYTE (payloads are at most 255 bytes).
+  Discipline: k-create returns a byte ip^, which is immediately stashed
+  on the return stack; the slot base is recomputed from it so the
+  working stack stays short-aligned for k-memcpy and k-send. )
 
-( label* len^ -- ip* ; open bracket carrying the label )
-@ip-open ( label* len^ -- ip* )
+( label* len^ port^ -- ; send an open bracket carrying the label )
+@ip-open ( label* len^ port^ -- )
+	STH
 	#02 #05
 	.k-jt-create LDZ2 JSR2
-	STH2
-	OVR2r
-	.k-jt-ipdata LDZ2 JSR2
+	STH
+	( [label*] ; RS [port, ip] — slot base = arena + ip*0x104 )
+	STHkr
 	#00 SWP
+	.k-p-arena LDZ2 ADD2
+	DUP2 #0003 ADD2 LDA
+	#00 SWP
+	STH2
+	#0004 ADD2
+	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	STH2r
+	STHr STHr
+	.k-jt-send LDZ2 JSR2
 	JMP2r
 
-( src* len^ -- ip* ; data IP carrying len bytes copied from src )
-@ip-data ( src* len^ -- ip* )
+( src* len^ port^ -- ; send a data IP carrying len bytes copied from src )
+@ip-data ( src* len^ port^ -- )
+	STH
 	#01 #04
 	.k-jt-create LDZ2 JSR2
-	STH2
-	OVR2r
-	.k-jt-ipdata LDZ2 JSR2
+	STH
+	STHkr
 	#00 SWP
+	.k-p-arena LDZ2 ADD2
+	DUP2 #0003 ADD2 LDA
+	#00 SWP
+	STH2
+	#0004 ADD2
+	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	STH2r
+	STHr STHr
+	.k-jt-send LDZ2 JSR2
 	JMP2r
 
-( -- ip* ; close bracket with an empty label )
-@ip-close ( -- ip* )
+( port^ -- ; send a close bracket with an empty label )
+@ip-close ( port^ -- )
+	STH
 	#00 #03 #05
 	.k-jt-create LDZ2 JSR2
+	STHr
+	.k-jt-send LDZ2 JSR2
 	JMP2r
