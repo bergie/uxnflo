@@ -14,7 +14,10 @@
 ~../verify/tap.tal
 
 ( test state )
-@t-got $2
+( t-got holds the file read-back: the golden is 0x2cf bytes, so a full
+  $400 reservation is needed — a short reservation would let the File
+  read overwrite the labels and code that follow )
+@t-got $400
 @t-i $1
 @t-ok $1
 
@@ -90,28 +93,33 @@
 	&sld
 	;t-ok LDA ;t-msg-free tap-ok
 	( the written index matches the golden file byte-exact )
-	;ix-name #00a8 DEO2
-	#0400 #00aa DEO2
-	;t-got #00ac DEO2
-	#00a2 DEI2
+	;ix-name #a8 DEO2
+	#0400 #aa DEO2
+	;t-got #ac DEO2
+	( flag on the return stack: the read returned exactly the golden size )
+	#a2 DEI2
 	#02cf EQU2
-	#02cf STH2
+	STH
 	;t-got ;ix-golden
+	#02cf STH2
 	&cmp
 		STH2kr #0000 EQU2 ?&cmpe
-		LDAk LDAkr STHr EQU ?&cmpn
+		( W [got*, gold*]; read both bytes, keeping both pointers )
+		LDAk STH LDAk STHr EQU ?&cmpn
 		POP2 POP2
 		POP2r
 		#00 !&cmpd
 	&cmpn
 		SWP2 INC2 SWP2 INC2
-		#0001 SUB2 STH2
+		STH2r #0001 SUB2 STH2
 		!&cmp
 	&cmpe
 		POP2 POP2
 		POP2r
+		#01
 	&cmpd
-		AND
+		( flag2 on the working stack, flag1 on the return stack )
+		STHr AND
 		;t-msg-golden tap-ok
 	tap-done
 	JMP2r
