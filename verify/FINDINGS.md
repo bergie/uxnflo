@@ -136,3 +136,27 @@ New hard-won authoring rules from this session, all verified by trace:
 - **The scheduler's `&rw`/`&rr` restore loops were initially suspected of leaking the widened index, but the `LDA` consumes it correctly** — the earlier `POP2` experiment faulted (reverted).
 - **The idx-write `&eos` label was consumed by its own `SUB2`** (len = wp - label ate the label); fixed with an RS stash and `SWP2` before `ip-open`. Remaining open bug: after that fix the `SUB2` result itself appears corrupted (the wp read 0x7a49 while the idx-write sb is 0x7e59 — the state block pointers need re-verification). The fault is now inside `comp-idxwrite/eos` arithmetic, i.e. one or two more operand-order fixes away from green.
 - Current k1-test state: ok=true, 0 assertions (the flow dies in the idx-write tail before k-post runs t-main). Processes 0..3 (fswalk, file1, parse, row) reach DONE, the arena is fully freed, zero stack leaks, ~20k cycles.
+
+## Session-4 findings (the systematic K1 component rewrite)
+
+A full trace-verified rewrite of all seven K1 components found and fixed ~25 stack-discipline bugs. Key discoveries:
+
+- **The vendored VM's opcode table differs from standard Uxn on 3 opcodes**: 0x05=OVR, 0x06=ROT, 0x07=DUP (standard: 05=ROT, 06=DUP, 07=OVR). The assembler and VM agree with each other, so code written for this harness is self-consistent, but code ported from standard Uxn sources will break.
+- **`md-copy-until`'s stop-byte store wrote to the wrong zp address** (`STH .k-s1 STHr STZ` pushed the address below the value, so STZ popped the stop character ':' = 0x3a as the address, writing 0x27 into zp[0x3a] = the low byte of `k-p-arrays`). This corrupted the kernel's connection-lookup base pointer mid-run, causing cross-wired message delivery and a cascading deadlock.
+- **`md-parse`'s five field-mask writes used `OVR2 LDA #xx ORA STA`** — STA pops a 2-byte address from the top, but the stack had [value-end*, mask-ptr*, byte] (5 bytes, misaligned). The fix uses the established stash idiom: `STH2 DUP2 LDA2 #xx ORA STH2r STA2` (mask kept as a 2-byte short throughout).
+- **`md-parse`'s five value-skip loops had inverted logic** (`LDAk #20 EQU ?&skip` jumps on space, so the loop skipped non-spaces and stopped AT the space). Fixed by swapping EQU→NEQ.
+- **`sort-scan`'s loop consumed its own return value** (`STH2kr LTH2` popped the pointer being returned). Fixed by adding `DUP2` before the comparison.
+- **`sort-row`'s walk loop had a stray `ROT2`** between the length read and the pointer advance, causing the ADD2 to consume the row counter instead of the length.
+- **The sort's `&data` handler appended rows without the `[len*]` header** that `sort-row`'s walk expects, causing the walk to read TAB-separated text as a length. Rewritten to store `[len* data..]` per row.
+- **The sort's state layout put the tail pointer cell (sb+0x1f0) inside the row table range** (sb+1..sb+0x37f). With 12 fixture rows averaging ~69 bytes each (~828 total), the row data overwrote the tail pointer, causing the next append to write at a garbage address that cascaded into the index and scratch cells. Fixed by moving all metadata (index at +0x3c0, scratch at +0x3d0, status copy at +0x3e0, tail at +0x3f0) well above the row table.
+- **`sort-rank-status` and `sort-cmp` shared the same scratch buffer (sb+0x228)** — row-b's rank-status copy overwrote row-a's due copy. Fixed by moving the rank buffer to sb+0x3e0.
+- **`comp-sort`'s emit loop had two operand-order bugs** in the `ip-data` call: the idx load used the broken `DUP #00 SWP` byte-widening pattern, and the length was passed as a 2-byte value to an API expecting 1 byte. Both fixed.
+- **The sort's insertion-sort swap path popped the wrong address** for the `idx[j-1] = tmp` store (the tmp value landed on top where the STA expected the address). Fixed with the STH2/STH2r dance.
+
+### Current test status
+
+- `test/k0-test.tal`: PASS (8 assertions)
+- `test/k0-block-test.tal`: PASS (8 assertions)
+- `test/lib-test.tal`: PASS (23 assertions)
+- `verify/sort-probe.tal`: PASS (3 assertions) — NEW: isolated comp-sort test with 3 rows, verifies sorted emission order
+- `test/k1-test.tal`: FAIL — the pipeline runs through all 12 rows into the sort, but a stack leak (~255 bytes of decrementing counter values) corrupts the sort's state before eos runs. The leak source is upstream of the sort (the values look like memcpy length counters left on the working stack). The sort probe proves the algorithm itself is correct when given a clean stack.
