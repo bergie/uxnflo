@@ -6,7 +6,7 @@
   Rows are variable-length records [len* bytes..] in the state block;
   insertion sort over a byte index array. Ordering per pim.md 5.2 with
   the ascending-id tiebreak. )
-( State: +00 row count, +01..037f rows [len* bytes..], +1f0 tail*, +3c0 index, +3d0+ scratch
+( State: +00 row count, +01..037f rows [len* bytes..], +3c0 index, +3d0 scratch, +3e0 status copy, +3f0 tail*
   array, +210..21f field bounds (id/status/due/priority start-end pairs),
   +228 due-a scratch +248 due-b scratch +268 id-a scratch +278 id-b scratch
   +290 idx-a +291 idx-b +292 rank-a +293 rank-b +296 nodue-a +297 nodue-b
@@ -106,7 +106,7 @@
 @comp-sort ( -- )
 	( tail = sb + 1 )
 	.k-jt-state LDZ2 JSR2
-	DUP2 INC2 SWP2 #01f0 ADD2 STA2
+	DUP2 INC2 SWP2 #03f0 ADD2 STA2
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&data
@@ -120,7 +120,7 @@
 		( on the first row, the tail starts at the row table: sb+1 )
 		.k-jt-state LDZ2 JSR2 LDA ?&notfirst
 		.k-jt-state LDZ2 JSR2 INC2
-		.k-jt-state LDZ2 JSR2 #01f0 ADD2
+		.k-jt-state LDZ2 JSR2 #03f0 ADD2
 		SWP2 STA2
 		&notfirst
 		.k-jt-ipdata LDZ2 JSR2       ( consumes one ip; W [addr*, len^] )
@@ -128,18 +128,18 @@
 		SWP2                         ( W [len*, addr*] — addr stashed first )
 		STH2                         ( RS [ip, addr] ; W [len] )
 		STH2                         ( RS [ip, addr, len] ; W [] )
-		.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #03f0 ADD2 LDA2
 		STH2kr                       ( peek len: [tail, len] )
 		SWP2                         ( [len, tail] )
 		STA2                         ( len at tail )
-		.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2 #0002 ADD2
+		.k-jt-state LDZ2 JSR2 #03f0 ADD2 LDA2 #0002 ADD2
 		STH2r                        ( pull len: [dst, len] )
 		STH2r                        ( pull addr: [dst, len, addr] )
 		ROT2 ROT2                    ( [addr, dst, len] )
 		;k-memcpy JSR2
 		POP2                         ( [dst-end] )
 		( store the advanced tail )
-		.k-jt-state LDZ2 JSR2 #01f0 ADD2
+		.k-jt-state LDZ2 JSR2 #03f0 ADD2
 		STA2                         ( tail = dst-end )
 		( row count++ )
 		.k-jt-state LDZ2 JSR2 LDA INC
