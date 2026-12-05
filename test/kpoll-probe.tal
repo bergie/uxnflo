@@ -1,0 +1,136 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( kpoll-probe.tal — k-poll acceptance: one consumer draining two producer
+  ports via the poll primitive, masking each port's stream once it ends,
+  and finishing on the all-dead return. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~../src/kernel.tal
+~../verify/tap.tal
+
+@t-csb $2
+
+( component: producer — echoes its IIP payload as one data IP on port 0,
+  then closes )
+@comp-produce ( -- )
+	#00 .k-jt-recv LDZ2 JSR2
+	POP
+	DUP STH
+	.k-jt-ipdata LDZ2 JSR2
+	POP
+	#02 #01 #02 .k-jt-create LDZ2 JSR2
+	STH
+	STHkr
+	#00 SWP
+	#0104 MUL2
+	.k-p-arena LDZ2 ADD2
+	#0004 ADD2
+	#0002
+	;k-memcpy JSR2
+	POP2 POP2
+	STHr
+	#00
+	.k-jt-send LDZ2 JSR2
+	#00 .k-jt-close LDZ2 JSR2
+	STHr
+	.k-jt-drop LDZ2 JSR2
+	JMP2r
+
+( component: poller — drains ports 0 and 2 via k-poll, masking each port's
+  stream once recv reports its end, storing values to the state block.
+  State: +0 dead mask +1 count +2.. received value shorts )
+@comp-poller ( -- )
+	&loop
+		.k-jt-state LDZ2 JSR2 LDA
+		.k-jt-poll LDZ2 JSR2
+		#00 EQU ?&done
+		STH
+		STHkr .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&data
+		POP POP
+		( stream end: mark this port dead )
+		STHr
+		DUP #02 EQU ?&dead2
+		POP
+		.k-jt-state LDZ2 JSR2 LDA #01 ORA
+		.k-jt-state LDZ2 JSR2
+		STA
+		!&loop
+		&dead2
+			POP
+			.k-jt-state LDZ2 JSR2 LDA #04 ORA
+			.k-jt-state LDZ2 JSR2
+			STA
+			!&loop
+		&data
+			POP
+			DUP STH
+			.k-jt-ipdata LDZ2 JSR2
+			POP
+			LDA2
+			( append: slot = sb+2 + count*2, then count++ )
+			.k-jt-state LDZ2 JSR2 #0001 ADD2 LDA
+			#00 SWP
+			#0002 MUL2
+			.k-jt-state LDZ2 JSR2 #0002 ADD2 ADD2
+			STA2
+			.k-jt-state LDZ2 JSR2 #0001 ADD2 LDA INC
+			.k-jt-state LDZ2 JSR2 #0001 ADD2
+			STA
+			STHr
+			.k-jt-drop LDZ2 JSR2
+			POPr
+			!&loop
+	&done
+		POP
+		JMP2r
+
+@g-classes =comp-produce =comp-poller =comp-produce
+
+@gt-nodes 03
+	0000 0012 00
+	0900 1a00 01
+	1200 2300 02
+@gt-edges 02
+	00 00 01 00 04
+	02 00 01 02 04
+@gt-iips 02
+	00 00 01 03 02 0000
+	02 00 01 03 02 0002
+@gt-names "prod1 00 "poller 00 "prod2 00
+@gt-data 00 11 00 22
+
+@t-main ( -- )
+	tap-init
+	#0006 tap-plan
+	( poller state base )
+	;k-pcbs #0610 ADD2 #0009 ADD2 ;t-csb STA2
+	;t-csb LDA2 INC2 LDA
+	#02 EQU
+	;t-msg-count tap-ok
+	;t-csb LDA2 #0002 ADD2 LDA2 #0011 EQU2 ;t-msg-v1 tap-ok
+	;t-csb LDA2 #0004 ADD2 LDA2 #0022 EQU2 ;t-msg-v2 tap-ok
+	;t-csb LDA2 LDA #05 EQU ;t-msg-mask tap-ok
+	;k-pcbs #0610 ADD2 INC2 INC2 LDA #05 EQU ;t-msg-s1 tap-ok
+	.System/state DEI #00 EQU ;t-msg-state tap-ok
+	tap-done
+	JMP2r
+
+|ff00
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+
+@meta 00
+	"uxnflo-kpoll 00
+	01
+	56 0050
+
+@t-msg-count "values 20 3d 20 32 00
+@t-msg-v1 "value 20 31 20 3d 20 30 78 31 31 00
+@t-msg-v2 "value 20 32 20 3d 20 30 78 32 32 00
+@t-msg-mask "dead 20 "mask 20 3d 20 30 78 30 35 00
+@t-msg-s1 "poller 20 "done 00
+@t-msg-state "vm 20 "state 20 3d 20 30 00
+
+~../src/k-ram.tal
