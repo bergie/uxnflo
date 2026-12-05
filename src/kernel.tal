@@ -39,6 +39,7 @@
 @k-jt-close $2
 @k-jt-ipdata $2
 @k-jt-state $2
+@k-jt-poll $2
 @k-cur $1
 @k-cpcb $2
 @k-scan $1
@@ -73,6 +74,7 @@
 	;k-close .k-jt-close STZ2
 	;k-ipdata .k-jt-ipdata STZ2
 	;k-state .k-jt-state STZ2
+	;k-poll .k-jt-poll STZ2
 	( kernel RAM structure pointers from config )
 	#ff10 LDA2 .k-p-pcbs STZ2
 	#ff12 LDA2 .k-p-conn STZ2
