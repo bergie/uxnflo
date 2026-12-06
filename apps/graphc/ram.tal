@@ -2,53 +2,57 @@
 ( graphc/ram.tal — the compiler's complete RAM layout, included last.
   Replaces src/k-ram.tal for this ROM: the config block carries the
   kernel structure pointers, so the layout is free — four PCBs are
-  enough for the four-process compiler flow, which leaves room for the
-  compiler's own buffers above the code and below the trace ring. )
+  enough for the four-process compiler flow. The ROM's code, tables,
+  meta and config block end below |3800, so every RAM region starts
+  at or above |3900 with a safety margin; reservations only, no data.
 
-|3800
+  c-buf is sized to hold the largest bundled manifest (9.7 KB) with
+  headroom; the tokenization buffer cap in comp-scan is #3fff. )
+
+|3900
 @k-pcbs $1840
 
-|5040
+|5140
 @k-conn $200
 
-|5240
+|5340
 @k-arrays $a0
 
-|52e0
+|53e0
 @k-arena $1040
 
-|6400
-@c-buf $1000
+|6420
+@c-buf $4000
 
-|7400
+|a420
 @c-str $100
 
-|7500
+|a520
 @n-pool $400
 
-|7900
+|a920
 @d-pool $200
 
-|7b00
+|ab20
 @c-hexbuf $100
 
-|7c00
+|ac20
 @c-wbuf $1000
 
-|8c00
+|bc20
 @o-buf $200
 
-|8e00
+|be20
 @g-nodes $80
 
-|8e80
+|bea0
 @g-edges $100
 
-|8f80
+|bfa0
 @g-iips $80
 
-|9000
+|c020
 @g-regs $700
 
-|a000
+|d000
 @k-trace-ring $1800

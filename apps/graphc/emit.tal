@@ -1,28 +1,45 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( graphc/emit.tal — the shared IP emit helper for the graphc components:
   create a slot, copy the payload, send it. One definition, shared by
-  the scanner, builder, driver and writer. )
+  the scanner, builder, driver and writer.
+
+  The arguments park in the state block's reserved tail at +0x300:
+  the shared zero-page cells are clobbered by other processes while
+  this one is suspended inside the blocking create, so anything read
+  after that block must live in the process's own state block. The
+  slot itself parks in c-k only after the create returns — no block
+  happens between the create and the send call, whose args ride on
+  the stack through the send's own block path. )
 
 ( src* len^ kind^ type^ port^ -- ; create, copy, send )
-@ip-emit ( src len kind type port -- )
-	.c-s5 STZ ( port )
-	.c-s2 STZ ( type )
-	.c-s3 STZ ( kind )
-	.c-s4 STZ ( len )
-	.c-s1 STZ2 ( src — parked under the create args )
-	( recreate the create args: len kind type )
-	.c-s4 LDZ .c-s3 LDZ .c-s2 LDZ
+@ip-emit ( src* len^ kind^ type^ port^ -- )
+	( park: port +0x305, type +0x304, kind +0x303, len +0x302,
+	  src +0x300 — popped top-down, the addr pushed after each value )
+	.k-jt-state LDZ2 JSR2 #0305 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0304 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0303 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0300 ADD2 STA2
+	( the create args: the len, the kind, the type from the sb )
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0303 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0304 ADD2 LDA
 	.k-jt-create LDZ2 JSR2
-	.c-k STZ ( park the slot )
-	( the payload pointer )
+	.c-k STZ ( the slot: safe until the send, no block in between )
+	( the memcpy: the src, the dst = the slot payload, the len* )
+	.k-jt-state LDZ2 JSR2 #0300 ADD2 LDA2
 	.c-k LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
-	( stack: src* payload* — the memcpy wants (src dst len) )
-	SWP2
-	.c-s4 LDZ
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA #00 SWP
 	;k-memcpy JSR2
 	POP2 POP2
-	( the send: the ip deeper, the port on top )
+	( NUL-terminate the payload: reused slots carry stale bytes past
+	  the len, which would break NUL-terminated comparisons )
+	#00
+	.c-k LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA #00 SWP ADD2
+	STA
+	( the send: the slot deeper, the port on top )
 	.c-k LDZ
-	.c-s5 LDZ
+	.k-jt-state LDZ2 JSR2 #0305 ADD2 LDA
 	.k-jt-send LDZ2 JSR2
 	JMP2r

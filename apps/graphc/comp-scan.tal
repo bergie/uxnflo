@@ -56,33 +56,37 @@
 		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ
 		( copy the in-path into sb+05; the payload carries no NUL )
-		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
+		( the src = the slot payload, computed from the arena; the len
+		  is a short for k-memcpy )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
 		;scan-sb JSR2 #0005 ADD2
-		.c-j LDZ
+		.c-j LDZ #00 SWP
 		;k-memcpy JSR2
 		POP2 POP2
-		( NUL-terminate )
+		( NUL-terminate: the value first, then the address on top )
+		#00
 		;scan-sb JSR2 #0005 ADD2 .c-j LDZ #00 SWP ADD2
-		#00 STA
+		STA
 		( the first data token of a task triggers the tokenize; the
 		  trailing close is a no-op )
 		( drop the consumed slot )
 		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		( marker f: before scan-run )
 		;scan-run JSR2
 		!&loop
 
 ( -- ; tokenize the manifests, then the graph named in sb+05 )
 @scan-run ( -- )
-	;scan-p-man ;s-len JSR2 ;scan-emit-sec JSR2
-	;scan-m1 ;s-len JSR2 ;scan-emit-sec JSR2
+	;scan-p-man DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
+	;scan-m1 DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
 	;scan-m1 ;scan-file JSR2
 	;scan-close JSR2
-	;scan-m2 ;s-len JSR2 ;scan-emit-sec JSR2
+	;scan-m2 DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
 	;scan-m2 ;scan-file JSR2
 	;scan-close JSR2
 	;scan-close JSR2
 	( the graph section: open, echo the path, the file's tokens, close )
-	;scan-p-gra ;s-len JSR2 ;scan-emit-sec JSR2
+	;scan-p-gra DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
 	;scan-sb JSR2 #0005 ADD2 DUP2 ;s-len JSR2 SWP2 ;scan-push-str JSR2
 	;scan-sb JSR2 #0005 ADD2 ;scan-file JSR2
 	;scan-close JSR2
@@ -90,23 +94,11 @@
 	JMP2r
 
 ( src* len^ kind^ type^ -- ; the shared emit: create a slot, copy the
-  payload, send it on port 0 )
+  payload, send it on port 0 — a thin wrapper over the shared ip-emit,
+  which parks its args in the state block across the blocking create )
 @scan-emit ( src* len^ kind^ type^ -- )
-	.c-s2 STZ ( type )
-	.c-s3 STZ ( kind )
-	.c-s4 STZ ( len )
-	.c-s1 STZ2 ( src — parked so the create args sit on a clean stack )
-	.c-s4 LDZ .c-s3 LDZ .c-s2 LDZ
-	.k-jt-create LDZ2 JSR2
-	.c-k STZ ( the slot index byte )
-	( payload* )
-	.c-k LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
-	.c-s1 LDZ2 SWP2
-	.c-s4 LDZ
-	;k-memcpy JSR2
-	POP2 POP2
-	.c-k LDZ
-	#00 .k-jt-send LDZ2 JSR2
+	#00 ( the port )
+	;ip-emit JSR2
 	JMP2r
 
 ( c^ -- ; an open bracket with a 1-byte payload: 0x7b object, 0x5b array )
@@ -133,12 +125,14 @@
 ( n* -- ; an integer data token, big-endian 2-byte payload )
 @scan-push-num ( n* -- )
 	.c-s1 STZ2
+	( the high byte: the val first, then the addr on top )
+	.c-s1 LDZ2 #08 SFT2
 	;c-payload
-	DUP2
-	.c-s1 LDZ2 #08 SFT2 STA
-	INC2
-	.c-s1 LDZ2 #00ff AND2 STA
-	POP2
+	STA
+	( the low byte )
+	.c-s1 LDZ2 #00ff AND2
+	;c-payload INC2
+	STA
 	;c-payload #02 #01 #02 ;scan-emit JSR2
 	JMP2r
 
@@ -154,15 +148,17 @@
 	JMP2r
 
 ( -- ; read the current path (sb+45) into c-buf and tokenize it )
-@scan-file ( -- )
-	( copy the path for the error printer )
+@scan-file ( path* -- )
+	.c-s1 STZ2 ( park the path: scan-load re-parks it after use )
+	( copy it into sb+45 for the error printer: src, dst, len* )
+	.c-s1 LDZ2
 	;scan-sb JSR2 #0045 ADD2
-	;scan-sb JSR2 #0005 ADD2 DUP2 ;s-len JSR2
-	SWP2
+	.c-s1 LDZ2
+	;s-len JSR2
 	;k-memcpy JSR2
 	POP2 POP2
 	( load the file into c-buf )
-	;scan-sb JSR2 #0045 ADD2 ;c-buf ;scan-load JSR2
+	.c-s1 LDZ2 ;c-buf ;scan-load JSR2
 	( reset the cursor and the line counter: the val first, then the addr )
 	#0000
 	;scan-sb JSR2 #0002 ADD2
@@ -178,22 +174,22 @@
 	.c-s2 STZ2 ( moving buf cursor )
 	.c-s1 STZ2 ( path )
 	.c-s1 LDZ2
-	#00a8 DEO2 ( File1/name )
+	#a8 DEO2 ( File1/name )
 	#0001
-	#00aa DEO2 ( File1/length )
+	#aa DEO2 ( File1/length )
 	&loop
 		;g-ch
-		#00ac DEO2 ( File1/read: one byte into the scratch )
-		#00a3 DEI ?&have
+		#ac DEO2 ( File1/read: one byte into the scratch )
+		#a3 DEI ?&have
 		( EOF: NUL-terminate )
 		#00 .c-s2 LDZ2 STA
 		JMP2r
 		&have
 			( cap: keep one byte for the NUL )
-			.c-s2 LDZ2 ;c-buf SUB2 #1fff LTH2 ?&ok
+			.c-s2 LDZ2 ;c-buf SUB2 #3fff LTH2 ?&ok
 			;scan-e-big ;scan-err JSR2
 			&ok
-			.g-ch LDA
+			;g-ch LDA
 			.c-s2 LDZ2 STA
 			.c-s2 LDZ2 INC2 .c-s2 STZ2
 			!&loop
@@ -229,10 +225,12 @@
 			DUP #20 EQU ?&adv
 			DUP #09 EQU ?&adv
 			DUP #0d EQU ?&adv
+			DUP #3a EQU ?&adv ( the ':' separator )
+			DUP #2c EQU ?&adv ( the ',' separator )
 			#0a EQU ?&nl
-			POP
 			JMP2r
 		&adv
+			POP ( the duplicated char )
 			;scan-adv JSR2
 			!&loop
 		&nl
@@ -339,7 +337,6 @@
 ( b^ -- ; append one byte to c-str at the count cursor )
 @scan-put ( b -- )
 	;c-str .c-s1 LDZ #00 SWP ADD2
-	SWP2
 	STA
 	.c-s1 LDZ INC .c-s1 STZ
 	JMP2r
@@ -458,10 +455,10 @@
 		DUP #30 LTH ?&end
 		DUP #39 GTH ?&end
 		#30 SUB
+		#00 SWP ( the digit as a short )
 		.c-s1 LDZ2
 		#000a MUL2
 		SWP2
-		#00 SWP
 		ADD2
 		.c-s1 STZ2
 		;scan-adv JSR2

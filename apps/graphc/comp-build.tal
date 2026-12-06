@@ -81,7 +81,7 @@
 ( open^ -- ; dispatch the child context and push it; starts the
   pending-item captures )
 @build-child ( open^ -- )
-	.c-s1 STZ2 ( the open type )
+	.c-s1 STZ ( the open type )
 	;build-sb JSR2 LDA ( depth )
 	DUP #00 EQU ?&root
 	POP
@@ -108,27 +108,22 @@
 	&c1 ( manifest root: the components array )
 		POP
 		;build-key JSR2 ;b-k-comps ;s-eq JSR2 ?&c1y
-		POP2
 		#00 !&push
 		&c1y #0f !&push
 	&c2 ( comp: the signature object )
 		POP
 		;build-key JSR2 ;b-k-sig ;s-eq JSR2 ?&c2y
-		POP2
 		#00 !&push
 		&c2y #03 !&push
 	&c3 ( sig: the inports/outports arrays, with the flag )
 		POP
 		;build-key JSR2 ;b-k-in ;s-eq JSR2 ?&c3in
 		;build-key JSR2 ;b-k-out ;s-eq JSR2 ?&c3out
-		POP2
 		#00 !&push
 		&c3in
-			POP2
 			#00 ;build-sb JSR2 #0010 ADD2 STA ( the ports flag: in )
 			#04 !&push
 		&c3out
-			POP2
 			#01 ;build-sb JSR2 #0010 ADD2 STA
 			#04 !&push
 	&c6 ( graph root: the nodes/edges/inits arrays )
@@ -136,35 +131,31 @@
 		;build-key JSR2 ;b-k-nodes ;s-eq JSR2 ?&c6n
 		;build-key JSR2 ;b-k-edges ;s-eq JSR2 ?&c6e
 		;build-key JSR2 ;b-k-inits ;s-eq JSR2 ?&c6i
-		POP2
 		#00 !&push
-		&c6n POP2 #07 !&push
-		&c6e POP2 #09 !&push
-		&c6i POP2 #0d !&push
+		&c6n #07 !&push
+		&c6e #09 !&push
+		&c6i #0d !&push
 	&ca ( edge: source/target/metadata, with the ref direction )
 		POP
 		;build-key JSR2 ;b-k-src ;s-eq JSR2 ?&cas
 		;build-key JSR2 ;b-k-tgt ;s-eq JSR2 ?&cat
 		;build-key JSR2 ;b-k-meta ;s-eq JSR2 ?&cam
-		POP2
 		#00 !&push
 		&cas
-			POP2
 			#00 ;build-sb JSR2 #0010 ADD2 STA ( the ref dir: out )
 			#0b !&push
 		&cat
-			POP2
 			#01 ;build-sb JSR2 #0010 ADD2 STA ( the ref dir: in )
 			#0b !&push
 		&cam
-			POP2 #0c !&push
+			#0c !&push
 	&ce ( init: the target ref is always an in-ref )
 		POP
 		#01 ;build-sb JSR2 #0010 ADD2 STA
 		#0b !&push
 	&root
 		( the file root: a non-object root is an error )
-		.c-s1 LDZ2 #7b EQU ?&rokok
+		.c-s1 LDZ #7b EQU ?&rokok
 		;b-e-deep ;build-fail JSR2
 		&rokok
 		( the phase decides the root context; the graph root resets
@@ -174,12 +165,12 @@
 		DUP #02 EQU ?&rgra
 		;b-e-man ;build-fail JSR2
 		&rman
-			POP
+			POP POP ( the phase dup and the depth byte )
 			#01 ;build-ctx-push JSR2
 			;build-key-clear JSR2
 			JMP2r
 		&rgra
-			POP
+			POP POP ( the phase dup and the depth byte )
 			( the model reset: the counts, the data pool, the pool save )
 			;build-sb JSR2 #000c ADD2 ( dst* )
 			;build-sb JSR2 #000e ADD2 LDA2 ( top* )
@@ -187,7 +178,7 @@
 			#00 ;build-sb JSR2 #0016 ADD2 STA
 			#00 ;build-sb JSR2 #0017 ADD2 STA
 			#00 ;build-sb JSR2 #0018 ADD2 STA
-			#0000 d-top STZ2
+			#0000 .d-top STZ2
 			#06 ;build-ctx-push JSR2
 			;build-key-clear JSR2
 			JMP2r
@@ -203,11 +194,11 @@
 		JMP2r
 		&i8
 			POP
-			( n-nodes++ with the limit; the addr first, then the val )
+			( n-nodes++ with the limit; the val first, then the addr )
 			;build-sb JSR2 #0016 ADD2 LDA INC
 			.c-j STZ
-			;build-sb JSR2 #0016 ADD2 ( addr* )
 			.c-j LDZ
+			;build-sb JSR2 #0016 ADD2 ( addr* on top )
 			STA
 			JMP2r
 		&ia
@@ -235,7 +226,7 @@
 	( structure: the single payload byte )
 	.c-s2 LDZ2 LDA
 	DUP #7b EQU ?&obj
-	#5b EQU ?&arr
+	DUP #5b EQU ?&arr
 	POP
 	;b-e-deep ;build-fail JSR2
 	&obj
@@ -250,17 +241,22 @@
 		( a section marker: compare the payload string )
 		.c-s2 LDZ2 ;b-p-man ;s-eq JSR2 ?&isman
 		.c-s2 LDZ2 ;b-p-gra ;s-eq JSR2 ?&isgra
-		;b-e-man ;build-fail JSR2
-		&isman
-			( start the manifests section: reset the registry )
-			#01 ;build-sb JSR2 #0001 ADD2 STA ( phase 1 )
-			#00 ;build-sb JSR2 #0019 ADD2 STA ( n-regs = 0 )
-			#00 ;build-ctx-push JSR2
-			JMP2r
-		&isgra
-			#02 ;build-sb JSR2 #0001 ADD2 STA ( phase 2 )
-			#00 ;build-ctx-push JSR2
-			JMP2r
+		( unknown string-open: a file boundary marker. Markers are
+		  transparent — the file's JSON root bracket arrives at ctx
+		  depth 0 and the &root path dispatches on the phase, so the
+		  file opens and closes without touching the context stack )
+		#01 ;build-sb JSR2 #0028 ADD2 STA ( the file boundary flag )
+		JMP2r
+	&isman
+		( start the manifests section: reset the registry )
+		#01 ;build-sb JSR2 #0001 ADD2 STA ( phase 1 )
+		#00 ;build-sb JSR2 #0019 ADD2 STA ( n-regs = 0 )
+		#00 ;build-sb JSR2 #0028 ADD2 STA
+		JMP2r
+	&isgra
+		#02 ;build-sb JSR2 #0001 ADD2 STA ( phase 2 )
+		#00 ;build-sb JSR2 #0028 ADD2 STA
+		JMP2r
 
 ( -- ; the component loop )
 @comp-build ( -- )
@@ -273,62 +269,85 @@
 		JMP2r
 	&open
 		POP ( kind )
-		.c-i STZ ( slot )
+		( park the slot in the state block, not shared zero-page: the
+		  emit calls inside build-open block, and other processes
+		  clobber the shared cells while this one is suspended )
+		;build-sb JSR2 #002c ADD2 STA ( slot )
 		( the payload len from the slot header +03 )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		;build-sb JSR2 #002c ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
-		( the payload pointer )
-		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
-		( build-open pops the len then the payload )
-		.c-j LDZ
+		( the payload pointer; k-ipdata also returns a len byte — drop it,
+		  then push the len as the short build-open expects )
+		;build-sb JSR2 #002c ADD2 LDA .k-jt-ipdata LDZ2 JSR2
+		POP
+		#00 .c-j LDZ
 		;build-open JSR2
 		( drop the consumed slot )
-		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		;build-sb JSR2 #002c ADD2 LDA .k-jt-drop LDZ2 JSR2
 		!&loop
 	&data
 		POP ( kind )
-		.c-i STZ ( slot )
+		( park the slot in the state block: build-data's emits block,
+		  and the shared zero-page cells are clobbered while suspended )
+		;build-sb JSR2 #002c ADD2 STA ( slot )
 		( len )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		;build-sb JSR2 #002c ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ
 		( type )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 LDA
+		;build-sb JSR2 #002c ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 LDA
 		.c-k STZ
 		( payload )
-		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
-		( build-data pops the type, then the len, then the payload )
+		;build-sb JSR2 #002c ADD2 LDA .k-jt-ipdata LDZ2 JSR2
+		( build-data pops the type, then the len (a byte), then the
+		  payload; the stray ipdata len byte is dropped )
+		POP
 		.c-j LDZ
 		.c-k LDZ
 		;build-data JSR2
 		( drop the consumed slot )
-		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		;build-sb JSR2 #002c ADD2 LDA .k-jt-drop LDZ2 JSR2
 		!&loop
 	&close
 		POP ( kind )
-		.k-jt-drop LDZ2 JSR2
+		( park the slot: build-close's file-end emits block too )
+		;build-sb JSR2 #002c ADD2 STA ( slot )
+		( the payload byte distinguishes a JSON } ( 7d, a file end )
+		  from a section close ( 00 ) )
+		;build-sb JSR2 #002c ADD2 LDA
+		;build-sb JSR2 #002c ADD2 LDA .k-jt-drop LDZ2 JSR2
 		;build-close JSR2
 		!&loop
 
 ( -- ; a close bracket: pop, or handle the section end )
-@build-close ( -- )
+@build-close ( payload^ -- )
+	.c-j STZ ( park the payload: a JSON } ( 7d ) is a file end, a 00
+	  payload is a section close )
 	;build-sb JSR2 LDA ( depth )
 	DUP ?&pop
 	POP
-	( the stack is empty: a section end )
-	;build-sb JSR2 #0001 ADD2 LDA ( phase )
-	DUP #01 EQU ?&p1
-	DUP #02 EQU ?&p2
-	POP
+	( at depth 0: the file's own } keeps the section alive; the
+	  section close resets the phase )
+	.c-j LDZ #7d EQU ?&file
+	( a 00 payload at depth 0: if the file-boundary flag is set this
+	  closes a per-file marker — clear the flag, keep the phase; else
+	  it is the section close and the phase really ends )
+	;build-sb JSR2 #0028 ADD2 LDA ?&filecl
+	#00 ;build-sb JSR2 #0001 ADD2 STA ( the section close: phase 0 )
 	JMP2r
-	&p1
-		POP
-		#00 ;build-sb JSR2 #0001 ADD2 STA ( phase 0 )
+	&filecl
+		#00 ;build-sb JSR2 #0028 ADD2 STA ( the file marker closes )
+		JMP2r
+	&file
+		;build-sb JSR2 #0001 ADD2 LDA ( phase )
+		#02 EQU ?&p2
 		JMP2r
 	&p2
-		POP
 		( the graph is complete: validate, format, close out )
 		;build-emit JSR2
-		#00 ;build-sb JSR2 #0001 ADD2 STA ( phase 0 )
+		( the graph section continues with the next file: restore the
+		  graph phase; the section close ( payload 00 ) is what really
+		  ends it )
+		#02 ;build-sb JSR2 #0001 ADD2 STA
 		( close the text stream )
 		#00 .k-jt-close LDZ2 JSR2
 		JMP2r
@@ -339,15 +358,27 @@
 		;build-sb JSR2 #0020 ADD2 ( base* )
 		.c-k LDZ #00 SWP ADD2 LDA ( ctx )
 		.c-j STZ ( park the ctx )
-		( depth = idx: the addr first, then the val )
-		;build-sb JSR2
+		( depth = idx: the val first, then the addr on top )
 		.c-k LDZ
+		;build-sb JSR2
 		STA
 		( the completion hooks: the ref/edge/init records finish at pop )
+		.c-j LDZ #06 EQU ?&rg
 		.c-j LDZ #0b EQU ?&rd
 		.c-j LDZ #0a EQU ?&ed
 		.c-j LDZ #0e EQU ?&id
 		JMP2r
+		&rg
+			( the popped ctx is the graph root: when the ctx stack is
+			  empty again the graph file is complete )
+			.c-k LDZ ?&rdone2
+			;build-emit JSR2
+			( the graph section continues with the next file: the phase
+			  stays 2; close the text stream so the writer can finish )
+			#00 .k-jt-close LDZ2 JSR2
+			JMP2r
+			&rdone2
+				JMP2r
 		&rd
 			;build-refdone JSR2
 			JMP2r
@@ -412,10 +443,10 @@
 		.c-k LDZ INC
 		;build-sb JSR2
 		STA
-		( base[idx] = ctx — the addr first, the val on top )
+		( base[idx] = ctx — the val first, the addr on top )
+		.c-j LDZ ( val )
 		;build-sb JSR2 #0020 ADD2 ( base* )
-		.c-k LDZ #00 SWP ADD2 ( addr* )
-		.c-j LDZ ( the val on top )
+		.c-k LDZ #00 SWP ADD2 ( addr* on top )
 		STA
 		JMP2r
 
@@ -441,14 +472,16 @@
 		JMP2r
 
 ( -- key* ; the pending key offset, 0xffff when none )
-@build-key ( -- key )
+@build-key ( -- key* )
 	;build-sb JSR2 #0002 ADD2 LDA2
+	( the stored cell is an n-pool offset: return the absolute
+	  pointer so the s-eq call sites work directly )
+	;n-pool ADD2
 	JMP2r
 
 ( off* -- ; set the pending key )
 @build-key-set ( off -- )
-	( the val first, then the addr on top )
-	.c-s1 LDZ2
+	( the val is already on the stack; push the addr on top and store )
 	;build-sb JSR2 #0002 ADD2
 	STA2
 	JMP2r
@@ -460,7 +493,7 @@
 
 ( -- f ; the pending key is unset? )
 @build-key-none ( -- f )
-	;build-key JSR2
+	;build-sb JSR2 #0002 ADD2 LDA2
 	#ffff EQU2
 	JMP2r
 
@@ -471,13 +504,19 @@
 	( the result: the current pool cursor )
 	;build-sb JSR2 #000e ADD2 LDA2 ( off* )
 	.c-s3 STZ2 ( park it )
-	( dst = n-pool + cursor )
+	( dst = n-pool + cursor; the call order: src, dst, len )
 	;build-sb JSR2 #000e ADD2 LDA2
 	;n-pool ADD2
-	SWP2
-	.c-s2 LDZ
+	.c-s1 LDZ2 SWP2
+	#00 .c-s2 LDZ
 	;k-memcpy JSR2
-	POP2 POP2
+	POP2 POP2 ( the advanced pointers: drop )
+	( the NUL terminator: the val first, then the addr on top )
+	#00
+	;build-sb JSR2 #000e ADD2 LDA2
+	;n-pool ADD2
+	.c-s2 LDZ #00 SWP ADD2
+	STA
 	( advance the cursor past the bytes and the NUL )
 	( new = old + len + 1, parked in c-s4 )
 	.c-s3 LDZ2 ( off* )
@@ -495,19 +534,19 @@
 @build-dapp ( src* len^ -- off )
 	.c-s2 STZ ( len )
 	.c-s1 STZ2 ( src )
-	d-top LDA2 ( off* )
+	.d-top LDZ2 ( off* )
 	.c-s3 STZ2 ( park it )
-	( dst = d-pool + d-top )
-	d-top LDA2
+	( dst = d-pool + d-top; the call order: src, dst, len )
+	.d-top LDZ2
 	;d-pool ADD2
-	SWP2
-	.c-s2 LDZ
+	.c-s1 LDZ2 SWP2
+	#00 .c-s2 LDZ
 	;k-memcpy JSR2
-	POP2 POP2
+	POP2 POP2 ( the advanced pointers: drop )
 	( advance the cursor: the val first, then the addr-byte on top )
 	.c-s3 LDZ2 ( off )
 	.c-s2 LDZ #00 SWP ADD2 ( new top )
-	d-top
+	.d-top
 	STA2
 	.c-s3 LDZ2
 	JMP2r
@@ -520,7 +559,6 @@
 		.c-i LDZ
 		;build-sb JSR2 #0019 ADD2 LDA ( n-regs )
 		LTH ?&more
-		POP
 		#ff
 		JMP2r
 		&more
@@ -528,7 +566,7 @@
 			.c-i LDZ #00 SWP #0038 MUL2
 			;g-regs ADD2 LDA2 ( name-off )
 			;n-pool ADD2 ( pool* )
-			.c-s1 LDZ2 ( the queried name )
+			.c-s1 LDZ2 ;n-pool ADD2 ( the queried name as a pool ptr )
 			;s-eq JSR2 ?&got
 			.c-i LDZ INC .c-i STZ
 			!&loop
@@ -544,7 +582,6 @@
 		.c-i LDZ
 		;build-sb JSR2 #0016 ADD2 LDA ( n-nodes )
 		LTH ?&more
-		POP
 		#ff
 		JMP2r
 		&more
@@ -552,7 +589,7 @@
 			.c-i LDZ #00 SWP #0008 MUL2
 			;g-nodes ADD2 LDA2
 			;n-pool ADD2
-			.c-s1 LDZ2
+			.c-s1 LDZ2 ;n-pool ADD2 ( the queried id as a pool ptr )
 			;s-eq JSR2 ?&got
 			.c-i LDZ INC .c-i STZ
 			!&loop
@@ -581,21 +618,20 @@
 			( the count on the stack: park it )
 			.c-k STZ
 			.c-i LDZ .c-k LDZ LTH ?&more
-			POP
-			POP
 			#ff
 			JMP2r
 		&more
-			( name-offs: in at entry+6+i*2, out at entry+0x16+i*2 )
-			( the port name offset )
+			( name-offs: the ref-dir byte is 0 for an out-ref and 1 for an
+			  in-ref, while the lists sit at entry+6 (in) and entry+0x16
+			  (out) — hence the inversion: out-resolves read the out list )
 			.c-i LDZ #00 SWP #0002 MUL2 ( i*2 )
-			.c-s3 LDZ #00 SWP #0010 MUL2 ADD2 ( i*2 + dir*16 )
+			.c-s3 LDZ #01 SWP SUB #00 SWP #0010 MUL2 ADD2 ( i*2 + (1-dir)*16 )
 			.c-s1 LDZ #00 SWP #0038 MUL2 ( ci*56 )
 			;g-regs ADD2 ADD2 ( the field addr )
 			#0006 ADD2 ( the list start )
 			LDA2 ( name-off )
 			;n-pool ADD2 ( the pool string )
-			.c-s2 LDZ2 ( the queried name )
+			.c-s2 LDZ2 ;n-pool ADD2 ( the queried name as a pool ptr )
 			;s-eq JSR2 ?&got
 			.c-i LDZ INC .c-i STZ
 			!&loop
@@ -628,6 +664,8 @@
 		POP
 		;build-key-none JSR2 ?&askey
 		;build-value JSR2
+		( the value is consumed: the key is spent )
+		;build-key-clear JSR2
 		JMP2r
 	&askey
 		( the key must be a string )
@@ -657,7 +695,6 @@
 		POP
 		;build-key JSR2 ;b-k-id ;s-eq JSR2 ?&vid
 		;build-key JSR2 ;b-k-comp ;s-eq JSR2 ?&vcomp
-		POP2
 		JMP2r
 		&vid
 			( the value must be a string )
@@ -696,13 +733,15 @@
 				STA
 				JMP2r
 				&nocomp
-					;b-e-comp ;build-fail-name JSR2
+					POP ( the ff )
+					.c-s1 LDZ2 ;n-pool ADD2 ( the interned name ptr )
+					;b-e-comp SWP2
+					;build-fail-name JSR2
 	&v2
 		( the component entry: name starts it, path carries the label )
 		POP
 		;build-key JSR2 ;b-k-name ;s-eq JSR2 ?&vname
 		;build-key JSR2 ;b-k-path ;s-eq JSR2 ?&vpath
-		POP2
 		JMP2r
 		&vname
 			.c-s3 LDZ #03 EQU ?&vn1
@@ -762,7 +801,6 @@
 		( the port entry: the name appends to the current list )
 		POP
 		;build-key JSR2 ;b-k-name ;s-eq JSR2 ?&vpn
-		POP2
 		JMP2r
 		&vpn
 			.c-s3 LDZ #03 EQU ?&vpn1
@@ -775,7 +813,7 @@
 				( the count cell: entry + 4 + flag; the addr first, then the val )
 				;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0038 MUL2
 				;g-regs ADD2 ( entry* )
-				;build-sb JSR2 #0010 ADD2 LDA #00 SWP ADD2 ( the count addr* )
+				;build-sb JSR2 #0010 ADD2 LDA #00 SWP #0004 ADD2 ADD2 ( the count addr* )
 				.c-s3 STZ2 ( park the count addr )
 				.c-s3 LDZ2 LDA ( the old count )
 				INC
@@ -789,13 +827,13 @@
 					.c-s3 LDZ2
 					STA
 					( the name slot: entry + 6 + flag*16 + (new-1)*2 )
+					( the val first, then the addr on top )
+					.c-s4 LDZ2
 					;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0038 MUL2
 					;g-regs ADD2 ( entry* )
 					;build-sb JSR2 #0010 ADD2 LDA #00 SWP #0010 MUL2 ADD2 ( flag*16 )
 					.c-j LDZ #01 SUB #00 SWP #0002 MUL2 ADD2 ( idx*2 )
 					#0006 ADD2 ( the list base )
-					( the val first, then the addr on top )
-					.c-s4 LDZ2
 					STA2
 					JMP2r
 	&vb
@@ -803,7 +841,6 @@
 		POP
 		;build-key JSR2 ;b-k-id ;s-eq JSR2 ?&vid2
 		;build-key JSR2 ;b-k-port ;s-eq JSR2 ?&vport2
-		POP2
 		JMP2r
 		&vid2
 			( the node must exist )
@@ -818,7 +855,10 @@
 				STA
 				JMP2r
 				&nonode
-					;b-e-node ;build-fail-name JSR2
+					POP ( the ff )
+					.c-s1 LDZ2 ;n-pool ADD2 ( the interned id ptr )
+					;b-e-node SWP2
+					;build-fail-name JSR2
 		&vport2
 			( the port must resolve in the node's component lists )
 			.c-s3 LDZ #03 EQU ?&vp3
@@ -853,29 +893,29 @@
 		( the edge metadata: ring )
 		POP
 		;build-key JSR2 ;b-k-ring ;s-eq JSR2 ?&vring
-		POP2
 		JMP2r
 		&vring
 			( the value must be an integer: type 02, len 2 )
 			.c-s3 LDZ #02 EQU ?&vr1
 			;b-e-cap ;build-fail JSR2
 			&vr1
-				( the payload: two bytes, big-endian )
+				( the payload: two bytes, big-endian; the sb cap cell is a
+				  BYTE — store only the low byte, or the high byte lands
+				  where the next field reads it )
 				.c-s1 LDZ2 LDA #00 SWP
 				.c-s1 LDZ2 INC2 LDA ORA ( the cap as a short )
-				( park the cap; the addr first, then the val )
+				( park the cap: the val first, then the addr on top )
 				.c-s1 STZ2 ( park the cap )
-				( the val first, then the addr on top )
-				.c-s1 LDZ2
+				( the cap low byte as a single byte on the stack )
+				.c-s1 INC LDZ
 				;build-sb JSR2 #000a ADD2
-				STA2
+				STA
 				JMP2r
 	&vi
 		( the init: data, dataHex, target )
 		POP
 		;build-key JSR2 ;b-k-data ;s-eq JSR2 ?&vdata
 		;build-key JSR2 ;b-k-dhex ;s-eq JSR2 ?&vdhex
-		POP2
 		JMP2r
 		&vdata
 			( supported: strings and integers )
@@ -975,7 +1015,6 @@
 		( the manifest root: the format value must match )
 		POP
 		;build-key JSR2 ;b-k-fmt ;s-eq JSR2 ?&vfmt
-		POP2
 		JMP2r
 		&vfmt
 			.c-s3 LDZ #03 EQU ?&vf1
@@ -1062,12 +1101,14 @@
 	DUP ?&okc
 	;b-e-cap ;build-fail JSR2
 	&okc
+		POP ( the cap stays in the state block for the record )
 		( the limits: n-edges+1 ≤ 32 )
 		;build-sb JSR2 #0017 ADD2 LDA ( n-edges )
 		INC
 		DUP #20 LTH ?&lim
 		;b-e-ec ;build-fail JSR2
 		&lim
+			POP ( the n-edges+1: re-read at rec )
 			( the 1:1 checks against the already-recorded edges )
 			#00 .c-i STZ ( i )
 			&scan
@@ -1204,9 +1245,9 @@
 	#03
 	#00
 	;ip-emit JSR2
-	( the cursor = 0: the addr first, then the val )
-	;build-sb JSR2 #001c ADD2
+	( the cursor = 0: the val first, then the addr on top )
 	#0000
+	;build-sb JSR2 #001c ADD2
 	STA2
 	JMP2r
 	&none
@@ -1417,7 +1458,7 @@
 	#01 .c-j STZ ( the printable flag )
 	&scan
 		.c-s1 LDZ2
-		d-top LDA2
+		.d-top LDZ2
 		LTH2 ?&sm
 		!&send
 		&sm
@@ -1437,7 +1478,7 @@
 		( the hex form: byte tokens separated by spaces )
 		#0000 .c-s1 STZ2
 		&hx
-			.c-s1 LDZ2 d-top LDA2 LTH2 ?&hm
+			.c-s1 LDZ2 .d-top LDZ2 LTH2 ?&hm
 			!&hend
 			&hm
 				( a space before every byte except the first )
@@ -1458,7 +1499,7 @@
 			#22 ;build-ch JSR2
 			#0000 .c-s1 STZ2
 			&qt
-				.c-s1 LDZ2 d-top LDA2 LTH2 ?&qm
+				.c-s1 LDZ2 .d-top LDZ2 LTH2 ?&qm
 				!&qend
 				&qm
 					;d-pool .c-s1 LDZ2 ADD2 LDA

@@ -27,6 +27,10 @@
 |0050
 @c-s1 $2 @c-s2 $2 @c-s3 $2 @c-s4 $2 @c-s5 $1
 @c-i $1 @c-j $1 @c-k $1 @c-payload $1 @d-top $2 @g-ch $1
+|0060
+( the ip-emit's own parking cells — the components' c-s* cells must
+  never collide with these, since ip-emit is called mid-task )
+@e-src $2 @e-len $1 @e-kind $1 @e-type $1 @e-port $1
 
 ~src/kernel.tal
 ~lib/fbp/str.tal

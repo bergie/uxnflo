@@ -43,7 +43,7 @@
 		( the copy: src, dst, len — src first (deeper) )
 		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
 		#0042 .k-jt-state LDZ2 JSR2 ADD2
-		.c-j LDZ
+		#00 .c-j LDZ ( len widened to the short k-memcpy takes )
 		;k-memcpy JSR2
 		POP2 POP2
 		( NUL-terminate the path )
@@ -61,6 +61,9 @@
 		;w-e-form ;write-fail JSR2
 	&s-close
 		POP .k-jt-drop LDZ2 JSR2
+		( the setup is complete: drain the text stream for this graph,
+		  write the file and signal done — then the next setup )
+		;comp-write-text JSR2
 		!&loop
 
 ( -- ; the text stream: accumulate chunks until the close, then write )
@@ -69,13 +72,20 @@
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&t-data
 		DUP #03 EQU ?&t-done
+		( the conn close: the eos returns 00 00 — the stream is done )
+		DUP #00 EQU ?&t-eos
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&t-eos
+		POP POP ( the eos result )
+		;write-do JSR2
+		JMP2r
 	&t-done
 		POP .k-jt-drop LDZ2 JSR2
-		( write the file, then signal done )
+		( write the file, then signal done, and return to the setup
+		  loop for the next graph )
 		;write-do JSR2
-		!&loop
+		JMP2r
 	&t-data
 		POP ( kind )
 		.c-i STZ ( slot )
@@ -85,15 +95,15 @@
 		.c-i LDZ .k-jt-ipdata LDZ2 JSR2 ( src* )
 		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( w-len* )
 		;c-wbuf ADD2 ( dst* )
-		.c-j LDZ ( len )
+		#00 .c-j LDZ ( len widened to the short k-memcpy takes )
 		;k-memcpy JSR2
 		POP2 POP2
-		( w-len += len: the new parked, then the store )
+		( w-len += len: the val first, then the addr on top )
 		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( old* )
 		.c-j LDZ #00 SWP ADD2 ( new* )
 		.c-s1 STZ2 ( park the new )
-		.k-jt-state LDZ2 JSR2 #0042 ADD2 ( addr* )
 		.c-s1 LDZ2
+		.k-jt-state LDZ2 JSR2 #0042 ADD2 ( addr* on top )
 		STA2
 		( drop the consumed slot )
 		.c-i LDZ .k-jt-drop LDZ2 JSR2
@@ -103,13 +113,13 @@
 @write-do ( -- )
 	( the path )
 	.k-jt-state LDZ2 JSR2 #0002 ADD2 ( path* )
-	#00b8 DEO2 ( File2/name )
+	#a8 DEO2 ( File2/name: page 0xb0 + 8; byte-literal port )
 	( the length: the val first, then the port byte )
 	.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( len* )
-	#00ba DEO2 ( File2/length )
+	#ba DEO2 ( File2/length )
 	( the write: the src ptr, then the write port )
 	;c-wbuf ( src* )
-	#00ae DEO2 ( File2/write )
+	#ae DEO2 ( File2/write )
 	( the done signal: one open bracket on out0 )
 	#00 #02 #03 .k-jt-create LDZ2 JSR2
 	#00

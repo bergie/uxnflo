@@ -34,7 +34,8 @@
 		;drive-sb JSR2
 		STA2
 		( the copy into sb+10 )
-		.c-i LDZ .k-jt-ipdata LDZ2 JSR2 ( src* )
+		( the src = the slot payload, computed directly from the arena )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
 		;drive-sb JSR2 #0010 ADD2 ( dst* )
 		;drive-sb JSR2 LDA2 ( len* )
 		;k-memcpy JSR2
@@ -50,24 +51,33 @@
 		!&poison
 		&more
 			( the in-path: from the cursor to the next comma; drive-next
-			  parks the ptr in c-s1 and the len in c-j )
+			  parks the ptr in c-s1 and the len in c-j — both are copied
+			  into the state block immediately, since the emitters block
+			  and the shared zero-page cells are clobbered while suspended )
 			;drive-next JSR2
 			.c-j LDZ
-			.c-s2 STZ
+			;drive-sb JSR2 #0062 ADD2 STA ( the in-len )
 			.c-s1 LDZ2
-			.c-s3 STZ2
+			;drive-sb JSR2 #0060 ADD2 STA2 ( the in-ptr )
 			( the out-path: the next comma-delimited field )
 			;drive-next JSR2
 			.c-j LDZ
-			.c-s4 STZ
-			( the out-ptr sits in c-s1 )
+			;drive-sb JSR2 #0066 ADD2 STA ( the out-len )
+			.c-s1 LDZ2
+			;drive-sb JSR2 #0064 ADD2 STA2 ( the out-ptr )
 			( the setup stream to the writer on out1: open, path, close )
 			;c-payload #00 #02 #03 #01 ;ip-emit JSR2
-			.c-s1 LDZ2 .c-s4 LDZ #01 #03 #01 ;ip-emit JSR2
+			;drive-sb JSR2 #0064 ADD2 LDA2
+			;drive-sb JSR2 #0066 ADD2 LDA
+			#01 #03 #01
+			;ip-emit JSR2
 			;c-payload #00 #03 #03 #01 ;ip-emit JSR2
 			( the cmd stream to the scanner on out0: open, path, close )
 			;c-payload #00 #02 #03 #00 ;ip-emit JSR2
-			.c-s3 LDZ2 .c-s2 LDZ #01 #03 #00 ;ip-emit JSR2
+			;drive-sb JSR2 #0060 ADD2 LDA2
+			;drive-sb JSR2 #0062 ADD2 LDA
+			#01 #03 #00
+			;ip-emit JSR2
 			;c-payload #00 #03 #03 #00 ;ip-emit JSR2
 			( await the done signal on in1: one open bracket )
 			#01 .k-jt-recv LDZ2 JSR2
@@ -87,8 +97,10 @@
   parks the start in c-s1 and the length in c-j, advances the cursor
   past the comma (or to the worklist end) )
 @drive-next ( -- )
-	( the start = the cursor; the end = the next comma or the worklen )
+	( the start = the absolute copy position for this cursor: the
+	  worklist lives at sb+0x10, so park sb+0x10+cur in c-s1 )
 	;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+	;drive-sb JSR2 #0010 ADD2 ADD2 ( abs* )
 	.c-s1 STZ2 ( park the start )
 	#0000 .c-j STZ ( the length so far )
 	&len
@@ -107,6 +119,8 @@
 			.c-j LDZ INC .c-j STZ
 			!&len
 	&comma
+		( the scanned comma byte is still on the stack )
+		POP
 		( the cursor = start + len + 1: the val first, then the addr )
 		;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
 		.c-j LDZ INC #00 SWP ADD2 ( new* )
