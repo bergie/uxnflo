@@ -40,9 +40,11 @@
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
-		( the copy: src, dst, len — src first (deeper); the path
-		  lives at sb+2 )
+		( the copy: src, dst, len — the ipdata returns (addr, len) so
+		  the stray len byte must be dropped, else the ADD2 below
+		  treats it as the low byte of an address )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-ipdata LDZ2 JSR2
+		POP ( the stray ipdata len byte )
 		#0002 .k-jt-state LDZ2 JSR2 ADD2
 		#00 .c-j LDZ ( len widened to the short k-memcpy takes )
 		;k-memcpy JSR2
@@ -92,8 +94,11 @@
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
-		( the copy: src first, then the dst, then the len )
-		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-ipdata LDZ2 JSR2 ( src* )
+		( the copy: src first, then the dst, then the len — the ipdata
+		  returns (addr, len) so the stray len byte must be dropped:
+		  it corrupts the subsequent ADD2 address arithmetic )
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-ipdata LDZ2 JSR2
+		POP ( the stray ipdata len byte )
 		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( w-len* )
 		;c-wbuf ADD2 ( dst* )
 		#00 .c-j LDZ ( len widened to the short k-memcpy takes )
