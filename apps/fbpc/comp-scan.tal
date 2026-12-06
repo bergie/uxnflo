@@ -1,0 +1,1209 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( fbpc/comp-scan.tal — the .fbp lexer component.
+  in0: per-task command stream: open, data(in-path), close.
+  out0: the token stream, bracket-wrapped per statement:
+    file:        open 04 ... close            (one per task)
+    directive:   open 01|02, NAME, close      (DEFAULT_IN/OUTPORT)
+    connection:  open 03, elements+arrows, close
+    node element: open flags, [NAME left], [NAME node | COMP anon],
+                 [COMP], [NAME right], close
+      flags: 01 left, 02 right, 04 comp, 08 anon, 10 empty-comp,
+             80 iip-element (payload: one STR or NUM token)
+    arrow:       ARROW payload 00|01 (+ NUM ring value when 01)
+  Data token types: 01 NAME, 02 COMP, 03 ARROW, 04 NUM (2-byte BE),
+  05 IIP-STR.
+  The element binding follows the reference parser (work doc #14
+  parity): arrow-terminated bare elements bind node-first (`A out ->`
+  = node A, right port out), statement-final bare elements bind
+  port-first (`-> A out` = left port A, node out). Array port indexes,
+  exports, annotations, node metadata, float/object/array IIPs and
+  unknown edge metadata are rejected with file:line errors.
+  Syntax errors print file:line to Console/error, park the error in
+  the f-err block, and freeze the network.
+
+  sb: +00 path-len +01 line +02 cur(2) +04 in-path $40
+      +44 stmt-open +45 arrows +46 sp +47 n-words
+      +48 have-comp +49 comp-anon +4a comp-at +4b e-type
+      +4f f-left-len +50 f-node-len +51 f-right-len +52 f-comp-len
+      +54 f-left $40 +94 f-node $40 +d4 f-right $40 +114 f-comp $40 )
+
+@scan-e-char "unexpected-char 00
+@scan-e-str "unterminated-string 00
+@scan-e-esc "invalid-escape 00
+@scan-e-num "malformed-number 00
+@scan-e-flt "iip-float-unsupported 00
+@scan-e-rng "number-out-of-range 00
+@scan-e-big "init-too-large 00
+@scan-e-name "name-too-long 00
+@scan-e-exp "exports-unsupported 00
+@scan-e-ann "annotations-unsupported 00
+@scan-e-meta "node-metadata-unsupported 00
+@scan-e-emt "edge-metadata-unsupported 00
+@scan-e-cmp "unterminated-component 00
+@scan-e-word "unexpected-name 00
+@scan-e-dang "dangling-iip 00
+@scan-e-file "file-too-large 00
+
+@scan-k-in "INPORT 00
+@scan-k-out "OUTPORT 00
+@scan-k-di "DEFAULT_INPORT 00
+@scan-k-do "DEFAULT_OUTPORT 00
+@scan-k-ring "ring 00
+@scan-k-hwm "highWaterMark 00
+
+( -- sb* ; the current state block )
+@scan-sb ( -- sb* )
+	.k-jt-state LDZ2 JSR2
+	JMP2r
+
+( -- ; the component loop )
+@comp-scan ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #02 EQU ?&open
+		DUP #03 EQU ?&close
+		DUP #01 EQU ?&data
+		( eos: the command stream closed; the compiler is done )
+		POP POP
+		JMP2r
+	&open
+		POP .k-jt-drop LDZ2 JSR2
+		!&loop
+	&close
+		POP .k-jt-drop LDZ2 JSR2
+		!&loop
+	&data
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		.c-j STZ ( len )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+		;scan-sb JSR2 #0004 ADD2
+		.c-j LDZ #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		( NUL-terminate: the value first, then the address on top )
+		#00
+		;scan-sb JSR2 #0004 ADD2 .c-j LDZ #00 SWP ADD2
+		STA
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		;scan-run JSR2
+		!&loop
+
+( -- ; reset the state and tokenize the file named in sb+04 )
+@scan-run ( -- )
+	;scan-load JSR2
+	#00 ;scan-sb JSR2 #0001 ADD2 STA ( line = 1 )
+	#0000 ;scan-sb JSR2 #0002 ADD2 STA2 ( cur = 0 )
+	#00 ;scan-sb JSR2 #0044 ADD2 STA
+	#00 ;scan-sb JSR2 #0045 ADD2 STA
+	#00 ;scan-sb JSR2 #0046 ADD2 STA
+	#00 ;scan-sb JSR2 #0047 ADD2 STA
+	#00 ;scan-sb JSR2 #0048 ADD2 STA
+	#00 ;scan-sb JSR2 #0049 ADD2 STA
+	#00 ;scan-sb JSR2 #004a ADD2 STA
+	#00 ;scan-sb JSR2 #004b ADD2 STA
+	#00 ;scan-sb JSR2 #004f ADD2 STA
+	#00 ;scan-sb JSR2 #0050 ADD2 STA
+	#00 ;scan-sb JSR2 #0051 ADD2 STA
+	#00 ;scan-sb JSR2 #0052 ADD2 STA
+	#04 ;scan-open-b JSR2
+	;scan-lex JSR2
+	;scan-close-f JSR2
+	JMP2r
+
+( -- ; read the file named at sb+04 into c-buf, NUL-terminated )
+@scan-load ( -- )
+	;scan-sb JSR2 #0004 ADD2
+	#a8 DEO2 ( File1/name: page 0xa0 + 8 )
+	#0001
+	#aa DEO2 ( File1/length )
+	;c-buf
+	.c-s1 STZ2 ( the moving cursor )
+	&loop
+		;g-ch
+		#ac DEO2 ( File1/read: one byte into the scratch )
+		#a3 DEI ?&have
+		( EOF: NUL-terminate )
+		#00 .c-s1 LDZ2 STA
+		JMP2r
+		&have
+			( cap: keep one byte for the NUL )
+			.c-s1 LDZ2 ;c-buf SUB2 #3fff LTH2 ?&ok
+			;scan-e-file ;scan-err JSR2
+			&ok
+			;g-ch LDA
+			.c-s1 LDZ2 STA
+			.c-s1 LDZ2 INC2 .c-s1 STZ2
+			!&loop
+
+( -- c^ ; peek the byte at the cursor )
+@scan-peek ( -- c )
+	;scan-sb JSR2 #0002 ADD2 LDA2
+	;c-buf ADD2 LDA
+	JMP2r
+
+( b^ -- ; append one byte to c-str at the count cursor )
+@scan-put ( b^ -- )
+	;c-str
+	.s-i LDZ #00 SWP ADD2
+	STA
+	.s-i LDZ INC .s-i STZ
+	JMP2r
+
+( msg* -- ; print file:line: msg to stderr, park the error, freeze )
+@scan-err ( msg* -- )
+	( the error block: the msg, the line, the path )
+	.b-off STA2
+	.b-off LDZ2 ;f-err-msg STA2
+	;scan-sb JSR2 #0001 ADD2 LDA
+	;f-err-line STA
+	;scan-sb JSR2 #0004 ADD2
+	;f-err-path STA2
+	#3c #19 DEO ( < )
+	;scan-sb JSR2 #0004 ADD2
+	&path
+		LDAk ?&p1 !&pe1
+		&p1 DUP2 LDA #19 DEO INC2 !&path
+	&pe1
+	POP2
+	#3a #19 DEO ( : )
+	( the line counter: 1-3 decimal digits )
+	;scan-sb JSR2 #0001 ADD2 LDA
+	DUP #64 LTH ?&lt100
+	#64 DIV #30 ADD #19 DEO
+	DUP #64 DIV #64 MUL SUB
+	&lt100
+	DUP #0a LTH ?&lt10
+	#0a DIV #30 ADD #19 DEO
+	DUP #0a DIV #0a MUL SUB
+	&lt10
+	#30 ADD #19 DEO
+	#3a #19 DEO ( : )
+	#20 #19 DEO
+	.b-off LDZ2
+	&msg
+		LDAk ?&p2 !&pe2
+		&p2 DUP2 LDA #19 DEO INC2 !&msg
+	&pe2
+	POP2
+	#0a #19 DEO
+	!k-freeze
+
+( n^ -- c^ ; peek the byte at cursor+n )
+@scan-peekn ( n -- c )
+	#00 SWP
+	;scan-sb JSR2 #0002 ADD2 LDA2
+	ADD2
+	;c-buf ADD2 LDA
+	JMP2r
+
+( -- ; advance the cursor )
+@scan-adv ( -- )
+	;scan-sb JSR2 #0002 ADD2 LDA2 INC2
+	;scan-sb JSR2 #0002 ADD2 STA2
+	JMP2r
+
+( -- ; main token loop )
+@scan-lex ( -- )
+	&tok
+		;scan-peek JSR2
+		DUP #00 EQU ?&eof
+		DUP #20 EQU ?&sp
+		DUP #0a EQU ?&nl
+		DUP #0d EQU ?&cr
+		DUP #23 EQU ?&hash
+		DUP #2c EQU ?&comma
+		;scan-item JSR2
+		!&tok
+	&sp
+		POP
+		;scan-adv JSR2
+		#01 ;scan-sb JSR2 #0046 ADD2 STA
+		!&tok
+	&nl
+		POP
+		;scan-adv JSR2
+		;scan-eol JSR2
+		!&tok
+	&cr
+		POP
+		;scan-adv JSR2
+		;scan-peek JSR2 #0a EQU ?&crlf
+		;scan-eol JSR2
+		!&tok
+	&crlf
+		;scan-adv JSR2
+		;scan-eol JSR2
+		!&tok
+	&hash
+		POP
+		;scan-hash JSR2
+		!&tok
+	&comma
+		POP
+		;scan-end-stmt JSR2
+		;scan-adv JSR2
+		!&tok
+	&eof
+		( close any open element and statement: an unfinished
+		  statement at EOF ends there )
+		#00 ;scan-sb JSR2 #0046 ADD2 STA
+		;scan-end-stmt JSR2
+		JMP2r
+
+( -- ; a '#': a full-line annotation ('# @key value' ending the
+  line) is rejected, anything else is a comment skipped to EOL )
+@scan-hash ( -- )
+	( a pending statement closes first: a trailing comment )
+	;scan-end-stmt JSR2
+	;scan-adv JSR2 ( past '#' )
+	#00 .s-j STZ ( the spaces after '#' )
+	&sp
+		;scan-peek JSR2
+		DUP #20 EQU ?&sp2
+		!&at
+		&sp2
+			POP
+			;scan-adv JSR2
+			.s-j LDZ INC .s-j STZ
+			!&sp
+	&at
+		.s-j LDZ #00 EQU ?&comment
+		;scan-peek JSR2 #40 NEQ ?&comment
+		;scan-adv JSR2 ( past '@' )
+		( the key: 1+ of a-zA-Z0-9-_ )
+		#0000 .s-i STZ2
+		&key
+			;scan-peek JSR2
+			DUP #2d EQU ?&kput
+			DUP #5f EQU ?&kput
+			DUP ;scan-c-alnum JSR2 ?&kput
+			!&keyd
+			&kput
+				.s-i LDZ #1f GTH ?&form
+				POP
+				;scan-put JSR2
+				;scan-adv JSR2
+				!&key
+		&keyd
+			.s-i LDZ #00 EQU ?&comment
+			( the spaces before the value )
+			#00 .s-j STZ
+			&sp3
+				;scan-peek JSR2 #20 EQU ?&sp4
+				!&val
+				&sp4
+					;scan-adv JSR2
+					.s-j LDZ INC .s-j STZ
+					!&sp3
+		&val
+			.s-j LDZ #00 EQU ?&comment
+			( the value: 1+ of a-zA-Z0-9-_ space dot )
+			#0000 .s-i STZ2
+			&vloop
+				;scan-peek JSR2
+				DUP #00 EQU ?&vann
+				DUP #0a EQU ?&vann
+				DUP #0d EQU ?&vann
+				DUP #2c EQU ?&comment2
+				DUP #2e EQU ?&vput
+				DUP #20 EQU ?&vput
+				DUP #2d EQU ?&vput
+				DUP #5f EQU ?&vput
+				DUP ;scan-c-alnum JSR2 ?&vput
+				!&comment2
+				&vput
+					.s-i LDZ #1f GTH ?&form
+					POP
+					;scan-put JSR2
+					;scan-adv JSR2
+					!&vloop
+				&vann
+					( the value ends the line: the annotation shape )
+					.s-i LDZ #00 EQU ?&comment
+					;scan-e-ann ;scan-err JSR2
+				&comment2
+					( a comma or other stray byte: a comment )
+					!&comment
+		&form
+			POP
+			;scan-e-ann ;scan-err JSR2
+	&comment
+	( skip to the line end )
+		&skip
+			;scan-peek JSR2
+			DUP #00 EQU ?&done
+			DUP #0a EQU ?&done
+			DUP #0d EQU ?&done
+			POP
+			;scan-adv JSR2
+			!&skip
+		&done
+			POP
+			JMP2r
+
+( -- ; a line break: finish the statement, count the line )
+@scan-eol ( -- )
+	#00 ;scan-sb JSR2 #0046 ADD2 STA
+	;scan-end-stmt JSR2
+	( the line counter: the val first, then the addr on top )
+	;scan-sb JSR2 #0001 ADD2 LDA INC
+	;scan-sb JSR2 #0001 ADD2
+	STA
+	JMP2r
+
+( -- ; one item inside a line: element content, arrow or error )
+@scan-item ( -- )
+	;scan-peek JSR2
+	DUP #2d EQU ?&minus
+	DUP ;scan-word-start JSR2 ?&word
+	DUP #28 EQU ?&paren
+	DUP #27 EQU ?&str1
+	DUP #22 EQU ?&str2
+	DUP #7b EQU ?&obj
+	DUP #5b EQU ?&obj
+	DUP #30 LTH ?&bad
+	DUP #39 GTH ?&bad
+	( a digit: an IIP number begins a fresh element )
+	POP
+	;scan-elem-beg JSR2
+	;scan-iip-num JSR2
+	JMP2r
+	&minus
+		POP
+		#01 ;scan-peekn JSR2
+		DUP #3e EQU ?&arrow
+		DUP #28 EQU ?&meta
+		POP
+		( -digit: a negative IIP number begins a fresh element )
+		;scan-elem-beg JSR2
+		;scan-iip-num JSR2
+		JMP2r
+	&arrow
+		POP
+		;scan-arrow JSR2
+		JMP2r
+	&meta
+		POP
+		;scan-meta JSR2
+		JMP2r
+	&word
+		POP
+		;scan-word JSR2
+		JMP2r
+	&paren
+		POP
+		;scan-anon JSR2
+		JMP2r
+	&str1
+		POP
+		;scan-elem-beg JSR2
+		;scan-iip-quote JSR2
+		JMP2r
+	&str2
+		POP
+		;scan-elem-beg JSR2
+		;scan-iip-json JSR2
+		JMP2r
+	&obj
+		POP
+		;scan-e-flt ;scan-err JSR2
+	&bad
+		POP
+		;scan-e-char ;scan-err JSR2
+
+( -- ; open the connection statement if not open )
+@scan-elem-beg ( -- )
+	;scan-sb JSR2 #0044 ADD2 LDA ?&done
+	#03 ;scan-open-b JSR2
+	#03 ;scan-sb JSR2 #0044 ADD2 STA
+	#00 ;scan-sb JSR2 #0046 ADD2 STA
+	&done JMP2r
+
+( -- ; close the current element (assembled against the statement
+  terminator) and the statement itself )
+@scan-end-stmt ( -- )
+	;scan-sb JSR2 #0044 ADD2 LDA ?&have
+	JMP2r
+	&have
+		;scan-assemble-end JSR2
+		;scan-close JSR2
+		#00 ;scan-sb JSR2 #0044 ADD2 STA
+		#00 ;scan-sb JSR2 #0045 ADD2 STA
+	JMP2r
+
+( -- ; scan a word (name charset) into c-str, len in s-i, NUL-ended )
+@scan-word-body ( -- )
+	#0000 .s-i STZ2
+	;scan-peek JSR2
+	;scan-word-start JSR2 ?&ok
+	;scan-e-char ;scan-err JSR2
+	&ok
+	&loop
+		;scan-peek JSR2
+		DUP ;scan-c-word JSR2 ?&put
+		POP
+		( NUL-terminate for the name comparisons )
+		#00
+		;c-str .s-i LDZ #00 SWP ADD2
+		STA
+		JMP2r
+	&put
+		.s-i LDZ #3f GTH ?&big
+		;scan-put JSR2
+		;scan-adv JSR2
+		!&loop
+	&big
+		;scan-e-name ;scan-err JSR2
+
+( -- ; scan a word: route a directive (word followed by '=') or
+  park it as the next element word )
+@scan-word ( -- )
+	;scan-word-body JSR2
+	;scan-peek JSR2 #3d EQU ?&dir
+	( an ordinary element word: open the statement and park )
+	;scan-elem-beg JSR2
+	;scan-park JSR2
+	( an immediately following '(' attaches the component )
+	;scan-sb JSR2 #0046 ADD2 LDA ?&done
+	;scan-peek JSR2 #28 NEQ ?&done
+	;scan-adv JSR2
+	#01 ;scan-sb JSR2 #0048 ADD2 STA
+	;scan-sb JSR2 #0047 ADD2 LDA
+	;scan-sb JSR2 #004a ADD2 STA ( comp-at )
+	;scan-comp-body JSR2
+	&done
+	JMP2r
+	&dir
+		;scan-directive JSR2
+		JMP2r
+
+( -- ; park c-str as the next word slot, error on a 4th word )
+@scan-park ( -- )
+	;scan-sb JSR2 #0047 ADD2 LDA
+	DUP #03 EQU ?&many
+	( the slot base: f-left + n*0x40 )
+	#00 SWP #0040 MUL2
+	;scan-sb JSR2 #0054 ADD2
+	ADD2 ( dst* )
+	.c-s1 STZ2
+	.c-s1 LDZ2
+	.s-i LDZ #00 SWP
+	;k-memcpy JSR2
+	POP2 POP2
+	( the len: f-left-len + n )
+	.s-i LDZ
+	;scan-sb JSR2 #004f ADD2
+	;scan-sb JSR2 #0047 ADD2 LDA ADD2
+	SWP STA
+	;scan-sb JSR2 #0047 ADD2 LDA INC
+	;scan-sb JSR2 #0047 ADD2 STA
+	JMP2r
+	&many
+		;scan-e-word ;scan-err JSR2
+
+( -- ; an element-starting '(' declares an anonymous component )
+@scan-anon ( -- )
+	;scan-elem-beg JSR2
+	;scan-adv JSR2
+	#01 ;scan-sb JSR2 #0048 ADD2 STA
+	#01 ;scan-sb JSR2 #0049 ADD2 STA
+	#00 ;scan-sb JSR2 #004a ADD2 STA ( comp-at 0: stands alone )
+	;scan-comp-body JSR2
+	JMP2r
+
+( -- ; scan the component body into f-comp up to the closing paren )
+@scan-comp-body ( -- )
+	#0000 .s-i STZ2 ( count )
+	&loop
+		;scan-peek JSR2
+		DUP #00 EQU ?&unterm
+		DUP #29 EQU ?&done
+		DUP #3a EQU ?&meta
+		DUP #28 EQU ?&bad
+		;scan-c-comp JSR2 ?&put
+		!&bad
+	&put
+		.s-i LDZ #3f GTH ?&big
+		;scan-put JSR2
+		;scan-adv JSR2
+		!&loop
+	&done
+		POP
+		;scan-adv JSR2
+		( park the comp bytes from c-str into f-comp )
+		;scan-sb JSR2 #0114 ADD2
+		.s-i LDZ #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		.s-i LDZ
+		;scan-sb JSR2 #0052 ADD2
+		SWP STA
+		JMP2r
+	&meta
+		POP
+		;scan-e-meta ;scan-err JSR2
+	&bad
+		POP
+		;scan-e-char ;scan-err JSR2
+	&unterm
+		POP
+		;scan-e-cmp ;scan-err JSR2
+	&big
+		;scan-e-name ;scan-err JSR2
+
+( -- ; the scanned word at any position followed by '=' )
+@scan-directive ( -- )
+	( a mid-statement directive closes the pending element first:
+	  the reference re-parses the rest of the line as new statements )
+	;scan-end-stmt JSR2
+	.c-s1 LDZ2 ;scan-k-in ;s-eq JSR2 ?&exp
+	.c-s1 LDZ2 ;scan-k-out ;s-eq JSR2 ?&exp
+	.c-s1 LDZ2 ;scan-k-di ;s-eq JSR2 ?&din
+	.c-s1 LDZ2 ;scan-k-do ;s-eq JSR2 ?&dout
+	;scan-e-char ;scan-err JSR2
+	&exp
+		;scan-e-exp ;scan-err JSR2
+	&din
+		#01 ;scan-directive-val JSR2
+		JMP2r
+	&dout
+		#02 ;scan-directive-val JSR2
+		JMP2r
+
+( kind^ -- ; scan the directive value and emit the statement )
+@scan-directive-val ( kind^ -- )
+	.c-s2 STZ
+	( the statement open rides the directive kind )
+	.c-s2 LDZ ;scan-open-b JSR2
+	;scan-adv JSR2 ( past '=' )
+	#0000 .s-i STZ2
+	&loop
+		;scan-peek JSR2
+		DUP ;scan-c-word JSR2 ?&put
+		POP
+		.s-i LDZ ?&have
+		;scan-e-char ;scan-err JSR2
+	&have
+		;c-str .s-i LDZ
+		#01 ( kind: data ) #01 ( type: NAME )
+		;scan-emit JSR2
+		;scan-close JSR2
+		#00 ;scan-sb JSR2 #0046 ADD2 STA
+		JMP2r
+	&put
+		.s-i LDZ #3f GTH ?&big
+		;scan-put JSR2
+		;scan-adv JSR2
+		!&loop
+	&big
+		;scan-e-name ;scan-err JSR2
+
+( -- ; at a pending element: '-)' > arrow )
+@scan-arrow ( -- )
+	#01 ;scan-assemble JSR2
+	#00 ;scan-sb JSR2 #0046 ADD2 STA
+	( the arrow token: no payload, type 03 )
+	;c-payload #00
+	#01 #03
+	;scan-emit JSR2
+	( arrows++ )
+	;scan-sb JSR2 #0045 ADD2 LDA INC
+	;scan-sb JSR2 #0045 ADD2 STA
+	JMP2r
+
+( -- ; '-(' metadata arrow: ring / highWaterMark only )
+@scan-meta ( -- )
+	;scan-adv JSR2 ( past '-' )
+	;scan-adv JSR2 ( past '(' )
+	#0000 .s-i STZ2
+	&key
+		;scan-peek JSR2
+		DUP #3d EQU ?&val
+		DUP #29 EQU ?&bare
+		;scan-c-word JSR2 ?&kput
+		!&emt
+	&kput
+		.s-i LDZ #1f GTH ?&big
+		;scan-put JSR2
+		;scan-adv JSR2
+		!&key
+	&bare
+		POP
+		;scan-e-emt ;scan-err JSR2
+	&val
+		.s-i LDZ ?&kh
+		!&emt
+	&kh
+		( NUL-terminate and match the key )
+		#00
+		;c-str .s-i LDZ #00 SWP ADD2
+		STA
+		;c-str ;scan-k-ring ;s-eq JSR2 ?&ring
+		;c-str ;scan-k-hwm ;s-eq JSR2 ?&ring
+		;scan-e-emt ;scan-err JSR2
+	&ring
+		#0000 .c-s1 STZ2 ( accumulator )
+		;scan-adv JSR2 ( past '=' )
+		&dig
+			;scan-peek JSR2
+			DUP #30 LTH ?&dend
+			DUP #39 GTH ?&dend
+			( range: the ring cap is a byte )
+			.c-s1 LDZ2 #0019 GTH2 ?&rng
+			.c-s1 LDZ2 #0019 NEQ2 ?&ok
+			;scan-peek JSR2 #30 SUB #05 GTH ?&rng
+			&ok
+			POP
+			#00 SWP
+			.c-s1 LDZ2 #000a MUL2
+			SWP2 ADD2
+			.c-s1 STZ2
+			;scan-adv JSR2
+			!&dig
+		&rng
+			POP
+			;scan-e-rng ;scan-err JSR2
+		&dend
+			.c-s1 LDZ2 #0000 EQU2 ?&emt
+			( the closing ')>' )
+			;scan-peek JSR2 #29 NEQ ?&emt
+			;scan-adv JSR2
+			;scan-peek JSR2 #3e NEQ ?&emt
+			;scan-adv JSR2
+			( element first, then ARROW 01, then the ring NUM )
+			#01 ;scan-assemble JSR2
+			#00 ;scan-sb JSR2 #0046 ADD2 STA
+			.c-s1 LDZ2 #08 SFT2 NIP
+			;c-payload
+			STA
+			.c-s1 LDZ2 #00ff AND2 NIP
+			;c-payload INC2
+			STA
+			;c-payload #01
+			#01 #03
+			;scan-emit JSR2
+			;c-payload #02
+			#01 #04
+			;scan-emit JSR2
+			;scan-sb JSR2 #0045 ADD2 LDA INC
+			;scan-sb JSR2 #0045 ADD2 STA
+			JMP2r
+	&emt
+		POP2
+		;scan-e-emt ;scan-err JSR2
+	&big
+		;scan-e-emt ;scan-err JSR2
+
+( -- ; assemble the pending element against a statement terminator )
+@scan-assemble-end ( -- )
+	#00 ;scan-assemble JSR2
+	#00 ;scan-sb JSR2 #0046 ADD2 STA
+	JMP2r
+
+( arrow^ -- ; assemble and emit the element group: open(flags),
+  [NAME left], [NAME node | COMP anon], [COMP], [NAME right], close.
+  Slot roles per the reference binding: arrow-terminated bare pairs
+  are node-first, statement-final bare pairs are port-first. The
+  slots normalize into left(f-left) node(f-node) right(f-right). )
+@scan-assemble ( arrow^ -- )
+	.c-s2 STZ
+	( a parked IIP element )
+	;scan-sb JSR2 #004b ADD2 LDA ?&iip
+	( a component element )
+	;scan-sb JSR2 #0048 ADD2 LDA ?&comp
+	( bare words )
+	;scan-sb JSR2 #0047 ADD2 LDA
+	DUP #00 EQU ?&bad
+	DUP #01 EQU ?&b1
+	DUP #02 EQU ?&b2
+	POP
+	.c-s2 LDZ ?&b3
+	;scan-e-word ;scan-err JSR2
+	&b1
+		POP
+		( normalize: the word plays node on both terminators )
+		;scan-mv-left-node JSR2
+		#00 ;scan-emit-elem JSR2
+		JMP2r
+	&b2
+		POP
+		.c-s2 LDZ ?&b2a
+		( statement-final: left=w1 node=w2 as parked )
+		#01 ;scan-emit-elem JSR2
+		JMP2r
+		&b2a
+		( arrow: node=w1 right=w2 — shift right first, the node
+		  move would clobber the node slot )
+		;scan-mv-node-right JSR2
+		;scan-mv-left-node JSR2
+		#02 ;scan-emit-elem JSR2
+		JMP2r
+	&b3
+		( left=w1 node=w2 right=w3 as parked )
+		.c-s2 LDZ ?&b3ok
+		( a three-word statement-final element is rejected )
+		;scan-e-word ;scan-err JSR2
+		&b3ok
+		#03 ;scan-emit-elem JSR2
+		JMP2r
+	&comp
+		POP
+		( comp-anon: the element's comp is anonymous )
+		;scan-sb JSR2 #0049 ADD2 LDA ?&anon
+		( named comp: it binds to word comp-at )
+		;scan-sb JSR2 #004a ADD2 LDA
+		DUP #00 EQU ?&bad2
+		DUP #01 EQU ?&n1
+		DUP #02 EQU ?&n2
+		!&bad2
+	&n1
+		POP
+		( normalize: node = w1 )
+		;scan-mv-left-node JSR2
+		.c-s2 LDZ ?&n1a
+		#04 ;scan-emit-elem JSR2
+		JMP2r
+		&n1a
+		( right = w2: shift right first, the node move would
+		  clobber the node slot )
+		;scan-mv-node-right JSR2
+		;scan-mv-left-node JSR2
+		#06 ;scan-emit-elem JSR2
+		JMP2r
+	&n2
+		POP
+		( left=w1 node=w2 as parked )
+		.c-s2 LDZ ?&n2a
+		#05 ;scan-emit-elem JSR2
+		JMP2r
+		&n2a
+		( right = w3 when present )
+		;scan-sb JSR2 #0051 ADD2 LDA ?&n2r
+		#05 ;scan-emit-elem JSR2
+		JMP2r
+		&n2r
+		#07 ;scan-emit-elem JSR2
+		JMP2r
+	&anon
+		( anon comp: a leading word is a left port )
+		;scan-sb JSR2 #0047 ADD2 LDA
+		DUP #00 EQU ?&a0
+		DUP #01 EQU ?&a1
+		!&bad2
+	&a0
+		POP
+		( node = the anon comp )
+		;scan-comp-to-node JSR2
+		#08 ;scan-emit-elem JSR2
+		JMP2r
+	&a1
+		POP
+		;scan-comp-to-node JSR2
+		#09 ;scan-emit-elem JSR2
+		JMP2r
+	&iip
+		( e-type: 1 = string in c-str, 2 = num in s-num )
+		POP
+		.c-s2 LDZ ?&iipok
+		( an IIP as the whole statement is dangling )
+		;scan-e-dang ;scan-err JSR2
+		&iipok
+		#80 ;scan-open-b JSR2
+		;scan-sb JSR2 #004b ADD2 LDA
+		DUP #01 EQU ?&iips
+		DUP #02 EQU ?&iipn
+		!&bad2
+		&iips
+			POP
+			;c-str .s-i LDZ
+			#01 #05
+			;scan-emit JSR2
+			!&iipend
+		&iipn
+			POP
+			.s-num LDZ2 #08 SFT2 NIP
+			;c-payload
+			STA
+			.s-num LDZ2 #00ff AND2 NIP
+			;c-payload INC2
+			STA
+			;c-payload #02
+			#01 #04
+			;scan-emit JSR2
+		&iipend
+		;scan-close JSR2
+		;scan-elem-clear JSR2
+		JMP2r
+	&bad
+		POP
+		;scan-e-word ;scan-err JSR2
+	&bad2
+		POP
+		;scan-e-word ;scan-err JSR2
+
+( -- ; move the left word slot into the node slot )
+@scan-mv-left-node ( -- )
+	( node len = left len )
+	;scan-sb JSR2 #004f ADD2 LDA
+	;scan-sb JSR2 #0050 ADD2
+	SWP STA
+	( the copy )
+	;scan-sb JSR2 #0094 ADD2
+	;scan-sb JSR2 #0054 ADD2
+	;scan-sb JSR2 #0050 ADD2 LDA #00 SWP
+	;k-memcpy JSR2
+	POP2 POP2
+	( clear the left slot )
+	#00 ;scan-sb JSR2 #004f ADD2 STA
+	JMP2r
+
+( -- ; move the node word slot into the right slot )
+@scan-mv-node-right ( -- )
+	;scan-sb JSR2 #0050 ADD2 LDA
+	;scan-sb JSR2 #0051 ADD2
+	SWP STA
+	;scan-sb JSR2 #00d4 ADD2
+	;scan-sb JSR2 #0094 ADD2
+	;scan-sb JSR2 #0051 ADD2 LDA #00 SWP
+	;k-memcpy JSR2
+	POP2 POP2
+	#00 ;scan-sb JSR2 #0050 ADD2 STA
+	JMP2r
+
+( -- ; copy the parked comp into the node slot )
+@scan-comp-to-node ( -- )
+	;scan-sb JSR2 #0052 ADD2 LDA
+	;scan-sb JSR2 #0050 ADD2
+	SWP STA
+	;scan-sb JSR2 #0094 ADD2
+	;scan-sb JSR2 #0114 ADD2
+	;scan-sb JSR2 #0050 ADD2 LDA #00 SWP
+	;k-memcpy JSR2
+	POP2 POP2
+	JMP2r
+
+( flags^ -- ; emit the normalized element group: open(flags),
+  [NAME left], [NAME node | COMP anon], [COMP], [NAME right], close.
+  flags: 01 left, 02 right, 04 comp, 08 anon, 10 empty-comp )
+@scan-emit-elem ( flags^ -- )
+	( an empty comp swaps the comp flag for the empty-comp flag )
+	;scan-sb JSR2 #0052 ADD2 LDA ?&norm-d
+	DUP #0c AND #00 EQU ?&norm-d
+	#10 EOR
+	&norm-d
+	;scan-open-b JSR2
+	( left )
+	;scan-sb JSR2 #004f ADD2 LDA ?&left
+	&left-d
+	( node: a NAME, or the COMP token under the anon flag )
+	;scan-sb JSR2 #0050 ADD2 LDA ?&node
+	!&node-d
+	&left
+		;scan-sb JSR2 #0054 ADD2
+		;scan-sb JSR2 #004f ADD2 LDA
+		#01 #01
+		;scan-emit JSR2
+		!&node
+	&node
+		;scan-sb JSR2 #0050 ADD2 LDA ?&node-h
+		!&comp
+		&node-h
+		( anon: the COMP token; named: the NAME token )
+		;scan-sb JSR2 #0049 ADD2 LDA ?&anon-t
+		;scan-sb JSR2 #0094 ADD2
+		;scan-sb JSR2 #0050 ADD2 LDA
+		#01 #01
+		;scan-emit JSR2
+		!&comp
+		&anon-t
+			;scan-sb JSR2 #0094 ADD2
+			;scan-sb JSR2 #0050 ADD2 LDA
+			#01 #02
+			;scan-emit JSR2
+	&comp
+	( the named comp token, non-empty only )
+	;scan-sb JSR2 #0048 ADD2 LDA ?&comp-h
+	!&right
+	&comp-h
+		;scan-sb JSR2 #0052 ADD2 LDA ?&comp-t
+		!&right
+		&comp-t
+			;scan-sb JSR2 #0114 ADD2
+			;scan-sb JSR2 #0052 ADD2 LDA
+			#01 #02
+			;scan-emit JSR2
+	&right
+	;scan-sb JSR2 #0051 ADD2 LDA ?&right-h
+	!&done
+	&right-h
+		;scan-sb JSR2 #00d4 ADD2
+		;scan-sb JSR2 #0051 ADD2 LDA
+		#01 #01
+		;scan-emit JSR2
+	&done
+	;scan-close JSR2
+	;scan-elem-clear JSR2
+	JMP2r
+	&node-d
+		( an element with no node: a scanner invariant break )
+		;scan-e-word ;scan-err JSR2
+
+( -- ; clear the element state after assembly )
+@scan-elem-clear ( -- )
+	#00 ;scan-sb JSR2 #0047 ADD2 STA
+	#00 ;scan-sb JSR2 #0048 ADD2 STA
+	#00 ;scan-sb JSR2 #0049 ADD2 STA
+	#00 ;scan-sb JSR2 #004a ADD2 STA
+	#00 ;scan-sb JSR2 #004b ADD2 STA
+	#00 ;scan-sb JSR2 #004f ADD2 STA
+	#00 ;scan-sb JSR2 #0050 ADD2 STA
+	#00 ;scan-sb JSR2 #0051 ADD2 STA
+	#00 ;scan-sb JSR2 #0052 ADD2 STA
+	JMP2r
+
+( -- ; a word char? )
+@scan-c-word ( c^ -- f^ )
+		DUP #2d EQU ?&ok
+		DUP #2e EQU ?&ok
+		;scan-c-alnum JSR2
+		JMP2r
+		&ok POP #01 JMP2r
+
+( -- ; a component char? )
+@scan-c-comp ( c^ -- f^ )
+		DUP #2d EQU ?&ok
+		DUP #2f EQU ?&ok
+		;scan-c-alnum JSR2
+		JMP2r
+		&ok POP #01 JMP2r
+
+( -- ; alphanumeric? )
+@scan-c-alnum ( c^ -- f^ )
+		DUP #30 LTH ?&no
+		DUP #3a LTH ?&ok
+		DUP #41 LTH ?&no
+		DUP #5b LTH ?&ok
+		DUP #61 LTH ?&no
+		DUP #7b LTH ?&ok
+		&no POP #00 JMP2r
+		&ok POP #01 JMP2r
+
+( -- ; a word-start char? )
+@scan-word-start ( c^ -- f^ )
+		DUP #41 LTH ?&low
+		DUP #5b LTH ?&ok
+		&low DUP #5f EQU ?&ok
+		DUP #61 LTH ?&no
+		DUP #7b LTH ?&ok
+		&no POP #00 JMP2r
+		&ok POP #01 JMP2r
+
+( c^ -- ; an open bracket with a 1-byte payload: the payload rides
+  the type byte )
+@scan-open-b ( c^ -- )
+	;c-payload STA
+	;c-payload ( src )
+	#01 ( len )
+	#02 ( kind: open )
+	;c-payload LDA ( type: the payload )
+	;scan-emit JSR2
+	JMP2r
+
+( -- ; the file close bracket, payload 04 )
+@scan-close-f ( -- )
+	;c-payload #00
+	#03 #04
+	;scan-emit JSR2
+	JMP2r
+
+( -- ; a close bracket: a statement or element boundary )
+@scan-close ( -- )
+	;c-payload #00 #03 #00 ;scan-emit JSR2
+	JMP2r
+
+( src* len^ kind^ type^ -- ; the shared emit on port 0 )
+@scan-emit ( src* len^ kind^ type^ -- )
+	#00 ( the port )
+	;ip-emit JSR2
+	JMP2r
+
+( -- ; scan a single-quoted IIP string: only \' is an escape )
+@scan-iip-quote ( -- )
+	;scan-adv JSR2 ( past the quote )
+	#0000 .s-i STZ2
+	&loop
+		;scan-peek JSR2
+		DUP #00 EQU ?&unterm
+		DUP #27 EQU ?&done
+		DUP #5c EQU ?&esc
+		.s-i LDZ #ff EQU ?&big
+		;scan-put JSR2
+		;scan-adv JSR2
+		!&loop
+	&esc
+		POP
+		;scan-adv JSR2
+		;scan-peek JSR2 #27 EQU ?&qq
+		( a backslash before anything else is literal )
+		#5c ;scan-put JSR2
+		!&loop
+	&qq
+		POP
+		;scan-adv JSR2
+		#27 ;scan-put JSR2
+		!&loop
+	&done
+		POP
+		;scan-adv JSR2
+		( park the IIP for the assembly )
+		#01 ;scan-sb JSR2 #004b ADD2 STA
+		JMP2r
+	&unterm
+		POP
+		;scan-e-str ;scan-err JSR2
+	&big
+		;scan-e-big ;scan-err JSR2
+
+( -- ; scan a JSON double-quoted IIP string )
+@scan-iip-json ( -- )
+	;scan-adv JSR2 ( past the quote )
+	#0000 .s-i STZ2
+	&loop
+		;scan-peek JSR2
+		DUP #00 EQU ?&unterm
+		DUP #22 EQU ?&done
+		DUP #5c EQU ?&esc
+		.s-i LDZ #ff EQU ?&big
+		;scan-put JSR2
+		;scan-adv JSR2
+		!&loop
+	&esc
+		POP
+		;scan-adv JSR2
+		;scan-peek JSR2
+		DUP #22 EQU ?&e-q
+		DUP #5c EQU ?&e-q
+		DUP #2f EQU ?&e-q
+		DUP #6e EQU ?&e-n
+		DUP #74 EQU ?&e-t
+		DUP #72 EQU ?&e-r
+		DUP #62 EQU ?&e-b
+		DUP #66 EQU ?&e-f
+		DUP #75 EQU ?&e-u
+		POP
+		;scan-e-esc ;scan-err JSR2
+		&e-q #22 !&put
+		&e-n #0a !&put
+		&e-t #09 !&put
+		&e-r #0d !&put
+		&e-b #08 !&put
+		&e-f #0c
+		&put
+			;scan-put JSR2
+			;scan-adv JSR2
+			!&loop
+		&e-u
+			( \uXXXX: decode to UTF-8; the cursor advances 5 total )
+			#0000 .s-n STZ2 ( codepoint )
+			#00 .s-j STZ ( nibbles )
+			&hex
+				;scan-peek JSR2
+				DUP #30 LTH ?&hbad
+				DUP #3a LTH ?&d0
+				DUP #41 LTH ?&hbad
+				DUP #47 LTH ?&u1
+				DUP #61 LTH ?&hbad
+				DUP #67 LTH ?&u2
+				!&hbad
+				&d0 #30 SUB !&hgot
+				&u1 #37 SUB !&hgot
+				&u2 #57 SUB
+				&hgot
+				#00 SWP
+				.s-n LDZ2 #0004 SFT2
+				SWP2 ADD2
+				.s-n STZ2
+				;scan-adv JSR2
+				.s-j LDZ INC .s-j STZ
+				.s-j LDZ #04 LTH ?&hex
+				( encode the codepoint as UTF-8: 1-3 bytes )
+				.s-n LDZ2
+				DUP2 #0080 LTH2 ?&one
+				DUP2 #0800 LTH2 ?&two
+				DUP2 #0c SFT2 #e0 ORA ;scan-put JSR2
+				DUP2 #06 SFT2 #3f AND #80 ORA ;scan-put JSR2
+				#3f AND #80 ORA ;scan-put JSR2
+				!&loop
+				&two
+					DUP2 #06 SFT2 #c0 ORA ;scan-put JSR2
+					#3f AND #80 ORA ;scan-put JSR2
+					!&loop
+				&one
+					#00ff AND2 ;scan-put JSR2
+					!&loop
+			&hbad
+				;scan-e-esc ;scan-err JSR2
+	&done
+		POP
+		;scan-adv JSR2
+		#01 ;scan-sb JSR2 #004b ADD2 STA
+		JMP2r
+	&unterm
+		POP
+		;scan-e-str ;scan-err JSR2
+	&big
+		;scan-e-big ;scan-err JSR2
+
+( -- ; scan a decimal IIP number from the cursor: optional '-',
+  digits; floats and out-of-range values are rejected )
+@scan-iip-num ( -- )
+	#0000 .c-s1 STZ2 ( accumulator )
+	#00 .c-s2 STZ ( negative flag )
+	;scan-peek JSR2 #2d EQU ?&neg
+	!&dig
+	&neg
+		#01 .c-s2 STZ
+		;scan-adv JSR2
+	&dig
+		;scan-peek JSR2
+		DUP #30 LTH ?&end
+		DUP #39 GTH ?&end
+		( overflow: acc > 6552 consumes the next digit unsafely )
+		.c-s1 LDZ2 #6553 LTH2 ?&ok
+		!&rng
+		&ok
+		#30 SUB
+		#00 SWP
+		.c-s1 LDZ2 #000a MUL2
+		SWP2 ADD2
+		.c-s1 STZ2
+		;scan-adv JSR2
+		!&dig
+	&end
+		DUP #2e EQU ?&flt
+		DUP #65 EQU ?&flt
+		DUP #45 EQU ?&flt
+		POP
+		( the first digit must exist )
+		.c-s1 LDZ2 #0000 EQU2 ?&bad
+		( the signed 16-bit range )
+		.c-s2 LDZ ?&negv
+		.c-s1 LDZ2 #8000 LTH2 ?&fin
+		!&rng
+		&negv
+		.c-s1 LDZ2 #8001 LTH2 ?&fin
+		!&rng
+	&fin
+		( park the IIP )
+		#02 ;scan-sb JSR2 #004b ADD2 STA
+		.c-s1 LDZ2 .s-num STA2
+		JMP2r
+	&flt
+		POP
+		;scan-e-flt ;scan-err JSR2
+	&rng
+		;scan-e-rng ;scan-err JSR2
+	&bad
+		;scan-e-num ;scan-err JSR2

@@ -1,0 +1,149 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( fbpc/comp-drive.tal — the worklist driver.
+  in0: one IIP: the worklist, comma-separated in-path,out-path pairs.
+  in1: one open bracket per compiled graph from the writer.
+  out0: the per-task setup stream to the writer (out-path).
+  out1: the per-task command stream to the scanner (in-path).
+  The driver loops one task at a time: arm the writer, trigger the
+  scanner, await the done signal. When the worklist is exhausted it
+  sends poison-pill closes on both out ports and returns.
+
+  sb: +00 worklen(2) +02 cursor(2) +10 worklist copy $2d0
+      +2e0 in-ptr(2) +2e2 in-len +2e4 out-ptr(2) +2e6 out-len )
+
+@d-e-form "unexpected-drive-input 00
+@d-e-long "worklist-too-long 00
+
+( -- sb* ; the current state block )
+@drive-sb ( -- sb* )
+	.k-jt-state LDZ2 JSR2
+	JMP2r
+
+( -- ; the component loop )
+@comp-drive ( -- )
+	( the worklist IIP )
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #01 EQU ?&wl
+	POP POP
+	;d-e-form ;drive-fail JSR2
+	&wl
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		( the len: the val first, then the addr on top )
+		.c-j STZ ( park it )
+		.c-j LDZ #00 SWP
+		;drive-sb JSR2
+		STA2
+		( the copy into sb+10 )
+		( the src = the slot payload, computed directly from the arena )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+		;drive-sb JSR2 #0010 ADD2 ( dst* )
+		;drive-sb JSR2 LDA2 ( len* )
+		;k-memcpy JSR2
+		POP2 POP2
+		( the slot is consumed: drop it )
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		( the copy cap: the path fields live above sb+2e0 )
+		;drive-sb JSR2 LDA2 #02d0 GTH2 ?&long
+	( the task loop )
+	&task
+		( the cursor ≥ the worklen? done )
+		;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+		;drive-sb JSR2 LDA2 ( len* )
+		LTH2 ?&more
+		!&poison
+		&more
+			( the in-path: from the cursor to the next comma; drive-next
+			  parks the ptr in c-s1 and the len in c-j — both are copied
+			  into the state block immediately, since the emitters block
+			  and the shared zero-page cells are clobbered while suspended )
+			;drive-next JSR2
+			.c-j LDZ
+			;drive-sb JSR2 #02e2 ADD2 STA ( the in-len )
+			.c-s1 LDZ2
+			;drive-sb JSR2 #02e0 ADD2 STA2 ( the in-ptr )
+			( the out-path: the next comma-delimited field )
+			;drive-next JSR2
+			.c-j LDZ
+			;drive-sb JSR2 #02e6 ADD2 STA ( the out-len )
+			.c-s1 LDZ2
+			;drive-sb JSR2 #02e4 ADD2 STA2 ( the out-ptr )
+			( the setup stream to the writer on out1: open, path, close )
+			;c-payload #00 #02 #03 #01 ;ip-emit JSR2
+			;drive-sb JSR2 #02e4 ADD2 LDA2
+			;drive-sb JSR2 #02e6 ADD2 LDA
+			#01 #03 #01
+			;ip-emit JSR2
+			;c-payload #00 #03 #03 #01 ;ip-emit JSR2
+			( the cmd stream to the scanner on out0: open, path, close )
+			;c-payload #00 #02 #03 #00 ;ip-emit JSR2
+			;drive-sb JSR2 #02e0 ADD2 LDA2
+			;drive-sb JSR2 #02e2 ADD2 LDA
+			#01 #03 #00
+			;ip-emit JSR2
+			;c-payload #00 #03 #03 #00 ;ip-emit JSR2
+			( await the done signal on in1: one open bracket )
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #02 EQU ?&sig
+			POP POP
+			;d-e-form ;drive-fail JSR2
+			&sig
+				POP
+				.k-jt-drop LDZ2 JSR2
+				!&task
+	&poison
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		JMP2r
+	&long
+		;d-e-long ;drive-fail JSR2
+
+( -- ; extract the next comma-delimited path from sb at the cursor;
+  parks the start in c-s1 and the length in c-j, advances the cursor
+  past the comma (or to the worklist end) )
+@drive-next ( -- )
+	( the start = the absolute copy position for this cursor: the
+	  worklist lives at sb+0x10, so park sb+0x10+cur in c-s1 )
+	;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+	;drive-sb JSR2 #0010 ADD2 ADD2 ( abs* )
+	.c-s1 STZ2 ( park the start )
+	#0000 .c-j STZ ( the length so far )
+	&len
+		( the byte at the cursor + c-j )
+		.c-s1 LDZ2 .c-j LDZ #00 SWP ADD2 LDA
+		DUP ?&nz
+		POP
+		( the worklist end: the cursor = the worklen )
+		;drive-sb JSR2 LDA2 ( the val )
+		;drive-sb JSR2 #0002 ADD2 ( the addr on top )
+		STA2
+		JMP2r
+		&nz
+			DUP #2c EQU ?&comma
+			POP
+			.c-j LDZ INC .c-j STZ
+			!&len
+	&comma
+		( the scanned comma byte is still on the stack )
+		POP
+		( the cursor = start + len + 1: the val first, then the addr )
+		;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+		.c-j LDZ INC #00 SWP ADD2 ( new* )
+		;drive-sb JSR2 #0002 ADD2 ( the addr on top )
+		STA2
+		( the cursor is already past the comma ✓ )
+		JMP2r
+
+( msg* -- ; print and freeze, parking the error for the host )
+@drive-fail ( msg* -- )
+	#0000 ;f-err-line STA2
+	#0000 ;f-err-path STA2
+	DUP2 ;f-err-msg STA2
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+	POP2
+	#0a #19 DEO
+	!k-freeze

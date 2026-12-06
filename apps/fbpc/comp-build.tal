@@ -1,0 +1,1365 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( fbpc/comp-build.tal — the model builder: consumes the scanner's
+  token stream, derives connection fragments with the reference
+  parser's pairing semantics (work doc #14 parity), maintains the
+  graph model pools, validates, and streams the uxnflo graph JSON to
+  the writer.
+
+  Fragment pairing per statement (the flattened stream of the
+  reference): a node element contributes a target half and a source
+  half when it carries a component, and a source half only when bare
+  (which clobbers the pending source); an IIP contributes data that
+  clobbers the pending source. Each arrow may carry a ring value that
+  attaches to the next completed pairing. Fragments pairing with no
+  pending source are dropped, as in the reference.
+
+  Profile restrictions enforced here: every connection endpoint must
+  be a declared process and every declared process must carry a
+  component (the reference's default content validation).
+
+  Token types: 01 NAME, 02 COMP, 03 ARROW, 04 NUM, 05 IIP-STR.
+  Open payloads (riding the slot header's type byte): 01|02 directive,
+  03 connection, 04 file, 01..1f element flags (01 left 02 right
+  04 comp 08 anon 10 empty-comp), 80 iip-element. Close payloads:
+  00 statement/element, 04 file.
+
+  sb: +00 def-in(2) +02 def-out(2) +04 phase +05 dir-kind
+      +06 cur-flags +07 arrows +08 e-left(2) +0a e-node(2)
+      +0c e-comp(2) +0e e-right(2) +10 pending-kind +11 p-node(2)
+      +13 p-port(2) +15 p-dtype +16 p-dval(2) +18 p-meta(2)
+      +1a n-nodes(2) +1c n-edges(2) +1e n-inits(2) +20 cur-kind
+      +21 c-left(2) +23 c-node(2) +25 c-right(2) +27 c-dtype
+      +28 c-dval(2) +2c pool-top(2) +2e anon-n +2f expect-ring
+      +30 elem-toks +31 exp0..+34 exp3 +35 expn )
+
+@b-e-nodes "too-many-nodes 00
+@b-e-edges "too-many-edges 00
+@b-e-inits "too-many-inits 00
+@b-e-comp "process-without-component: 00
+@b-e-node "unknown-node: 00
+@b-e-anon "too-many-anonymous 00
+@b-e-pool "name-pool-full 00
+@b-e-arrow "arrow-without-target 00
+@b-e-dang "dangling-iip 00
+@b-e-form "unexpected-token 00
+@b-e-big "init-too-large 00
+
+@b-k-in "IN 00
+@b-k-out "OUT 00
+
+@b-c-l1 "{ 0a 00
+@b-c-no 20 20 22 "nodes 22 ": 20 "[ 0a 00
+@b-c-noe 20 20 22 "nodes 22 ": 20 "[ 5d 2c 0a 00
+@b-c-ed 20 20 22 "edges 22 ": 20 "[ 0a 00
+@b-c-ede 20 20 22 "edges 22 ": 20 "[ 5d 2c 0a 00
+@b-c-in 20 20 22 "inits 22 ": 20 "[ 0a 00
+@b-c-ine 20 20 22 "inits 22 ": 20 "[ 5d 0a 00
+@b-c-clc 20 20 5d 2c 0a 00
+@b-c-clf 20 20 5d 0a 00
+@b-c-end 7d 0a 00
+@b-c-sep 2c 0a 00
+@b-c-id 20 20 20 20 7b 20 22 "id 22 ": 20 22 00
+@b-c-mid 22 2c 20 22 "component 22 ": 20 22 00
+@b-c-e1 22 20 7d 00
+@b-c-src 20 20 20 20 7b 20 22 "source 22 ": 20 7b 20 22 "id 22 ": 20 22 00
+@b-c-sport 22 2c 20 22 "port 22 ": 20 22 00
+@b-c-tgt 20 7d 2c 20 22 "target 22 ": 20 7b 20 22 "id 22 ": 20 22 00
+@b-c-e2 20 7d 00
+@b-c-r1 2c 20 22 "metadata 22 ": 20 7b 20 22 "ring 22 ": 20 00
+@b-c-r2 20 7d 20 7d 00
+@b-c-dat 20 20 20 20 7b 20 22 "data 22 ": 20 00
+@b-c-dtn 2c 20 22 "target 22 ": 20 7b 20 22 "id 22 ": 20 22 00
+@b-c-e3 20 7d 20 7d 00
+
+( -- sb* ; the current state block )
+@build-sb ( -- sb* )
+	.k-jt-state LDZ2 JSR2
+	JMP2r
+
+( -- ; the component loop )
+@comp-build ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #02 EQU ?&open
+		DUP #03 EQU ?&close
+		DUP #01 EQU ?&data
+		( eos: the token stream closed; the compiler is done )
+		POP POP
+		JMP2r
+	&open
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+		INC2 INC2 LDA ( the payload rides the type byte )
+		.c-j STZ
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		.c-j LDZ ;build-open JSR2
+		!&loop
+	&close
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+		INC2 INC2 LDA
+		.c-j STZ
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		.c-j LDZ ;build-close JSR2
+		!&loop
+	&data
+		POP ( kind )
+		.c-i STZ ( slot )
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+		INC2 INC2 LDA ( the token type )
+		.c-s3 STZ
+		( the payload ptr and len park before the slot drop )
+		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
+		.c-s2 STZ
+		NIP
+		.c-s1 STZ2
+		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+		INC2 INC2 INC2 LDA
+		.c-s2 STZ
+		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		;build-token JSR2
+		!&loop
+
+( -- ; dispatch one data token: type in c-s3, payload/len in c-s1/s2 )
+@build-token ( -- )
+	.c-s3 LDZ
+	DUP #01 EQU ?&name
+	DUP #02 EQU ?&comp
+	DUP #03 EQU ?&arrow
+	DUP #04 EQU ?&num
+	DUP #05 EQU ?&str
+	POP
+	;b-e-form ;build-fail JSR2
+	&name
+		POP
+		.c-s1 LDZ2 .c-s2 LDZ
+		;build-intern JSR2
+		.b-off STZ2
+		;build-tok-interned JSR2
+		JMP2r
+	&comp
+		POP
+		.c-s1 LDZ2 .c-s2 LDZ
+		;build-intern JSR2
+		.b-off STZ2
+		;build-tok-interned JSR2
+		JMP2r
+	&arrow
+		POP
+		;build-tok-arrow JSR2
+		JMP2r
+	&num
+		POP
+		.c-s1 LDZ2 LDA #00 SWP #08 SFT2
+		.c-s1 LDZ2 INC2 LDA #00 SWP ORA
+		;build-tok-num JSR2
+		JMP2r
+	&str
+		POP
+		;build-tok-str JSR2
+		JMP2r
+
+( -- ; an interned NAME or COMP token routes by phase )
+@build-tok-interned ( -- )
+	;build-sb JSR2 #0004 ADD2 LDA ( phase )
+	DUP #01 EQU ?&dir
+	DUP #03 EQU ?&elem
+	POP
+	;b-e-form ;build-fail JSR2
+	&dir
+		POP
+		( the directive kind: 01 in, 02 out )
+		;build-sb JSR2 #0005 ADD2 LDA #02 EQU ?&dout
+		.b-off LDZ2 ( val )
+		;build-sb JSR2 ( addr: def-in at sb+00 )
+		STA2
+		JMP2r
+		&dout
+		.b-off LDZ2
+		;build-sb JSR2 #0002 ADD2
+		STA2
+		JMP2r
+	&elem
+		POP
+		;build-elem-token JSR2
+		JMP2r
+
+( value* -- ; a NUM token: the pending ring or an IIP value )
+@build-tok-num ( value* -- )
+	;build-sb JSR2 #002f ADD2 LDA ?&ring
+	( an IIP value: phase 4 only )
+	;build-sb JSR2 #0004 ADD2 LDA #04 NEQ ?&form
+	( park the value: val first, addr on top )
+	;build-sb JSR2 #0028 ADD2
+	STA2
+	JMP2r
+	&ring
+		DUP2 #00ff GTH2 ?&form2
+		;build-sb JSR2 #0018 ADD2
+		STA2
+		#00 ;build-sb JSR2 #002f ADD2 STA
+		JMP2r
+	&form
+		POP2
+		;b-e-form ;build-fail JSR2
+	&form2
+		POP2
+		;b-e-form ;build-fail JSR2
+
+( -- ; an ARROW token: the parked element derives as a source )
+@build-tok-arrow ( -- )
+	;build-sb JSR2 #0004 ADD2 LDA #02 NEQ ?&form
+	;build-sb JSR2 #0020 ADD2 LDA ?&have
+	;b-e-form ;build-fail JSR2
+	&have
+		;build-derive-src JSR2
+		( ring metadata follows when the arrow carried a payload )
+		.c-s2 LDZ ?&meta
+		JMP2r
+		&meta
+			#01 ;build-sb JSR2 #002f ADD2 STA
+			JMP2r
+	&form
+		;b-e-form ;build-fail JSR2
+
+( -- ; a quoted IIP string token: intern as init data )
+@build-tok-str ( -- )
+	;build-sb JSR2 #0004 ADD2 LDA #04 NEQ ?&form
+	.c-s2 LDZ #ff GTH ?&big
+	.c-s1 LDZ2 .c-s2 LDZ
+	;build-intern JSR2
+	;build-sb JSR2 #0028 ADD2
+	STA2
+	#01 ;build-sb JSR2 #0027 ADD2 STA
+	JMP2r
+	&form
+		;b-e-form ;build-fail JSR2
+	&big
+		;b-e-big ;build-fail JSR2
+
+( payload^ -- ; open brackets )
+@build-open ( payload^ -- )
+	.c-s3 STZ
+	( file )
+	.c-s3 LDZ #04 EQU ?&file
+	( iip element )
+	.c-s3 LDZ #80 EQU ?&iip
+	( connection )
+	.c-s3 LDZ #03 EQU ?&conn
+	( directives )
+	.c-s3 LDZ #01 EQU ?&dir
+	.c-s3 LDZ #02 EQU ?&dir
+	( element flags )
+	.c-s3 LDZ #1f GTH ?&bad
+	( an element opens inside a connection with none parked )
+	;build-sb JSR2 #0004 ADD2 LDA #02 NEQ ?&bad2
+	;build-sb JSR2 #0020 ADD2 LDA ?&bad2
+	;build-elem-open JSR2
+	JMP2r
+	&file
+		;build-reset JSR2
+		JMP2r
+	&iip
+		#02 ;build-sb JSR2 #0004 ADD2 STA
+		#00 ;build-sb JSR2 #0027 ADD2 STA
+		JMP2r
+	&conn
+		;build-sb JSR2 #0004 ADD2 LDA ?&bad2
+		#02 ;build-sb JSR2 #0004 ADD2 STA
+		#00 ;build-sb JSR2 #0007 ADD2 STA
+		#00 ;build-sb JSR2 #0010 ADD2 STA
+		#ffff
+		;build-sb JSR2 #0018 ADD2
+		STA2
+		#00 ;build-sb JSR2 #0020 ADD2 STA
+		JMP2r
+	&dir
+		;build-sb JSR2 #0004 ADD2 LDA ?&bad2
+		#01 ;build-sb JSR2 #0004 ADD2 STA
+		.c-s3 LDZ ( the kind: 01 in, 02 out )
+		;build-sb JSR2 #0005 ADD2
+		STA
+		JMP2r
+	&bad
+		;b-e-form ;build-fail JSR2
+	&bad2
+		;b-e-form ;build-fail JSR2
+
+( payload^ -- ; close brackets )
+@build-close ( payload^ -- )
+	.c-s3 STZ
+	.c-s3 LDZ #04 EQU ?&file
+	;build-sb JSR2 #0004 ADD2 LDA
+	DUP #01 EQU ?&dir
+	DUP #03 EQU ?&elem
+	DUP #04 EQU ?&iip
+	DUP #02 EQU ?&conn
+	POP
+	;b-e-form ;build-fail JSR2
+	&dir
+		POP
+		#00 ;build-sb JSR2 #0004 ADD2 STA
+		JMP2r
+	&elem
+		POP
+		;build-elem-close JSR2
+		JMP2r
+	&iip
+		POP
+		( a value must have arrived )
+		;build-sb JSR2 #0027 ADD2 LDA ?&ok
+		;b-e-form ;build-fail JSR2
+		&ok
+			#02 ;build-sb JSR2 #0004 ADD2 STA
+			#02 ;build-sb JSR2 #0020 ADD2 STA
+			JMP2r
+	&conn
+		POP
+		( the statement ends: the parked element derives as the
+		  statement's destination )
+		;build-sb JSR2 #0020 ADD2 LDA #01 EQU ?&ok2
+		( a dangling arrow: no element followed the last arrow )
+		;build-sb JSR2 #0007 ADD2 LDA ?&arrow
+		;b-e-form ;build-fail JSR2
+		&arrow
+			;b-e-arrow ;build-fail JSR2
+		&ok2
+			;build-derive-dest JSR2
+			#00 ;build-sb JSR2 #0004 ADD2 STA
+			#00 ;build-sb JSR2 #0020 ADD2 STA
+			JMP2r
+	&file
+		;build-sb JSR2 #0004 ADD2 LDA ?&bad
+		;build-validate JSR2
+		;build-emit JSR2
+		JMP2r
+	&bad
+		;b-e-form ;build-fail JSR2
+
+( flags^ -- ; an element opens: build the expected token sequence )
+@build-elem-open ( flags^ -- )
+	;build-sb JSR2 #0006 ADD2 STA
+	#00 ;build-sb JSR2 #0030 ADD2 STA
+	#00 ;build-sb JSR2 #0035 ADD2 STA
+	#ffff ;build-sb JSR2 #0008 ADD2 STA2
+	#ffff ;build-sb JSR2 #000a ADD2 STA2
+	#ffff ;build-sb JSR2 #000c ADD2 STA2
+	#ffff ;build-sb JSR2 #000e ADD2 STA2
+	#03 ;build-sb JSR2 #0004 ADD2 STA
+	( the sequence: [left], node|anoncomp, [comp], [right] )
+	;build-sb JSR2 #0006 ADD2 LDA #01 AND ?&left
+	!&left-d
+	&left
+		#01 ;build-exp-push JSR2
+	&left-d
+	( the node slot: a COMP token when anon, a NAME otherwise )
+	;build-sb JSR2 #0006 ADD2 LDA #08 AND ?&anon-t
+	#11 ;build-exp-push JSR2
+	!&anon-d
+	&anon-t
+		#12 ;build-exp-push JSR2
+	&anon-d
+	( the comp token when flags 04 )
+	;build-sb JSR2 #0006 ADD2 LDA #04 AND ?&comp-t
+	!&comp-d
+	&comp-t
+		#22 ;build-exp-push JSR2
+	&comp-d
+	( the right token when flags 02 )
+	;build-sb JSR2 #0006 ADD2 LDA #02 AND ?&right-t
+	JMP2r
+	&right-t
+		#31 ;build-exp-push JSR2
+		JMP2r
+
+( exp^ -- ; append one expected-token byte )
+@build-exp-push ( exp^ -- )
+	.c-s4 STZ
+	( the store: the val first, then the addr on top )
+	.c-s4 LDZ
+	;build-sb JSR2 #0031 ADD2
+	;build-sb JSR2 #0030 ADD2 LDA #00 SWP ADD2
+	STA
+	( idx++ )
+	;build-sb JSR2 #0030 ADD2 LDA INC
+	;build-sb JSR2 #0030 ADD2
+	SWP STA
+	JMP2r
+
+( -- ; one element token: route by the expected sequence )
+@build-elem-token ( -- )
+	( idx < expn ? )
+	;build-sb JSR2 #0030 ADD2 LDA
+	;build-sb JSR2 #0035 ADD2 LDA
+	LTH ?&ok
+	!&form
+	&ok
+	( the expected byte: slot hi, type lo )
+	;build-sb JSR2 #0031 ADD2
+	;build-sb JSR2 #0030 ADD2 LDA #00 SWP ADD2
+	LDA
+	( the type must match )
+	DUP #0f AND .c-s3 LDZ NEQ ?&form
+	( the slot: the val first, then the addr on top )
+	.b-off LDZ2 ( val )
+	#04 SFT
+	DUP #00 EQU ?&s0
+	DUP #01 EQU ?&s1
+	DUP #02 EQU ?&s2
+	POP ( #03: right )
+	;build-sb JSR2 #000e ADD2
+	STA2
+	!&done
+	&s0
+		POP
+		.b-off LDZ2
+		;build-sb JSR2 #0008 ADD2
+		STA2
+		!&done
+	&s1
+		POP
+		.b-off LDZ2
+		;build-sb JSR2 #000a ADD2
+		STA2
+		!&done
+	&s2
+		POP
+		.b-off LDZ2
+		;build-sb JSR2 #000c ADD2
+		STA2
+	&done
+	( idx++ )
+	;build-sb JSR2 #0030 ADD2 LDA INC
+	;build-sb JSR2 #0030 ADD2
+	STA
+	JMP2r
+	&form
+		;b-e-form ;build-fail JSR2
+
+( -- ; an element closes: register and park it )
+@build-elem-close ( -- )
+	( all expected tokens received? )
+	;build-sb JSR2 #0030 ADD2 LDA
+	;build-sb JSR2 #0035 ADD2 LDA
+	NEQ ?&form
+	;build-sb JSR2 #0006 ADD2 LDA
+	.c-s3 STZ
+	( the node name: anon ? generated : e-node )
+	.c-s3 LDZ #08 AND ?&anon
+	( a named declaration: upsert with the comp, empty keeps ffff )
+	.c-s3 LDZ #04 AND ?&hasc
+	#ffff .b-off2 STZ2
+	!&named
+	&hasc
+		;build-sb JSR2 #000c ADD2 LDA2
+		.b-off2 STZ2
+	&named
+		;build-sb JSR2 #000a ADD2 LDA2
+		.b-off2 LDZ2
+		;build-upsert JSR2
+		POP2 ( the id: the parked name is the intern itself )
+		;build-sb JSR2 #000a ADD2 LDA2
+		.b-off STZ2
+		!&park
+	&anon
+		;build-sb JSR2 #000a ADD2 LDA2
+		;build-anon JSR2
+		.b-off STZ2
+	!&park
+	&park
+	#01 ;build-sb JSR2 #0020 ADD2 STA
+	.c-s3 LDZ
+	;build-sb JSR2 #0006 ADD2
+	STA
+	( c-left: flags 01 ? e-left : ffff )
+	.c-s3 LDZ #01 AND ?&l1
+	#ffff
+	;build-sb JSR2 #0021 ADD2
+	STA2
+	!&l1d
+	&l1
+		;build-sb JSR2 #0008 ADD2 LDA2
+		;build-sb JSR2 #0021 ADD2
+		STA2
+	&l1d
+	( c-node: the registered name )
+	.b-off LDZ2
+	;build-sb JSR2 #0023 ADD2
+	STA2
+	( c-right: flags 02 ? e-right : ffff )
+	.c-s3 LDZ #02 AND ?&r1
+	#ffff
+	;build-sb JSR2 #0025 ADD2
+	STA2
+	!&r1d
+	&r1
+		;build-sb JSR2 #000e ADD2 LDA2
+		;build-sb JSR2 #0025 ADD2
+		STA2
+	&r1d
+	( phase 3 -> 2 )
+	#02 ;build-sb JSR2 #0004 ADD2 STA
+	JMP2r
+	&form
+		;b-e-form ;build-fail JSR2
+
+( -- ; the parked element derives as an arrow's source )
+@build-derive-src ( -- )
+	;build-sb JSR2 #0020 ADD2 LDA
+	DUP #02 EQU ?&iip
+	#01 NEQ ?&form
+	;build-sb JSR2 #0006 ADD2 LDA ( flags )
+	DUP #1c AND ?&comp
+	( bare )
+	DUP #03 NEQ ?&bare
+	( a tri element: the tgt half pairs with the left port )
+	;build-sb JSR2 #0021 ADD2 LDA2
+	;build-sb JSR2 #0023 ADD2 LDA2
+	;build-pair JSR2
+	!&bare-src
+	&comp
+		POP
+		( the tgt half pairs, then the element becomes the source )
+		;build-sb JSR2 #0021 ADD2 LDA2
+		;build-def-in JSR2
+		;build-or JSR2
+		;build-sb JSR2 #0023 ADD2 LDA2
+		SWP
+		;build-pair JSR2
+		!&comp-src
+	&bare
+		POP
+	&bare-src
+		( the src half clobbers the pending source )
+		;build-sb JSR2 #0025 ADD2 LDA2
+		;build-def-out JSR2
+		;build-or JSR2
+		;build-sb JSR2 #0023 ADD2 LDA2
+		SWP
+		;build-set-src JSR2
+		!&done
+	&comp-src
+		( src = node, right-or-defOUT )
+		;build-sb JSR2 #0025 ADD2 LDA2
+		;build-def-out JSR2
+		;build-or JSR2
+		;build-sb JSR2 #0023 ADD2 LDA2
+		SWP
+		;build-set-src JSR2
+	&done
+		#00 ;build-sb JSR2 #0020 ADD2 STA
+		JMP2r
+	&iip
+		POP
+		( the data clobbers the pending source )
+		#02 ;build-sb JSR2 #0010 ADD2 STA
+		;build-sb JSR2 #0027 ADD2 LDA
+		;build-sb JSR2 #0015 ADD2
+		SWP STA
+		;build-sb JSR2 #0028 ADD2 LDA2
+		;build-sb JSR2 #0016 ADD2
+		STA2
+		#00 ;build-sb JSR2 #0020 ADD2 STA
+		JMP2r
+	&form
+		;b-e-form ;build-fail JSR2
+
+( -- ; the parked element derives as the statement's destination )
+@build-derive-dest ( -- )
+	( the tgt half pairs with the left port or the default )
+	;build-sb JSR2 #0021 ADD2 LDA2
+	;build-def-in JSR2
+	;build-or JSR2
+	;build-sb JSR2 #0023 ADD2 LDA2
+	SWP
+	;build-pair JSR2
+	JMP2r
+
+( node* port* -- ; pair a tgt half against the pending source )
+@build-pair ( node* port* -- )
+	.b-off2 STZ2
+	.b-off STZ2
+	;build-sb JSR2 #0010 ADD2 LDA
+	DUP #00 EQU ?&none
+	DUP #01 EQU ?&edge
+	POP
+	( an init: data pairs as the source )
+	;build-sb JSR2 #0015 ADD2 LDA ( dtype )
+	;build-sb JSR2 #0016 ADD2 LDA2 ( val )
+	.b-off LDZ2 ( node )
+	.b-off2 LDZ2 ( port )
+	;build-init JSR2
+	!&clear
+	&edge
+		POP
+		;build-sb JSR2 #0011 ADD2 LDA2 ( src-node )
+		;build-sb JSR2 #0013 ADD2 LDA2 ( src-port )
+		;build-sb JSR2 #0018 ADD2 LDA2 ( ring )
+		.b-off LDZ2 ( tgt-node )
+		.b-off2 LDZ2 ( tgt-port )
+		;build-edge JSR2
+	&clear
+		#00 ;build-sb JSR2 #0010 ADD2 STA
+		#ffff
+		;build-sb JSR2 #0018 ADD2
+		STA2
+		JMP2r
+	&none
+		POP
+		JMP2r
+
+( node* port* -- ; the pending source becomes a node fragment )
+@build-set-src ( node* port* -- )
+	.b-off2 STZ2
+	.b-off STZ2
+	#01 ;build-sb JSR2 #0010 ADD2 STA
+	.b-off LDZ2
+	;build-sb JSR2 #0011 ADD2
+	STA2
+	.b-off2 LDZ2
+	;build-sb JSR2 #0013 ADD2
+	STA2
+	JMP2r
+
+( val* def* -- off* ; val when set, else the default )
+@build-or ( val* def* -- off* )
+	STH2
+	DUP2 #ffff EQU2 ?&def
+	POP2
+	POP2r
+	JMP2r
+	&def
+		POP2
+		STH2r
+		JMP2r
+
+( -- ; the default in-port )
+@build-def-in ( -- off* )
+	;build-sb JSR2 LDA2
+	JMP2r
+
+( -- ; the default out-port )
+@build-def-out ( -- off* )
+	;build-sb JSR2 #0002 ADD2 LDA2
+	JMP2r
+
+( src-node* src-port* tgt-node* tgt-port* ring* -- )
+@build-edge ( src-node* src-port* tgt-node* tgt-port* ring* -- )
+	.b-off4 STZ2
+	.b-off3 STZ2
+	.b-off5 STZ2
+	.b-off2 STZ2
+	.b-off STZ2
+	( cap )
+	;build-sb JSR2 #001c ADD2 LDA2 #0080 LTH2 ?&ok
+	;b-e-edges ;build-fail JSR2
+	&ok
+	( the record base )
+	;build-sb JSR2 #001c ADD2 LDA2 #000a MUL2 ;g-edges ADD2
+	.b-off6 STZ2
+	( the stores: the val first, then the addr on top )
+	.b-off LDZ2
+	.b-off6 LDZ2
+	STA2
+	.b-off2 LDZ2
+	.b-off6 LDZ2 INC2
+	STA2
+	.b-off3 LDZ2
+	.b-off6 LDZ2 #0004 ADD2
+	STA2
+	.b-off4 LDZ2
+	.b-off6 LDZ2 #0006 ADD2
+	STA2
+	.b-off5 LDZ2
+	.b-off6 LDZ2 #0008 ADD2
+	STA2
+	( n++ )
+	;build-sb JSR2 #001c ADD2 LDA2 INC2
+	;build-sb JSR2 #001c ADD2
+	STH2
+	STA2
+	POP2r
+	JMP2r
+
+( dtype^ val* tgt-node* tgt-port* -- )
+@build-init ( dtype^ val* tgt-node* tgt-port* -- )
+	.b-off STZ2
+	.b-off2 STZ2
+	.b-off3 STZ2
+	.c-s4 STZ
+	( cap )
+	;build-sb JSR2 #001e ADD2 LDA2 #0040 LTH2 ?&ok
+	;b-e-inits ;build-fail JSR2
+	&ok
+	( the record base: +0 dtype +2 val +4 node +6 port )
+	;build-sb JSR2 #001e ADD2 LDA2 #0008 MUL2 ;g-inits ADD2
+	.b-off6 STZ2
+	.c-s4 LDZ
+	.b-off6 LDZ2
+	STA
+	.b-off3 LDZ2
+	.b-off6 LDZ2 INC2
+	STA2
+	.b-off2 LDZ2
+	.b-off6 LDZ2 #0004 ADD2
+	STA2
+	.b-off LDZ2
+	.b-off6 LDZ2 #0006 ADD2
+	STA2
+	( n++ )
+	;build-sb JSR2 #001e ADD2 LDA2 INC2
+	;build-sb JSR2 #001e ADD2
+	STH2
+	STA2
+	POP2r
+	JMP2r
+
+( src* len^ -- off* ; intern a NUL-terminated string in n-pool )
+@build-intern ( src* len^ -- off* )
+	.c-s4 STZ
+	.b-off STZ2
+	#0000 .b-off3 STZ2
+	&scan
+		.b-off3 LDZ2 ( i )
+		;build-sb JSR2 #002c ADD2 LDA2 ( pool-top )
+		LTH2 ?&more
+		!&append
+		&more
+			;n-pool .b-off3 LDZ2 ADD2 ( pool+i )
+			.b-off LDZ2 ( src )
+			;s-eq JSR2 ?&hit
+			.b-off3 LDZ2 INC2 .b-off3 STZ2
+			!&scan
+		&hit
+			.b-off3 LDZ2
+			JMP2r
+	&append
+		( the cap: top + len + 1 ≤ the pool size )
+		;build-sb JSR2 #002c ADD2 LDA2
+		.c-s4 LDZ #00 SWP INC2
+		ADD2
+		#1001 LTH2 ?&ok
+		;b-e-pool ;build-fail JSR2
+		&ok
+		( the copy )
+		.b-off LDZ2 ( src )
+		;n-pool ;build-sb JSR2 #002c ADD2 LDA2 ADD2 ( dst )
+		.c-s4 LDZ #00 SWP ( len* )
+		;k-memcpy JSR2
+		POP2 POP2
+		( the NUL )
+		#00
+		;n-pool ;build-sb JSR2 #002c ADD2 LDA2 ADD2
+		.c-s4 LDZ #00 SWP ADD2
+		STA
+		( the new pool top )
+		;build-sb JSR2 #002c ADD2 LDA2
+		.c-s4 LDZ #00 SWP INC2
+		ADD2
+		.b-off3 STZ2
+		( the return: the old top )
+			;build-sb JSR2 #002c ADD2 LDA2
+		.b-off3 LDZ2
+		;build-sb JSR2 #002c ADD2
+		STA2
+			JMP2r
+
+( name* comp* -- ; declare or update a process )
+@build-upsert ( name* comp* -- )
+	.b-off2 STZ2
+	.b-off STZ2
+	;build-lookup JSR2
+	.b-off3 STZ2
+	.b-off3 LDZ2 #ffff EQU2 ?&new
+	( hit: update the comp when set )
+	.b-off2 LDZ2 #ffff EQU2 ?&done
+	.b-off2 LDZ2 ( val )
+	.b-off3 LDZ2 #0004 MUL2 ;g-nodes ADD2 INC2 INC2
+	STA2
+	JMP2r
+	&done
+	JMP2r
+	&new
+	( cap )
+	;build-sb JSR2 #001a ADD2 LDA2 #0040 LTH2 ?&ok
+	;b-e-nodes ;build-fail JSR2
+	&ok
+	( the name )
+	.b-off LDZ2
+	;build-sb JSR2 #001a ADD2 LDA2 #0004 MUL2 ;g-nodes ADD2
+	STA2
+	( the comp )
+	.b-off2 LDZ2
+	;build-sb JSR2 #001a ADD2 LDA2 #0004 MUL2 ;g-nodes ADD2
+	INC2 INC2
+	STA2
+	( n++ )
+	;build-sb JSR2 #001a ADD2 LDA2 INC2
+	;build-sb JSR2 #001a ADD2
+	STA2
+	JMP2r
+
+( name* -- id* ; find a process by interned name )
+@build-lookup ( name* -- id* )
+	.b-off STZ2
+	#0000 .c-i STZ
+	&loop
+		.c-i LDZ #00 SWP
+		;build-sb JSR2 #001a ADD2 LDA2
+		LTH2 ?&more
+		!&miss
+		&more
+			( the record name vs the target )
+			.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2 LDA2
+			;n-pool ADD2
+			.b-off LDZ2
+			;n-pool ADD2
+			;s-eq JSR2 ?&hit
+			.c-i LDZ INC .c-i STZ
+			!&loop
+		&hit
+			.c-i LDZ #00 SWP
+			JMP2r
+		&miss
+			#ffff
+			JMP2r
+
+( comp* -- name* ; declare an anonymous process )
+@build-anon ( comp* -- name* )
+	.b-off4 STZ2
+	( the base: the comp with the first non-alnum run as '_' )
+	#0000 .c-i STZ ( the dst idx )
+	#0000 .c-j STZ ( the src idx )
+	#00 .c-k STZ ( the phase )
+	&cp
+		.b-off4 LDZ2 ;n-pool ADD2 .c-j LDZ #00 SWP ADD2 LDA
+		DUP #00 EQU ?&end
+		.c-k LDZ ?&skip
+		DUP ;b-alnum JSR2 ?&copy
+		POP
+		#5f ;build-scr-put JSR2
+		#01 .c-k STZ
+		!&next
+	&skip
+		DUP ;b-alnum JSR2 ?&resume
+		POP
+		!&next
+	&resume
+		#00 .c-k STZ
+	&copy
+		;build-scr-put JSR2
+	&next
+		.c-j LDZ INC .c-j STZ
+		!&cp
+	&end
+		POP
+		#00 ;build-scr-put JSR2
+		( intern the base )
+		;b-scratch
+		DUP2 ;s-len JSR2 NIP
+		;build-intern JSR2
+		.b-off2 STZ2
+		( the base copy starts after the '_' )
+	( the counter: find or append by the base off )
+	#0000 .c-i STZ
+	&find
+		.c-i LDZ ;build-sb JSR2 #002e ADD2 LDA LTH ?&f1
+		!&fresh
+		&f1
+			.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 LDA2
+			.b-off2 LDZ2
+			EQU2 ?&old
+			.c-i LDZ INC .c-i STZ
+			!&find
+	&fresh
+		( cap 16 )
+		;build-sb JSR2 #002e ADD2 LDA #10 LTH ?&f2
+		;b-e-anon ;build-fail JSR2
+		&f2
+			( the record: base, count = 1 )
+			.b-off2 LDZ2 ( val )
+			.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 ( addr )
+			STA2
+			#01 ( val )
+			.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 ( addr )
+			STA
+			( n = 1 )
+			#0001 .b-off3 STZ2
+			!&name
+	&old
+		( count++ )
+		.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 ( addr )
+		DUP2 LDA INC ( val )
+		SWP STA
+		( n = the count )
+		.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 LDA
+		#00 SWP
+		.b-off3 STZ2
+	&name
+		( compose the name: '_' base '_' n )
+		#5f ;build-scr-put JSR2
+		( the base bytes )
+		#0000 .c-j STZ
+		&base
+			.b-off2 LDZ2 ;n-pool ADD2 .c-j LDZ #00 SWP ADD2 LDA
+			DUP #00 EQU ?&base-e
+			;build-scr-put JSR2
+			.c-j LDZ INC .c-j STZ
+			!&base
+		&base-e
+			POP
+			#5f ;build-scr-put JSR2
+			.b-off3 LDZ2 ;b-num-scr JSR2
+			#00 ;build-scr-put JSR2
+		( intern the name )
+		;b-scratch
+		DUP2 ;s-len JSR2 NIP
+		;build-intern JSR2
+		.b-off STZ2
+		( append the node record: the generated name, the comp )
+		( cap )
+		;build-sb JSR2 #001a ADD2 LDA2 #0040 LTH2 ?&ok
+		;b-e-nodes ;build-fail JSR2
+		&ok
+		.b-off LDZ2 ( the name )
+		;build-sb JSR2 #001a ADD2 LDA2 #0004 MUL2 ;g-nodes ADD2
+		STA2
+		.b-off4 LDZ2 ( the comp, parked at the entry )
+		;build-sb JSR2 #001a ADD2 LDA2 #0004 MUL2 ;g-nodes ADD2
+		INC2 INC2
+		STA2
+		( n++ )
+		;build-sb JSR2 #001a ADD2 LDA2 INC2
+		;build-sb JSR2 #001a ADD2
+		STH2
+		STA2
+		POP2r
+		( the return: the generated name )
+		.b-off LDZ2
+		JMP2r
+
+( c^ -- ; append a byte to b-scratch )
+@build-scr-put ( c^ -- )
+	;b-scratch
+	.c-i LDZ #00 SWP ADD2
+	SWP STA
+	.c-i LDZ INC .c-i STZ
+	JMP2r
+
+( n* -- ; append the decimal digits to b-scratch )
+@b-num-scr ( n* -- )
+	DUP2 #000a LTH2 ?&one
+	DUP2 #000a DIV2
+	;b-num-scr JSR2
+	DUP2 #000a DIV2 #000a MUL2 SUB2
+	NIP #30 ADD
+	;b-num-scr JSR2
+	JMP2r
+	&one
+		NIP #30 ADD
+		;b-num-scr JSR2
+		JMP2r
+
+( c^ -- f^ ; alphanumeric? )
+@b-alnum ( c^ -- f^ )
+		DUP #30 LTH ?&no
+		DUP #3a LTH ?&ok
+		DUP #41 LTH ?&no
+		DUP #5b LTH ?&ok
+		DUP #61 LTH ?&no
+		DUP #7b LTH ?&ok
+		&no POP #00 JMP2r
+		&ok POP #01 JMP2r
+
+( -- ; reset the model for a new file )
+@build-reset ( -- )
+	#0000
+	;build-sb JSR2 #001a ADD2
+	STA2
+	#0000
+	;build-sb JSR2 #001c ADD2
+	STA2
+	#0000
+	;build-sb JSR2 #001e ADD2
+	STA2
+	#0000
+	;build-sb JSR2 #002c ADD2
+	STA2
+	#00
+	;build-sb JSR2 #002e ADD2
+	STA
+	#00
+	;build-sb JSR2 #0004 ADD2
+	STA
+	#00
+	;build-sb JSR2 #0020 ADD2
+	STA
+	#00
+	;build-sb JSR2 #002f ADD2
+	STA
+	#ffff
+	;build-sb JSR2 #0018 ADD2
+	STA2
+	( the defaults )
+	;b-k-in
+	DUP2 ;s-len JSR2 NIP
+	;build-intern JSR2
+	;build-sb JSR2
+	STA2
+	;b-k-out
+	DUP2 ;s-len JSR2 NIP
+	;build-intern JSR2
+	;build-sb JSR2 #0002 ADD2
+	STA2
+	JMP2r
+
+( -- ; validate the model )
+@build-validate ( -- )
+	( every declared process carries a component )
+	#0000 .c-i STZ
+	&nodes
+		.c-i LDZ #00 SWP
+		;build-sb JSR2 #001a ADD2 LDA2
+		LTH2 ?&n1
+		!&edges
+		&n1
+			.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2
+			INC2 INC2 LDA2
+			#ffff EQU2 ?&nocomp
+			.c-i LDZ INC .c-i STZ
+			!&nodes
+		&nocomp
+			;b-e-comp
+			.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2 LDA2
+			;build-fail-node JSR2
+	&edges
+		( every connection endpoint is a declared process )
+		#0000 .c-i STZ
+		&el
+			.c-i LDZ #00 SWP
+			;build-sb JSR2 #001c ADD2 LDA2
+			LTH2 ?&e1
+			JMP2r
+			&e1
+				.c-i LDZ #00 SWP #000a MUL2 ;g-edges ADD2 LDA2
+				;build-check-node JSR2
+				.c-i LDZ #00 SWP #000a MUL2 ;g-edges ADD2
+				INC2 INC2 LDA2
+				;build-check-node JSR2
+				.c-i LDZ INC .c-i STZ
+				!&el
+
+( name* -- ; fail when the name is not a declared process )
+@build-check-node ( name* -- )
+	.b-off STZ2
+	;build-lookup JSR2
+	#ffff EQU2 ?&miss
+	JMP2r
+	&miss
+		;b-e-node
+		.b-off LDZ2
+		;build-fail-node JSR2
+
+( msg* -- ; print and freeze, parking the error for the host )
+@build-fail ( msg* -- )
+	DUP2 ;f-err-msg STA2
+	#0000 ;f-err-line STA2
+	#0000 ;f-err-path STA2
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+	POP2
+	#0a #19 DEO
+	!k-freeze
+
+( msg* name* -- ; print, the pool name, and freeze )
+@build-fail-node ( msg* name* -- )
+	.b-off STZ2
+	DUP2 ;f-err-msg STA2
+	#0000 ;f-err-line STA2
+	#0000 ;f-err-path STA2
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+	POP2
+	.b-off LDZ2
+	;n-pool ADD2
+	&pn
+		LDAk ?&p3 !&pe2
+		&p3 DUP2 LDA #19 DEO INC2 !&pn
+	&pe2
+	POP2
+	#0a #19 DEO
+	!k-freeze
+
+( the copy loop reads from the base — patched below )
+@build-emit ( -- )
+	;b-c-l1 ;b-lit JSR2
+	( nodes )
+	;build-sb JSR2 #001a ADD2 LDA2 #0000 EQU2 ?&no-emp
+	;b-c-no ;b-lit JSR2
+	#0000 .c-i STZ
+	&nloop
+		.c-i LDZ #00 SWP
+		;build-sb JSR2 #001a ADD2 LDA2
+		LTH2 ?&n1
+		!&nend
+		&n1
+			.c-i LDZ ?&nsep
+			!&nbody
+			&nsep
+				;b-c-sep ;b-lit JSR2
+			&nbody
+				;b-c-id ;b-lit JSR2
+				.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2 LDA2
+				;b-str JSR2
+				;b-c-mid ;b-lit JSR2
+				.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2
+				INC2 INC2 LDA2
+				;b-str JSR2
+				;b-c-e1 ;b-lit JSR2
+				.c-i LDZ INC .c-i STZ
+				!&nloop
+	&nend
+		#0a ;b-put JSR2
+		;b-c-clc ;b-lit JSR2
+		!&nodes-d
+	&no-emp
+		;b-c-noe ;b-lit JSR2
+	&nodes-d
+	( edges )
+	;build-sb JSR2 #001c ADD2 LDA2 #0000 EQU2 ?&ed-emp
+	;b-c-ed ;b-lit JSR2
+	#0000 .c-i STZ
+	&eloop
+		.c-i LDZ #00 SWP
+		;build-sb JSR2 #001c ADD2 LDA2
+		LTH2 ?&e1
+		!&eend
+		&e1
+			.c-i LDZ ?&esep
+			!&ebody
+			&esep
+				;b-c-sep ;b-lit JSR2
+			&ebody
+				( the record base )
+				.c-i LDZ #00 SWP #000a MUL2 ;g-edges ADD2
+				.b-off4 STZ2
+				;b-c-src ;b-lit JSR2
+				.b-off4 LDZ2 LDA2 ;b-str JSR2
+				;b-c-sport ;b-lit JSR2
+				.b-off4 LDZ2 INC2 INC2 LDA2 ;b-str JSR2
+				;b-c-tgt ;b-lit JSR2
+				.b-off4 LDZ2 #0004 ADD2 LDA2 ;b-str JSR2
+				;b-c-sport ;b-lit JSR2
+				.b-off4 LDZ2 #0006 ADD2 LDA2 ;b-str JSR2
+				( the ring metadata when set )
+				.b-off4 LDZ2 #0008 ADD2 LDA2
+				DUP2 #ffff EQU2 ?&ering
+				POP2
+				;b-c-r1 ;b-lit JSR2
+				.b-off4 LDZ2 #0008 ADD2 LDA2
+				;b-num JSR2
+				;b-c-r2 ;b-lit JSR2
+				!&edone
+				&ering
+					POP2
+					;b-c-e2 ;b-lit JSR2
+				&edone
+				.c-i LDZ INC .c-i STZ
+				!&eloop
+	&eend
+		#0a ;b-put JSR2
+		;b-c-clc ;b-lit JSR2
+		!&edges-d
+	&ed-emp
+		;b-c-ede ;b-lit JSR2
+	&edges-d
+	( inits — the final group )
+	;build-sb JSR2 #001e ADD2 LDA2 #0000 EQU2 ?&in-emp
+	;b-c-in ;b-lit JSR2
+	#0000 .c-i STZ
+	&iloop
+		.c-i LDZ #00 SWP
+		;build-sb JSR2 #001e ADD2 LDA2
+		LTH2 ?&i1
+		!&iend
+		&i1
+			.c-i LDZ ?&isep
+			!&ibody
+			&isep
+				;b-c-sep ;b-lit JSR2
+			&ibody
+				.c-i LDZ #00 SWP #0008 MUL2 ;g-inits ADD2
+				.b-off4 STZ2
+				;b-c-dat ;b-lit JSR2
+				( the value: a string in quotes or a number )
+				.b-off4 LDZ2 INC2 INC2 LDA2 ( val )
+				.b-off4 LDZ2 LDA ( dtype )
+				#01 EQU ?&istr
+				;b-snum JSR2
+				!&idone
+				&istr
+					#22 ;b-put JSR2
+					;b-esc JSR2
+					#22 ;b-put JSR2
+				&idone
+				;b-c-dtn ;b-lit JSR2
+				.b-off4 LDZ2 #0003 ADD2 LDA2 ;b-str JSR2
+				;b-c-sport ;b-lit JSR2
+				.b-off4 LDZ2 #0005 ADD2 LDA2 ;b-str JSR2
+				;b-c-e3 ;b-lit JSR2
+				.c-i LDZ INC .c-i STZ
+				!&iloop
+	&iend
+		#0a ;b-put JSR2
+		;b-c-clf ;b-lit JSR2
+		!&inits-d
+	&in-emp
+		;b-c-ine ;b-lit JSR2
+	&inits-d
+	;b-c-end ;b-lit JSR2
+	;b-flush JSR2
+	( the text stream close bracket on port 1 )
+	.c-payload #00
+	#03 #03
+	#01
+	;ip-emit JSR2
+	JMP2r
+
+( msg* -- ; append literal bytes to the chunk buffer )
+@b-lit ( msg* -- )
+	&loop
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA ;b-put JSR2 INC2 !&loop
+	&pe
+	POP2
+	JMP2r
+
+( off* -- ; append a raw pool string )
+@b-str ( off* -- )
+	;n-pool ADD2
+	&loop
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA ;b-put JSR2 INC2 !&loop
+	&pe
+	POP2
+	JMP2r
+
+( off* -- ; append a JSON-escaped pool string )
+@b-esc ( off* -- )
+	;n-pool ADD2
+	&loop
+		LDAk ?&p2 !&pe
+		&p2
+		DUP2 LDA
+		DUP #22 EQU ?&q
+		DUP #5c EQU ?&q
+		DUP #08 EQU ?&b08
+		DUP #09 EQU ?&b09
+		DUP #0a EQU ?&b0a
+		DUP #0c EQU ?&b0c
+		DUP #0d EQU ?&b0d
+		DUP #20 LTH ?&uni
+		;b-put JSR2
+		!&adv
+		&q
+			#5c ;b-put JSR2
+			;b-put JSR2
+			!&adv
+		&b08
+			POP
+			#5c ;b-put JSR2
+			#62 ;b-put JSR2
+			!&adv
+		&b09
+			POP
+			#5c ;b-put JSR2
+			#74 ;b-put JSR2
+			!&adv
+		&b0a
+			POP
+			#5c ;b-put JSR2
+			#6e ;b-put JSR2
+			!&adv
+		&b0c
+			POP
+			#5c ;b-put JSR2
+			#66 ;b-put JSR2
+			!&adv
+		&b0d
+			POP
+			#5c ;b-put JSR2
+			#72 ;b-put JSR2
+			!&adv
+		&uni
+			#5c ;b-put JSR2
+			#75 ;b-put JSR2
+			#30 ;b-put JSR2
+			#30 ;b-put JSR2
+			DUP #04 SFT #0f AND
+			DUP #09 GTH #27 MUL ADD #30 ADD
+			;b-put JSR2
+			DUP #0f AND
+			DUP #09 GTH #27 MUL ADD #30 ADD
+			;b-put JSR2
+			POP
+		&adv
+			INC2
+			!&loop
+	&pe
+	POP2
+	JMP2r
+
+( c^ -- ; append one byte, flushing at the chunk cap )
+@b-put ( c^ -- )
+	.c-k LDZ #f0 LTH ?&go
+	;b-flush JSR2
+	&go
+	;b-line
+	.c-k LDZ #00 SWP ADD2
+	STA
+	.c-k LDZ INC .c-k STZ
+	JMP2r
+
+( -- ; emit the pending chunk on port 1 )
+@b-flush ( -- )
+	.c-k LDZ ?&have
+	JMP2r
+	&have
+		;b-line ( src )
+		.c-k LDZ ( len )
+		#01 #03 ( kind: data, type: string )
+		#01 ( the port )
+		;ip-emit JSR2
+		#00 .c-k STZ
+		JMP2r
+
+( n* -- ; unsigned decimal )
+@b-num ( n* -- )
+	DUP2 #000a LTH2 ?&one
+	DUP2 #000a DIV2
+	;b-num JSR2
+	DUP2 #000a DIV2 #000a MUL2 SUB2
+	NIP #30 ADD
+	;b-put JSR2
+	JMP2r
+	&one
+		NIP #30 ADD
+		;b-put JSR2
+		JMP2r
+
+( n* -- ; signed decimal )
+@b-snum ( n* -- )
+	DUP2 #8000 AND2 NIP ?&neg
+	;b-num JSR2
+	JMP2r
+	&neg
+		#2d ;b-put JSR2
+		#0000 SUB2
+		;b-num JSR2
+		JMP2r

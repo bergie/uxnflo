@@ -1,0 +1,3 @@
+DEFAULT_INPORT=in
+DEFAULT_OUTPORT=res
+A(src/a) -> B(src/b)

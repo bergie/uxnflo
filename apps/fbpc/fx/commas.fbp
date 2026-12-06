@@ -1,0 +1,2 @@
+A(a) -> B(b), C(c) -> B(b),
+D(d) -> IN B(b), 'x' -> IN E(e), 'y' -> IN E(e)

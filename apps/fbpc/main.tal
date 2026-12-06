@@ -1,0 +1,79 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( fbpc — the .fbp parser, as a flow.
+  Reads .fbp sources through the File device and emits the uxnflo
+  graph JSON (FBP-Protocol nodes/edges/inits shape, as consumed by
+  graphc) — one JSON file per worklist entry.
+  Usage: uxncli fbpc.rom  (the worklist rides as the driver's IIP)
+
+  Flow: drive (worklist pairs) -> scan (.fbp lexer) -> build (model,
+  pairing, validation, formatting) -> write (File2 sink); the writer
+  signals one done bracket per compiled graph. The output JSON is
+  portable: other FBP implementations consume the same graph shape.
+
+  sb layouts:
+    drive: +00 worklen(2) +02 cursor(2) +10 worklist copy $2d0
+           +2e0 in-ptr(2) +2e2 in-len +2e4 out-ptr(2) +2e6 out-len
+    scan:  +00 path-len +01 line +02 cur(2) +04 in-path $40
+           +44 stmt-open +45 arrows +46 sp +47 n-words
+           +48 have-comp +49 comp-anon +4a comp-at +4b e-type
+           +4f f-left-len +50 f-node-len +51 f-right-len
+           +52 f-comp-len +54 f-left $40 +94 f-node $40
+           +d4 f-right $40 +114 f-comp $40
+    build: +00 def-in(2) +02 def-out(2) +04 phase +05 dir-kind
+           +06 cur-flags +07 arrows +08 e-left(2) +0a e-node(2)
+           +0c e-comp(2) +0e e-right(2) +10 pending-kind
+           +11 p-node(2) +13 p-port(2) +15 p-dtype +16 p-dval(2)
+           +18 p-meta(2) +1a n-nodes(2) +1c n-edges(2) +1e n-inits(2)
+           +20 cur-kind +21 c-left(2) +23 c-node(2) +25 c-right(2)
+           +27 c-dtype +28 c-dval(2) +2c pool-top(2) +2e anon-n
+           +2f expect-ring +30 elem-toks +31 exp0..+34 exp3 +35 expn
+    write: +00 path-len +02 path $40 +42 w-len(2) )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+|0050
+@c-s1 $2 @c-s2 $2 @c-s3 $2 @c-s4 $2 @c-s5 $1
+@c-i $1 @c-j $1 @c-k $1 @c-payload $1 @d-top $2 @g-ch $1
+|0060
+( the ip-emit's own parking cells — the components' c-s* cells must
+  never collide with these, since ip-emit is called mid-task )
+@e-src $2 @e-len $1 @e-kind $1 @e-type $1 @e-port $1
+|0070
+( the builder's interning cells )
+@b-off $2 @b-off2 $2 @b-off3 $2 @b-off4 $2 @b-off5 $2 @b-off6 $2
+|0080
+( the scanner's token scratch )
+@s-i $1 @s-j $1 @s-k $1 @s-n $2 @s-num $2 @s-type $1
+
+~src/kernel.tal
+~lib/fbp/str.tal
+~apps/fbpc/comp-drive.tal
+~apps/fbpc/comp-scan.tal
+~apps/fbpc/comp-build.tal
+~apps/fbpc/comp-write.tal
+~apps/fbpc/emit.tal
+~apps/fbpc/graph.tal
+
+@meta $1
+	( name ) "fbpc 0a
+	( desc ) "uxnflo(90K) 20 ".fbp 20 "parser 0a
+	( auth ) "By 20 "the 20 "uxnflo 20 "project 0a
+	( date ) "7 20 "Dec 20 "2026 0a0a
+	( . ) 01
+	( - ) 56 0050
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes
+	=fbpc-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena =k-nop
+	=k-trace-ring ff
+
+@fbpc-main ( -- )
+	#80 .System/state DEO
+	JMP2r
+
+~apps/fbpc/ram.tal

@@ -1,0 +1,49 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( fbpc/emit.tal — the shared IP emit helper for the fbpc components:
+  create a slot, copy the payload, send it. One definition, shared by
+  the scanner, builder, driver and writer.
+
+  The arguments park in the state block's reserved tail at +0x300:
+  the shared zero-page cells are clobbered by other processes while
+  this one is suspended inside the blocking create, so anything read
+  after that block must live in the process's own state block. The
+  slot itself parks at sb+0x306 only after the create returns — no
+  block happens between the create and the send call, whose args ride
+  on the stack through the send's own block path. )
+
+( src* len^ kind^ type^ port^ -- ; create, copy, send )
+@ip-emit ( src* len^ kind^ type^ port^ -- )
+	( park: port +0x305, type +0x304, kind +0x303, len +0x302,
+	  src +0x300 — popped top-down, the addr pushed after each value )
+	.k-jt-state LDZ2 JSR2 #0305 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0304 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0303 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 STA
+	.k-jt-state LDZ2 JSR2 #0300 ADD2 STA2
+	( the create args: the len, the kind, the type from the sb )
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0303 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0304 ADD2 LDA
+	.k-jt-create LDZ2 JSR2
+	( park the slot at sb+0x306 — NOT in the shared zero-page: the
+	  create blocks when the arena is full and other processes clobber
+	  the shared cells while this one is suspended )
+	.k-jt-state LDZ2 JSR2 #0306 ADD2
+	STA
+	( the memcpy: the src, the dst = the slot payload, the len* )
+	.k-jt-state LDZ2 JSR2 #0300 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA #00 SWP
+	;k-memcpy JSR2
+	POP2 POP2
+	( NUL-terminate the payload: reused slots carry stale bytes past
+	  the len, which would break NUL-terminated comparisons )
+	#00
+	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA #00 SWP ADD2
+	STA
+	( the send: the slot deeper, the port on top )
+	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA
+	.k-jt-state LDZ2 JSR2 #0305 ADD2 LDA
+	.k-jt-send LDZ2 JSR2
+	JMP2r

@@ -1,0 +1,3 @@
+A(a) -(ring=4)> B(b)
+C(c) -(highWaterMark=8)> D(d)
+E(e) -(ring=2)> F(f) -> G(g)

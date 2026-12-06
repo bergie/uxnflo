@@ -1,0 +1,61 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( fbpc/ram.tal — the compiler's complete RAM layout, included last.
+  Replaces src/k-ram.tal for this ROM: the config block carries the
+  kernel structure pointers, so the layout is free — four PCBs are
+  enough for the four-process compiler flow. The ROM image is about
+  16.7 KB, loaded at 0x0100 and ends below |4800, so every RAM region
+  starts at or above |4800; reservations only, no data.
+
+  c-buf holds the .fbp source (cap 0x3fff bytes in comp-scan);
+  n-pool holds interned names, components, ports and init data;
+  c-wbuf holds the JSON document under construction. )
+
+|4800
+@k-pcbs $1840
+
+|6040
+@k-conn $200
+
+|6240
+@k-arrays $a0
+
+|62e0
+@k-arena $1040
+
+|7320
+@c-buf $4000
+
+|b320
+@c-str $100
+
+|b420
+@n-pool $1000
+
+|c420
+@c-wbuf $2000
+
+|e420
+@g-nodes $100
+
+|e520
+@g-edges $500
+
+|ea20
+@g-inits $200
+
+|ec20
+@g-anon $40
+
+|ec60
+@b-line $100
+
+|ed60
+@b-scratch $80
+
+|ede0
+@f-err-line $1
+@f-err-msg $2
+@f-err-path $2
+
+|f400
+@k-trace-ring $1800

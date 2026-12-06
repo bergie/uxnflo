@@ -1,0 +1,4 @@
+A(a) -> (core/Repeat) -> B(b)
+(rep) -> C(c)
+D(d) -> (sink/Null)
+(x/y) -> (x/y) -> E(e)

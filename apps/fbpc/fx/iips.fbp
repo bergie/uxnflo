@@ -1,0 +1,4 @@
+'stay \' quoted\' end' -> in Printer(lpr/Print)
+"tab\tnext" -> in Printer(lpr/Print)
+-4095 -> in Counter(uxnflo-test/counter)
+42 -> in Counter(uxnflo-test/counter)

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `apps/fbpc/`: the `.fbp` DSL parser as a four-process uxnflo flow (drive → scan → build → write), translating `.fbp` sources into uxnflo graph JSON (FBP-Protocol `nodes`/`edges`/`inits` shape, consumable by graphc and other FBP implementations). Grammar follows the reference `@noflo/fbp` semantics (work doc #14 parity, including the pinned reference quirks) with a documented strict uxnflo profile for what the graph format cannot represent. Work in progress: assembles green, end-to-end routing bug and the TAP suite still open (docs/FINDINGS.md session 9).
 - CI via the reusable `bergie/uxn-ci` workflow running `make check test lint vendor`.
 - POSIX Makefile: the vendored include-resume Drifblim fork bootstrapped to a verified fixpoint, whole-reROM assembly gate (`check`), TAP suites through the vendored pi-uxn harness (`test`), module line-count lint, and the vendoring audit.
 - Vendored dependencies: the include-resume Drifblim fork source and seed ROM (from the edit repository), the probe fixture set, and the pi-uxn harness (commit 823ceb2, including the oversized-token and CWD-relative include fixes), all pinned in `vendor/vendor.json`.

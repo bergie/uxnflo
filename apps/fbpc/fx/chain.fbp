@@ -1,0 +1,1 @@
+Read(ReadFile) DATA -> IN Split(SplitStr) -> Display(Output)
