@@ -37,21 +37,22 @@
 		;w-e-form ;write-fail JSR2
 	&s-data
 		POP ( kind )
-		.c-i STZ ( slot )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
-		( the copy: src, dst, len — src first (deeper) )
-		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
-		#0042 .k-jt-state LDZ2 JSR2 ADD2
+		( the copy: src, dst, len — src first (deeper); the path
+		  lives at sb+2 )
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-ipdata LDZ2 JSR2
+		#0002 .k-jt-state LDZ2 JSR2 ADD2
 		#00 .c-j LDZ ( len widened to the short k-memcpy takes )
 		;k-memcpy JSR2
 		POP2 POP2
 		( NUL-terminate the path )
 		#00
-		.k-jt-state LDZ2 JSR2 #0042 ADD2 .c-j LDZ #00 SWP ADD2
+		.k-jt-state LDZ2 JSR2 #0002 ADD2 .c-j LDZ #00 SWP ADD2
 		STA
 		( drop the consumed slot )
-		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-drop LDZ2 JSR2
 		( the path is armed: the text stream may now arrive )
 		#01 .k-jt-state LDZ2 JSR2 STA
 		( the close )
@@ -88,11 +89,11 @@
 		JMP2r
 	&t-data
 		POP ( kind )
-		.c-i STZ ( slot )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
 		( the copy: src first, then the dst, then the len )
-		.c-i LDZ .k-jt-ipdata LDZ2 JSR2 ( src* )
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-ipdata LDZ2 JSR2 ( src* )
 		.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( w-len* )
 		;c-wbuf ADD2 ( dst* )
 		#00 .c-j LDZ ( len widened to the short k-memcpy takes )
@@ -106,7 +107,7 @@
 		.k-jt-state LDZ2 JSR2 #0042 ADD2 ( addr* on top )
 		STA2
 		( drop the consumed slot )
-		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-drop LDZ2 JSR2
 		!&loop
 
 ( -- ; write the accumulated buffer and signal done )

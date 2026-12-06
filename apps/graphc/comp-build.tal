@@ -81,7 +81,8 @@
 ( open^ -- ; dispatch the child context and push it; starts the
   pending-item captures )
 @build-child ( open^ -- )
-	.c-s1 STZ ( the open type )
+	.c-s5 STZ ( the open type: own cell, the shared
+	  c-s1 is build-open's len short )
 	;build-sb JSR2 LDA ( depth )
 	DUP #00 EQU ?&root
 	POP
@@ -155,7 +156,7 @@
 		#0b !&push
 	&root
 		( the file root: a non-object root is an error )
-		.c-s1 LDZ #7b EQU ?&rokok
+		.c-s5 LDZ #7b EQU ?&rokok
 		;b-e-deep ;build-fail JSR2
 		&rokok
 		( the phase decides the root context; the graph root resets
@@ -165,12 +166,12 @@
 		DUP #02 EQU ?&rgra
 		;b-e-man ;build-fail JSR2
 		&rman
-			POP POP ( the phase dup and the depth byte )
+			POP POP ( the phase and the depth byte )
 			#01 ;build-ctx-push JSR2
 			;build-key-clear JSR2
 			JMP2r
 		&rgra
-			POP POP ( the phase dup and the depth byte )
+			POP POP ( the phase and the depth byte )
 			( the model reset: the counts, the data pool, the pool save )
 			;build-sb JSR2 #000c ADD2 ( dst* )
 			;build-sb JSR2 #000e ADD2 LDA2 ( top* )
@@ -311,9 +312,10 @@
 		POP ( kind )
 		( park the slot: build-close's file-end emits block too )
 		;build-sb JSR2 #002c ADD2 STA ( slot )
-		( the payload byte distinguishes a JSON } ( 7d, a file end )
-		  from a section close ( 00 ) )
-		;build-sb JSR2 #002c ADD2 LDA
+		( the payload byte from the slot header +03 distinguishes a
+		  JSON } ( 7d, a file end ) from a section close ( 00 ) )
+		;build-sb JSR2 #002c ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
+		( drop the consumed slot )
 		;build-sb JSR2 #002c ADD2 LDA .k-jt-drop LDZ2 JSR2
 		;build-close JSR2
 		!&loop
@@ -547,7 +549,7 @@
 	.c-s3 LDZ2 ( off )
 	.c-s2 LDZ #00 SWP ADD2 ( new top )
 	.d-top
-	STA2
+	STZ2
 	.c-s3 LDZ2
 	JMP2r
 
@@ -753,14 +755,31 @@
 				DUP #20 LTH ?&vn2
 				;b-e-reg ;build-fail JSR2
 				&vn2
+					( the reused entry slot may carry stale counts from a
+					  previous file: zero the counts and the label-off. The
+					  base is computed inline each time — build-intern clobbers
+					  the shared c-s3, so nothing may be parked across it )
 					( n-regs++: the val first, then the addr on top )
 					.c-j STZ ( park the new count )
 					.c-j LDZ
 					;build-sb JSR2 #0019 ADD2
 					STA
-					( cur-comp = n-regs-1: the addr first, then the val )
+					( cur-comp = n-regs-1: the val first, then the addr )
 					;build-sb JSR2 #0019 ADD2 LDA #01 SUB ( val )
-					;build-sb JSR2 #0011 ADD2 ( addr* )
+					;build-sb JSR2 #0011 ADD2 ( addr* on top )
+					STA
+					( zero the label-off at +2 and the counts at +4/+5 )
+					#00
+					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					INC2 INC2
+					STA
+					#00
+					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					#0004 ADD2
+					STA
+					#00
+					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					#0005 ADD2
 					STA
 					( intern the name; store at entry+0: the val first, then the addr )
 					.c-s1 LDZ2 .c-s2 LDZ
@@ -768,6 +787,7 @@
 					.c-s4 STZ2 ( park the off )
 					.c-s4 LDZ2 ( the val first )
 					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					( the addr on top )
 					STA2
 					JMP2r
 		&vpath
@@ -925,6 +945,9 @@
 			POP
 			;b-e-unsup ;build-fail JSR2
 			&dstr
+				( the type byte rides in from the dispatch: drop it, it is
+				  parked in c-s3 )
+				POP
 				( the len cap: the IP payload = 255 )
 				.c-s2 LDZ #ff GTH ?&dbig
 				( the type and the len: the addr first, then the val )
@@ -942,6 +965,7 @@
 				STA2
 				JMP2r
 			&dnum
+				POP ( the type byte: parked in c-s3 )
 				( the 2-byte BE value into the data pool via the scratch )
 				.c-s1 LDZ2 LDA
 				;c-payload STA
@@ -1169,6 +1193,7 @@
 	DUP #10 LTH ?&lim
 	;b-e-iic ;build-fail JSR2
 	&lim
+		POP ( the n-iips+1: re-read at rec )
 		( rec = g-iips + n-iips*8 )
 		;build-sb JSR2 #0018 ADD2 LDA #00 SWP #0008 MUL2 ;g-iips ADD2
 		.c-s3 STZ2 ( park the rec base )
@@ -1209,15 +1234,23 @@
 
 ( c^ -- ; one raw char )
 @build-ch ( c -- )
-	( the byte value is already deeper; the addr on top )
-	;build-sb JSR2 #001c ADD2 LDA2 ( cur* )
-	;o-buf ADD2
-	STA
-	( the cursor++: the val first, then the addr on top )
-	;build-sb JSR2 #001c ADD2 LDA2 INC2
-	;build-sb JSR2 #001c ADD2
-	STA2
-	JMP2r
+	( the flush guard: every appender passes here, so the cursor is
+	  bounded — the table bodies append hundreds of bytes and the
+	  per-string guards never covered them )
+	;build-sb JSR2 #001c ADD2 LDA2 #00fa GTH2 ?&over
+	&norm
+		( the byte value is already deeper; the addr on top )
+		;build-sb JSR2 #001c ADD2 LDA2 ( cur* )
+		;o-buf ADD2
+		STA
+		( the cursor++: the val first, then the addr on top )
+		;build-sb JSR2 #001c ADD2 LDA2 INC2
+		;build-sb JSR2 #001c ADD2
+		STA2
+		JMP2r
+	&over
+		;build-flush JSR2
+		!&norm
 
 ( n^ -- ; flush when n more bytes would overflow the IP payload )
 @build-guard ( n -- )
@@ -1236,10 +1269,11 @@
 @build-flush ( -- )
 	;build-sb JSR2 #001c ADD2 LDA2 ( len* )
 	DUP2 #0000 EQU2 ?&none
-	( park the len; push the src, then the len on top )
+	( park the len; push the src, then the len on top — the len as
+	  a byte: ip-emit takes len^ )
 	.c-s1 STZ2 ( park the len )
 	;o-buf ( src* )
-	.c-s1 LDZ2 ( len on top )
+	.c-s1 LDZ ( len byte on top )
 	( the emit: src len kind type port )
 	#01
 	#03
@@ -1307,10 +1341,10 @@
 	JMP2r
 
 ( n* -- ; one hex short: four chars )
-@build-hexs ( n -- )
-	DUP2 ( keep the short for the low half )
-	#08 SFT ;build-hexb JSR2
-	#00ff AND2 ;build-hexb JSR2
+@build-hexs ( n* -- )
+	.c-s4 STZ2 ( park the short; nothing else holds c-s4 during emit )
+	.c-s4 LDZ2 INC2 LDA ;build-hexb JSR2 ( the hi byte )
+	.c-s4 LDZ ;build-hexb JSR2 ( the lo byte )
 	JMP2r
 
 ( -- ; the graph is complete: validate, format the tables, close out )
@@ -1321,6 +1355,7 @@
 	;b-e-empty ;build-fail JSR2
 	&nn
 		( every node has a component; every component a label )
+		POP ( the n-nodes: re-read per loop below )
 		#00 .c-i STZ
 		&chk
 			.c-i LDZ ;build-sb JSR2 #0016 ADD2 LDA LTH ?&cm
@@ -1448,6 +1483,10 @@
 		( the data blob: the IIP payloads; quoted when all printable )
 		;b-c-dat ;build-lit JSR2
 		;build-data-blob JSR2
+		( the final flush: the blob's chars must reach the stream and
+		  the cursor must reset for the next graph, else o-buf overflows
+		  into the model tables )
+		;build-flush JSR2
 		JMP2r
 
 ( -- ; the data blob: one quoted token when every byte is printable
@@ -1482,7 +1521,7 @@
 			!&hend
 			&hm
 				( a space before every byte except the first )
-				.c-s1 LDZ2 ?&sp
+				.c-s1 LDZ ?&sp
 				!&nos
 				&sp
 					#20 ;build-ch JSR2

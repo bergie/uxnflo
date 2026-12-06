@@ -25,21 +25,25 @@
 	.k-jt-state LDZ2 JSR2 #0303 ADD2 LDA
 	.k-jt-state LDZ2 JSR2 #0304 ADD2 LDA
 	.k-jt-create LDZ2 JSR2
-	.c-k STZ ( the slot: safe until the send, no block in between )
+	( park the slot at sb+0x306 — NOT in the shared zero-page: the
+	  create blocks when the arena is full and other processes clobber
+	  the shared cells while this one is suspended )
+	.k-jt-state LDZ2 JSR2 #0306 ADD2
+	STA
 	( the memcpy: the src, the dst = the slot payload, the len* )
 	.k-jt-state LDZ2 JSR2 #0300 ADD2 LDA2
-	.c-k LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
 	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA #00 SWP
 	;k-memcpy JSR2
 	POP2 POP2
 	( NUL-terminate the payload: reused slots carry stale bytes past
 	  the len, which would break NUL-terminated comparisons )
 	#00
-	.c-k LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
 	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA #00 SWP ADD2
 	STA
 	( the send: the slot deeper, the port on top )
-	.c-k LDZ
+	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA
 	.k-jt-state LDZ2 JSR2 #0305 ADD2 LDA
 	.k-jt-send LDZ2 JSR2
 	JMP2r
