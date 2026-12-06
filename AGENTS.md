@@ -25,6 +25,8 @@ As per Volvelle `file_formats.md`, tooling here should be (in order of preferenc
 3. Built using standard Posix/GNU tools
 4. Only if we must, built in Node.js
 
+Given that uxnflo exists to make uxn software development more efficient, any debugging or other development tooling we build here should be shared as well.
+
 In this repository coding agents _are_ allowed to make commits. Each commit must be atomic, keep the build green, and the commit message must be a short clear single-liner.
 
 See ../noflo/packages/fbp-protocol for the actual FBP Protocol 2.x
