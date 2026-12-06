@@ -119,13 +119,13 @@
 @write-do ( -- )
 	( the path )
 	.k-jt-state LDZ2 JSR2 #0002 ADD2 ( path* )
-	#a8 DEO2 ( File2/name: page 0xb0 + 8; byte-literal port )
+	#b8 DEO2 ( File2/name: page 0xb0 + 8; byte-literal port )
 	( the length: the val first, then the port byte )
 	.k-jt-state LDZ2 JSR2 #0042 ADD2 LDA2 ( len* )
 	#ba DEO2 ( File2/length )
 	( the write: the src ptr, then the write port )
 	;c-wbuf ( src* )
-	#ae DEO2 ( File2/write )
+	#be DEO2 ( File2/write )
 	( the done signal: one open bracket on out0 )
 	#00 #02 #03 .k-jt-create LDZ2 JSR2
 	#00

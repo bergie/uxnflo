@@ -186,7 +186,7 @@
 		JMP2r
 		&have
 			( cap: keep one byte for the NUL )
-			.c-s2 LDZ2 ;c-buf SUB2 #3fff LTH2 ?&ok
+			.c-s2 LDZ2 ;c-buf SUB2 #27ff LTH2 ?&ok
 			;scan-e-big ;scan-err JSR2
 			&ok
 			;g-ch LDA

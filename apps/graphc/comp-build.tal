@@ -348,10 +348,11 @@
 		;build-emit JSR2
 		( the graph section continues with the next file: restore the
 		  graph phase; the section close ( payload 00 ) is what really
-		  ends it )
+		  ends it. Send an end-of-graph marker (kind=3) so the writer
+		  can finish this file — the conn must NOT be closed, else
+		  every subsequent graph hits the eos immediately )
 		#02 ;build-sb JSR2 #0001 ADD2 STA
-		( close the text stream )
-		#00 .k-jt-close LDZ2 JSR2
+		;o-buf #00 #03 #03 #00 ;ip-emit JSR2
 		JMP2r
 	&pop
 		#01 SUB ( idx )
@@ -376,8 +377,10 @@
 			.c-k LDZ ?&rdone2
 			;build-emit JSR2
 			( the graph section continues with the next file: the phase
-			  stays 2; close the text stream so the writer can finish )
-			#00 .k-jt-close LDZ2 JSR2
+			  stays 2; send an end-of-graph marker (kind=3) so the writer
+			  can finish this file — the conn must NOT be closed, else
+			  every subsequent graph hits the eos immediately )
+			;o-buf #00 #03 #03 #00 ;ip-emit JSR2
 			JMP2r
 			&rdone2
 				JMP2r
@@ -1266,11 +1269,12 @@
 @build-flush ( -- )
 	;build-sb JSR2 #001c ADD2 LDA2 ( len* )
 	DUP2 #0000 EQU2 ?&none
-	( park the len; push the src, then the len on top — the len as
-	  a byte: ip-emit takes len^ )
-	.c-s1 STZ2 ( park the len )
+	( park the len in the build's own sb — the shared c-s1 is
+	  clobbered by other processes during the blocking emit, and
+	  STZ2 stores the HIGH byte first so a plain LDZ would read 0 )
+	;build-sb JSR2 #0308 ADD2 STA2
 	;o-buf ( src* )
-	.c-s1 LDZ ( len byte on top )
+	;build-sb JSR2 #0309 ADD2 LDA ( len byte on top )
 	( the emit: src len kind type port )
 	#01
 	#03
@@ -1287,11 +1291,13 @@
 
 ( off* -- ; append a pool string's bytes to the fmt buffer )
 @build-str-from ( off -- )
-	.c-s1 STZ2 ( park the off )
+	( park the off in the build's own sb: the shared c-s1 is
+	  clobbered by the guard's flush during the blocking emit )
+	;build-sb JSR2 #0310 ADD2 STA2
 	( the guard: the string's length )
-	.c-s1 LDZ2 ;n-pool ADD2 ;s-len JSR2
+	;build-sb JSR2 #0310 ADD2 LDA2 ;n-pool ADD2 ;s-len JSR2
 	;build-guard JSR2
-	.c-s1 LDZ2 ;n-pool ADD2
+	;build-sb JSR2 #0310 ADD2 LDA2 ;n-pool ADD2
 	&pr
 		LDAk ?&p2 !&pe
 		&p2 DUP2 LDA ;build-ch JSR2 INC2 !&pr

@@ -107,7 +107,10 @@
 				&qsb
 					.k-t2 LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 LDA
 					DUP #01 EQU ?&qrun
-					DUP #04 EQU ?&qrun
+					( BLOCKED_CREATE is resumed by the sweep's &isbcreate — it
+					  must not restart the sweep here or the scheduler spins
+					  forever when the arena is full: try skips it, exh qruns
+					  it, try skips it again, ad infinitum )
 					POP
 					.k-t2 LDZ INC .k-t2 STZ
 					!&qsc

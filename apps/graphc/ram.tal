@@ -6,8 +6,10 @@
   meta and config block end below |3800, so every RAM region starts
   at or above |3b00 with a safety margin; reservations only, no data.
 
-  c-buf is sized to hold the largest bundled manifest (9.7 KB) with
-  headroom; the tokenization buffer cap in comp-scan is #3fff. )
+  c-buf is sized for the largest bundled manifest (9.7 KB) plus the
+  NUL terminator; the tokenization cap in comp-scan is #27ff. The
+  n-pool is sized for every interned string across all four graphs —
+  the earlier $400 size overflowed straight into the registry. )
 
 |3b00
 @k-pcbs $1840
@@ -22,37 +24,37 @@
 @k-arena $1040
 
 |6620
-@c-buf $4000
+@c-buf $2800
 
-|a620
+|8e20
 @c-str $100
 
-|a720
-@n-pool $400
+|8f20
+@n-pool $3c00
 
-|ab20
+|cb20
 @d-pool $200
 
-|ad20
+|cd20
 @c-hexbuf $100
 
-|ae20
+|ce20
 @c-wbuf $1000
 
-|be20
+|de20
 @o-buf $200
 
-|c020
+|e020
 @g-nodes $80
 
-|c0a0
+|e0a0
 @g-edges $100
 
-|c1a0
+|e1a0
 @g-iips $80
 
-|c220
-@g-regs $700
+|e220
+@g-regs $400
 
-|d200
+|e620
 @k-trace-ring $1800
