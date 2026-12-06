@@ -83,7 +83,9 @@
 		DUP #02 EQU ?&open
 		DUP #03 EQU ?&close
 		DUP #01 EQU ?&data
-		( eos: the token stream closed; the compiler is done )
+		( eos: the token stream closed; close our JSON stream
+		  (the poison pill for the writer) and return )
+		#01 .k-jt-close LDZ2 JSR2
 		POP POP
 		JMP2r
 	&open
@@ -1096,33 +1098,35 @@
 	#0a #19 DEO
 	!k-freeze
 
-( the copy loop reads from the base — patched below )
 @build-emit ( -- )
 	;b-c-l1 ;b-lit JSR2
-	( nodes )
+	( nodes — the emit index lives in the build's own sb: the shared
+	  c-i is clobbered by other processes during blocking chunk sends )
 	;build-sb JSR2 #001a ADD2 LDA2 #0000 EQU2 ?&no-emp
 	;b-c-no ;b-lit JSR2
-	#0000 .c-i STZ
+	#0000 ;build-sb JSR2 #0036 ADD2 STA
 	&nloop
-		.c-i LDZ #00 SWP
+		;build-sb JSR2 #0036 ADD2 LDA
 		;build-sb JSR2 #001a ADD2 LDA2
 		LTH2 ?&n1
 		!&nend
 		&n1
-			.c-i LDZ ?&nsep
+			;build-sb JSR2 #0036 ADD2 LDA ?&nsep
 			!&nbody
 			&nsep
 				;b-c-sep ;b-lit JSR2
 			&nbody
 				;b-c-id ;b-lit JSR2
-				.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2 LDA2
+				;build-sb JSR2 #0036 ADD2 LDA #00 SWP #0004 MUL2 ;g-nodes ADD2 LDA2
 				;b-str JSR2
 				;b-c-mid ;b-lit JSR2
-				.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2
+				;build-sb JSR2 #0036 ADD2 LDA #00 SWP #0004 MUL2 ;g-nodes ADD2
 				INC2 INC2 LDA2
 				;b-str JSR2
 				;b-c-e1 ;b-lit JSR2
-				.c-i LDZ INC .c-i STZ
+				;build-sb JSR2 #0036 ADD2 LDA INC
+				;build-sb JSR2 #0036 ADD2
+				STA
 				!&nloop
 	&nend
 		#0a ;b-put JSR2
@@ -1131,23 +1135,23 @@
 	&no-emp
 		;b-c-noe ;b-lit JSR2
 	&nodes-d
-	( edges )
+	( edges — sb index, same clobber discipline )
 	;build-sb JSR2 #001c ADD2 LDA2 #0000 EQU2 ?&ed-emp
 	;b-c-ed ;b-lit JSR2
-	#0000 .c-i STZ
+	#0000 ;build-sb JSR2 #0037 ADD2 STA
 	&eloop
-		.c-i LDZ #00 SWP
+		;build-sb JSR2 #0037 ADD2 LDA
 		;build-sb JSR2 #001c ADD2 LDA2
 		LTH2 ?&e1
 		!&eend
 		&e1
-			.c-i LDZ ?&esep
+			;build-sb JSR2 #0037 ADD2 LDA ?&esep
 			!&ebody
 			&esep
 				;b-c-sep ;b-lit JSR2
 			&ebody
 				( the record base )
-				.c-i LDZ #00 SWP #000a MUL2 ;g-edges ADD2
+				;build-sb JSR2 #0037 ADD2 LDA #00 SWP #000a MUL2 ;g-edges ADD2
 				.b-off4 STZ2
 				;b-c-src ;b-lit JSR2
 				.b-off4 LDZ2 LDA2 ;b-str JSR2
@@ -1170,7 +1174,9 @@
 					POP2
 					;b-c-e2 ;b-lit JSR2
 				&edone
-				.c-i LDZ INC .c-i STZ
+				;build-sb JSR2 #0037 ADD2 LDA INC
+				;build-sb JSR2 #0037 ADD2
+				STA
 				!&eloop
 	&eend
 		#0a ;b-put JSR2
@@ -1179,22 +1185,22 @@
 	&ed-emp
 		;b-c-ede ;b-lit JSR2
 	&edges-d
-	( inits — the final group )
+	( inits — the final group; sb index )
 	;build-sb JSR2 #001e ADD2 LDA2 #0000 EQU2 ?&in-emp
 	;b-c-in ;b-lit JSR2
-	#0000 .c-i STZ
+	#0000 ;build-sb JSR2 #0038 ADD2 STA
 	&iloop
-		.c-i LDZ #00 SWP
+		;build-sb JSR2 #0038 ADD2 LDA
 		;build-sb JSR2 #001e ADD2 LDA2
 		LTH2 ?&i1
 		!&iend
 		&i1
-			.c-i LDZ ?&isep
+			;build-sb JSR2 #0038 ADD2 LDA ?&isep
 			!&ibody
 			&isep
 				;b-c-sep ;b-lit JSR2
 			&ibody
-				.c-i LDZ #00 SWP #0008 MUL2 ;g-inits ADD2
+				;build-sb JSR2 #0038 ADD2 LDA #00 SWP #0008 MUL2 ;g-inits ADD2
 				.b-off4 STZ2
 				;b-c-dat ;b-lit JSR2
 				( the value: a string in quotes or a number )
@@ -1213,7 +1219,9 @@
 				;b-c-sport ;b-lit JSR2
 				.b-off4 LDZ2 #0005 ADD2 LDA2 ;b-str JSR2
 				;b-c-e3 ;b-lit JSR2
-				.c-i LDZ INC .c-i STZ
+				;build-sb JSR2 #0038 ADD2 LDA INC
+				;build-sb JSR2 #0038 ADD2
+				STA
 				!&iloop
 	&iend
 		#0a ;b-put JSR2

@@ -99,12 +99,30 @@
 	&long
 		;d-e-long ;drive-fail JSR2
 
+( -- ; skip leading spaces at the cursor )
+@drive-skipsp ( -- )
+	&skiploop
+		;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
+		;drive-sb JSR2 #0010 ADD2 ADD2 ( abs* )
+		LDA
+		DUP #20 EQU ?&adv
+		POP
+		JMP2r
+		&adv
+			POP
+			( cur++: the val first, then the addr on top )
+			;drive-sb JSR2 #0002 ADD2 LDA2 INC2
+			;drive-sb JSR2 #0002 ADD2
+			STA2
+			!&skiploop
+
 ( -- ; extract the next comma-delimited path from sb at the cursor;
   parks the start in c-s1 and the length in c-j, advances the cursor
   past the comma (or to the worklist end) )
 @drive-next ( -- )
 	( the start = the absolute copy position for this cursor: the
 	  worklist lives at sb+0x10, so park sb+0x10+cur in c-s1 )
+	;drive-skipsp JSR2
 	;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
 	;drive-sb JSR2 #0010 ADD2 ADD2 ( abs* )
 	.c-s1 STZ2 ( park the start )
@@ -127,12 +145,13 @@
 	&comma
 		( the scanned comma byte is still on the stack )
 		POP
-		( the cursor = start + len + 1: the val first, then the addr )
+		( the cursor = start + len + 1; the separator is ", ", so the
+		  next field starts after the comma AND its space: skip it )
 		;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
 		.c-j LDZ INC #00 SWP ADD2 ( new* )
 		;drive-sb JSR2 #0002 ADD2 ( the addr on top )
 		STA2
-		( the cursor is already past the comma ✓ )
+		;drive-skipsp JSR2
 		JMP2r
 
 ( msg* -- ; print and freeze, parking the error for the host )

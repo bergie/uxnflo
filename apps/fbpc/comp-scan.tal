@@ -63,7 +63,9 @@
 		DUP #02 EQU ?&open
 		DUP #03 EQU ?&close
 		DUP #01 EQU ?&data
-		( eos: the command stream closed; the compiler is done )
+		( eos: the command stream closed; close our token stream
+		  (the poison pill for build) and return )
+		#00 .k-jt-close LDZ2 JSR2
 		POP POP
 		JMP2r
 	&open
@@ -180,7 +182,6 @@
 	&lt10
 	#30 ADD #19 DEO
 	#3a #19 DEO ( : )
-	#20 #19 DEO
 	.b-off LDZ2
 	&msg
 		LDAk ?&p2 !&pe2
@@ -858,9 +859,9 @@
 	;scan-sb JSR2 #004f ADD2 LDA
 	;scan-sb JSR2 #0050 ADD2
 	STA
-	( the copy )
-	;scan-sb JSR2 #0094 ADD2
+	( the copy: k-memcpy is src, dst, len )
 	;scan-sb JSR2 #0054 ADD2
+	;scan-sb JSR2 #0094 ADD2
 	;scan-sb JSR2 #0050 ADD2 LDA #00 SWP
 	;k-memcpy JSR2
 	POP2 POP2
@@ -873,8 +874,8 @@
 	;scan-sb JSR2 #0050 ADD2 LDA
 	;scan-sb JSR2 #0051 ADD2
 	STA
-	;scan-sb JSR2 #00d4 ADD2
 	;scan-sb JSR2 #0094 ADD2
+	;scan-sb JSR2 #00d4 ADD2
 	;scan-sb JSR2 #0051 ADD2 LDA #00 SWP
 	;k-memcpy JSR2
 	POP2 POP2
@@ -886,8 +887,8 @@
 	;scan-sb JSR2 #0052 ADD2 LDA
 	;scan-sb JSR2 #0050 ADD2
 	STA
-	;scan-sb JSR2 #0094 ADD2
 	;scan-sb JSR2 #0114 ADD2
+	;scan-sb JSR2 #0094 ADD2
 	;scan-sb JSR2 #0050 ADD2 LDA #00 SWP
 	;k-memcpy JSR2
 	POP2 POP2
