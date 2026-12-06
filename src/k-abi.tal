@@ -136,6 +136,8 @@
 				( register on the connection so a pop can wake us )
 				.k-cur LDZ .k-s1 LDZ2 #0005 ADD2 STA
 				( trace: send blocked; port into k-t for the recorder )
+				( the slot into k-t3 for the recorder, the port into k-t )
+				.k-t LDZ .k-t3 STZ
 				.k-t2 LDZ .k-t STZ
 				#31 ;k-trace JSR2
 				.k-cur LDZ INC #0f AND .k-scan STZ

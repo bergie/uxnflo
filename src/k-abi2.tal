@@ -46,6 +46,11 @@
 				JMP2r
 			&block
 				;k-recv/retry STH2
+				( re-push the port arg so it travels inside the saved WST
+				  image: zero-page scratch is clobbered by other processes
+				  while this one is suspended, and the resume path in
+				  &retry pops the restored copy )
+				.k-t LDZ
 				#00 .k-i STZ
 				&sw
 					.System/wst DEI ?&swb !&swd
@@ -78,6 +83,9 @@
 				.k-cur LDZ INC #0f AND .k-scan STZ
 				!k-scanloop
 			&retry
+				( the saved WST image carries the re-pushed port on top;
+				  nothing on the resumed path re-reads it, so drop it )
+				POP
 				.k-cpcb LDZ2 INC2 INC2 INC2 LDA .k-c STZ
 				!&try
 

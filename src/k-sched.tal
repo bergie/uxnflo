@@ -50,15 +50,18 @@
 						!&lk
 				&viol !k-freeze
 			&isbcreate
-				( runnable only when a free slot exists )
+				( runnable only when a free slot exists; the status byte
+				  is still on the stack, so it must be popped before the
+				  shared &next, else every pass leaks a byte )
 				#00 .k-t2 STZ
 				&fs
-					.k-t2 LDZ #10 LTH ?&fsb !&next
+					.k-t2 LDZ #10 LTH ?&fsb !&fse
 					&fsb
 						.k-t2 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 LDA
 						#ff EQU ?&fsgo
 						.k-t2 LDZ INC .k-t2 STZ
 						!&fs
+				&fse POP !&next
 				&fsgo !&resume
 			&resume
 				( consume the status byte, then restore the saved context )
@@ -95,7 +98,26 @@
 				.k-i LDZ INC .k-i STZ
 				!&try
 		&exh
-			( quiescence: the RST may hold stale frames from blocked
+			( quiescence check: a wake during the sweep can make an
+			  already-passed slot runnable again, so make one more full
+			  pass for runnable processes before declaring quiescence )
+			#00 .k-t2 STZ
+			&qsc
+				.k-t2 LDZ .k-nc LDZ LTH ?&qsb !&qdone
+				&qsb
+					.k-t2 LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 LDA
+					DUP #01 EQU ?&qrun
+					DUP #04 EQU ?&qrun
+					POP
+					.k-t2 LDZ INC .k-t2 STZ
+					!&qsc
+				&qrun
+					POP
+					( runnable: restart the sweep from this slot )
+					.k-t2 LDZ .k-scan STZ
+					!k-scanloop
+				&qdone
+			( truly quiescent: the RST may hold stale frames from blocked
 			  processes' saved images, so jump — do not return.
 			  Derive the next sweep start from the last dispatched pid. )
 			.k-cur LDZ INC #0f AND .k-scan STZ
