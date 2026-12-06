@@ -93,7 +93,7 @@
 ( -- ; reset the state and tokenize the file named in sb+04 )
 @scan-run ( -- )
 	;scan-load JSR2
-	#00 ;scan-sb JSR2 #0001 ADD2 STA ( line = 1 )
+	#01 ;scan-sb JSR2 #0001 ADD2 STA ( line = 1 )
 	#0000 ;scan-sb JSR2 #0002 ADD2 STA2 ( cur = 0 )
 	#00 ;scan-sb JSR2 #0044 ADD2 STA
 	#00 ;scan-sb JSR2 #0045 ADD2 STA
@@ -154,7 +154,7 @@
 ( msg* -- ; print file:line: msg to stderr, park the error, freeze )
 @scan-err ( msg* -- )
 	( the error block: the msg, the line, the path )
-	.b-off STA2
+	.b-off STZ2
 	.b-off LDZ2 ;f-err-msg STA2
 	;scan-sb JSR2 #0001 ADD2 LDA
 	;f-err-line STA
@@ -488,17 +488,25 @@
 	;scan-sb JSR2 #0054 ADD2
 	ADD2 ( dst* )
 	.c-s1 STZ2
-	.c-s1 LDZ2
-	.s-i LDZ #00 SWP
+	;c-str ( src* )
+	.c-s1 LDZ2 ( dst* )
+	.s-i LDZ #00 SWP ( len* )
 	;k-memcpy JSR2
 	POP2 POP2
 	( the len: f-left-len + n )
 	.s-i LDZ
 	;scan-sb JSR2 #004f ADD2
 	;scan-sb JSR2 #0047 ADD2 LDA ADD2
-	SWP STA
+	STA
 	;scan-sb JSR2 #0047 ADD2 LDA INC
-	;scan-sb JSR2 #0047 ADD2 STA
+	;scan-sb JSR2 #0047 ADD2
+	STA
+	( the sp flag refers to the gap BEFORE this word: a '(' after
+	  the word must attach the component even when a space preceded
+	  the word itself )
+	#00
+	;scan-sb JSR2 #0046 ADD2
+	STA
 	JMP2r
 	&many
 		;scan-e-word ;scan-err JSR2
@@ -522,7 +530,7 @@
 		DUP #29 EQU ?&done
 		DUP #3a EQU ?&meta
 		DUP #28 EQU ?&bad
-		;scan-c-comp JSR2 ?&put
+		DUP ;scan-c-comp JSR2 ?&put
 		!&bad
 	&put
 		.s-i LDZ #3f GTH ?&big
@@ -533,13 +541,14 @@
 		POP
 		;scan-adv JSR2
 		( park the comp bytes from c-str into f-comp )
-		;scan-sb JSR2 #0114 ADD2
-		.s-i LDZ #00 SWP
+		;c-str ( src* )
+		;scan-sb JSR2 #0114 ADD2 ( dst* )
+		.s-i LDZ #00 SWP ( len* )
 		;k-memcpy JSR2
 		POP2 POP2
 		.s-i LDZ
 		;scan-sb JSR2 #0052 ADD2
-		SWP STA
+		STA
 		JMP2r
 	&meta
 		POP
@@ -622,7 +631,7 @@
 		;scan-peek JSR2
 		DUP #3d EQU ?&val
 		DUP #29 EQU ?&bare
-		;scan-c-word JSR2 ?&kput
+		DUP ;scan-c-word JSR2 ?&kput
 		!&emt
 	&kput
 		.s-i LDZ #1f GTH ?&big
@@ -848,7 +857,7 @@
 	( node len = left len )
 	;scan-sb JSR2 #004f ADD2 LDA
 	;scan-sb JSR2 #0050 ADD2
-	SWP STA
+	STA
 	( the copy )
 	;scan-sb JSR2 #0094 ADD2
 	;scan-sb JSR2 #0054 ADD2
@@ -863,7 +872,7 @@
 @scan-mv-node-right ( -- )
 	;scan-sb JSR2 #0050 ADD2 LDA
 	;scan-sb JSR2 #0051 ADD2
-	SWP STA
+	STA
 	;scan-sb JSR2 #00d4 ADD2
 	;scan-sb JSR2 #0094 ADD2
 	;scan-sb JSR2 #0051 ADD2 LDA #00 SWP
@@ -876,7 +885,7 @@
 @scan-comp-to-node ( -- )
 	;scan-sb JSR2 #0052 ADD2 LDA
 	;scan-sb JSR2 #0050 ADD2
-	SWP STA
+	STA
 	;scan-sb JSR2 #0094 ADD2
 	;scan-sb JSR2 #0114 ADD2
 	;scan-sb JSR2 #0050 ADD2 LDA #00 SWP

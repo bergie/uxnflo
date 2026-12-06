@@ -4,7 +4,11 @@
   kernel structure pointers, so the layout is free — four PCBs are
   enough for the four-process compiler flow. The ROM image is about
   16.7 KB, loaded at 0x0100 and ends below |4800, so every RAM region
-  starts at or above |4800; reservations only, no data.
+  starts at or above |4800; reservations only, no data. The trace ring
+  must stay below |ffff: with tr-mask enabled the kernel writes wrap
+  16-bit addresses, and an overflowing ring corrupts the zero page and
+  the loaded ROM image (session 9). The JSON output buffer c-wbuf is
+  $1000 for the same reason.
 
   c-buf holds the .fbp source (cap 0x3fff bytes in comp-scan);
   n-pool holds interned names, components, ports and init data;
@@ -32,30 +36,30 @@
 @n-pool $1000
 
 |c420
-@c-wbuf $2000
+@c-wbuf $1000
 
-|e420
+|d420
 @g-nodes $100
 
-|e520
+|d520
 @g-edges $500
 
-|ea20
+|da20
 @g-inits $200
 
-|ec20
+|dc20
 @g-anon $40
 
-|ec60
+|dc60
 @b-line $100
 
-|ed60
+|dd60
 @b-scratch $80
 
-|ede0
+|dde0
 @f-err-line $1
 @f-err-msg $2
 @f-err-path $2
 
-|f400
+|de00
 @k-trace-ring $1800

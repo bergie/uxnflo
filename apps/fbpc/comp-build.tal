@@ -385,7 +385,7 @@
 	( idx++ )
 	;build-sb JSR2 #0030 ADD2 LDA INC
 	;build-sb JSR2 #0030 ADD2
-	SWP STA
+	STA
 	JMP2r
 
 ( -- ; one element token: route by the expected sequence )
@@ -557,7 +557,7 @@
 		#02 ;build-sb JSR2 #0010 ADD2 STA
 		;build-sb JSR2 #0027 ADD2 LDA
 		;build-sb JSR2 #0015 ADD2
-		SWP STA
+		STA
 		;build-sb JSR2 #0028 ADD2 LDA2
 		;build-sb JSR2 #0016 ADD2
 		STA2
@@ -889,10 +889,10 @@
 			#0001 .b-off3 STZ2
 			!&name
 	&old
-		( count++ )
-		.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 ( addr )
-		DUP2 LDA INC ( val )
-		SWP STA
+		( count++: read the count, increment, store val-first )
+		.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 LDA INC
+		.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2
+		STA
 		( n = the count )
 		.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 LDA
 		#00 SWP
@@ -944,7 +944,7 @@
 @build-scr-put ( c^ -- )
 	;b-scratch
 	.c-i LDZ #00 SWP ADD2
-	SWP STA
+	STA
 	.c-i LDZ INC .c-i STZ
 	JMP2r
 
@@ -1224,10 +1224,11 @@
 	&inits-d
 	;b-c-end ;b-lit JSR2
 	;b-flush JSR2
-	( the text stream close bracket on port 1 )
+	( the text stream close bracket on port 0: build.0 carries the
+	  JSON out to the writer, matching the edge table )
 	.c-payload #00
 	#03 #03
-	#01
+	#00
 	;ip-emit JSR2
 	JMP2r
 
@@ -1334,7 +1335,7 @@
 		;b-line ( src )
 		.c-k LDZ ( len )
 		#01 #03 ( kind: data, type: string )
-		#01 ( the port )
+		#00 ( the port )
 		;ip-emit JSR2
 		#00 .c-k STZ
 		JMP2r
