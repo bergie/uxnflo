@@ -19,6 +19,12 @@ Important platform fact: the uxn-ci `uxncli` (Varvara 79K rework) snapshots the 
 
 We should generally avoid 3rd party dependencies. Any dependencies used here must be vendored into the repository. Network installations should only be needed for updating/adding dependencies.
 
+As per Volvelle `file_formats.md`, tooling here should be (in order of preference):
+1. Built in uxnflo itself
+2. Built in uxntal
+3. Built using standard Posix/GNU tools
+4. Only if we must, built in Node.js
+
 In this repository coding agents _are_ allowed to make commits. Each commit must be atomic, keep the build green, and the commit message must be a short clear single-liner.
 
 See ../noflo/packages/fbp-protocol for the actual FBP Protocol 2.x
