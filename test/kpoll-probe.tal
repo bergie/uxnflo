@@ -141,6 +141,7 @@
 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
 	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 0000 00 ( no snapshot hook, no trace ring, tracing off )
 
 @meta 00
 	"uxnflo-kpoll 00

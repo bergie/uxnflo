@@ -33,9 +33,10 @@
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
-		DUP #03 EQU ?&close
+		DUP #02 EQU ?&eos
 		POP ( the flag=1: [kind, ip] )
 		SWP
+		DUP #03 EQU ?&close
 		DUP #01 EQU ?&data
 		POP POP !k-freeze
 	&eos

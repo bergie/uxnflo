@@ -149,6 +149,7 @@ lines.push(
   '@k-cfg',
   '\t=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta',
   '\t=k-pcbs =k-conn =k-arrays =k-arena =t-snap',
+  '\t0000 0000 00',
   '',
   '@meta 00',
   '\t"uxnflo-bench 00',

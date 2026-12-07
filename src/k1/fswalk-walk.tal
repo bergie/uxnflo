@@ -20,11 +20,16 @@
 	&chunks
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&chunks-park
-		DUP #03 EQU ?&last
+		DUP #02 EQU ?&chunks-eos
 		POP ( the flag=1: [kind, ip] )
 		SWP
+		DUP #03 EQU ?&last
 		DUP #01 EQU ?&data
 		POP POP !k-freeze
+	&chunks-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
 	&chunks-park
 		POP
 		#06 ;pk-recv-park-id JSR2

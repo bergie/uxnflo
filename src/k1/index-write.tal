@@ -21,17 +21,23 @@
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
-		DUP #03 EQU ?&eos
+		DUP #02 EQU ?&eos
 		POP ( the flag=1: [kind, ip] )
 		SWP
+		DUP #03 EQU ?&rebuild
 		DUP #01 EQU ?&data
 		POP POP !k-freeze
+	&rebuild
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		!&fin-req
 	&fin
 		POP ( the flag=2 )
 		( poison pill: end the REQ stream and the done signal )
 		#00 .k-jt-close LDZ2 JSR2
 		#01 .k-jt-close LDZ2 JSR2
 		#00 JMP2r ( park 0: done )
+	&fin-req
+		( build the request label: 03 + index.tsv at sb+0x390 )
 	&park
 		POP ( the flag=0: the conn follows )
 		#01 ;pk-recv-park-id JSR2
@@ -42,8 +48,15 @@
 		POP ( the resume id )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&entry-rpark
+		DUP #02 EQU ?&reply-eos
+		POP ( the flag=1 )
+		SWP
 		DUP #02 EQU ?&ropen
 		POP POP !k-freeze
+	&reply-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
 	&entry-rpark
 		POP
 		#03 ;pk-recv-park-id JSR2
@@ -142,6 +155,9 @@
 			( the REQ stream stays open across rebuilds; drain the reply )
 			#01 .k-jt-recv LDZ2 JSR2
 			DUP #00 EQU ?&rpark
+			DUP #02 EQU ?&reply-eos
+			POP ( the flag=1 )
+			SWP
 			DUP #02 EQU ?&ropen
 			POP POP !k-freeze
 		&rpark

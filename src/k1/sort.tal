@@ -116,9 +116,10 @@
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
-		DUP #03 EQU ?&close
+		DUP #02 EQU ?&fin
 		POP ( the flag=1: [kind, ip] )
 		SWP
+		DUP #03 EQU ?&close
 		DUP #01 EQU ?&data
 		POP POP !k-freeze
 	&fin
@@ -131,7 +132,7 @@
 		!&loop
 	&close
 		( batch boundary: drop the close slot, rebuild + emit )
-		POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
 		!&eos
 	&teardown
 		( forward the end of stream: close the index out-port )

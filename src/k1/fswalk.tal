@@ -94,26 +94,38 @@
 		;fswalk-req JSR2
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&lopen-park
+		DUP #02 EQU ?&lopen-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #02 EQU ?&lopen
 		POP POP !k-freeze
 	&lopen-park
-		POP
+		POP ( the flag=0: the conn follows )
 		#03 ;pk-recv-park-id JSR2
+	&lopen-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
 	&lopen
-		POP ( the flag=2 ) .k-jt-drop LDZ2 JSR2
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
 		.k-jt-state LDZ2 JSR2
 		DUP2 #0080 ADD2 SWP2 #007c ADD2 STA2
 		&ldata
 			#01 .k-jt-recv LDZ2 JSR2
 			DUP #00 EQU ?&ldata-park
-			DUP #03 EQU ?&lclose
+			DUP #02 EQU ?&ldata-eos
 			POP ( the flag=1: [kind, ip] )
 			SWP
+			DUP #03 EQU ?&lclose
 			DUP #01 EQU ?&lchunk
 			POP POP !k-freeze
 		&ldata-park
-			POP
+			POP ( the flag=0: the conn follows )
 			#04 ;pk-recv-park-id JSR2
+		&ldata-eos
+			POP ( the flag=2 )
+			POP2r
+			!k-freeze
 		&lchunk
 			POP ( the kind )
 			DUP STH ( the ip parked for the tail drop )
@@ -215,13 +227,20 @@
 		;fswalk-req JSR2
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&ropen-park
+		DUP #02 EQU ?&ropen-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #02 EQU ?&ropen
 		POP POP !k-freeze
 		&ropen-park
-			POP
+			POP ( the flag=0: the conn follows )
 			#05 ;pk-recv-park-id JSR2
+		&ropen-eos
+			POP ( the flag=2 )
+			POP2r
+			!k-freeze
 		&ropen
-			POP ( the flag=2 ) .k-jt-drop LDZ2 JSR2
+			POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
 			;fswalk-forward JSR2
 			#00 EQU ?&ab
 			!&skip-entry

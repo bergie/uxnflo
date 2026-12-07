@@ -50,29 +50,30 @@
 		POP ( the flow phase )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&fresh-park
-		DUP #03 EQU ?&bare-close
+		DUP #02 EQU ?&req-closed
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #02 EQU ?&open
-		( unexpected flag on the REQ stream )
+		DUP #03 EQU ?&bare-close
 		POP POP
 		POP2r
 		!k-freeze
 	&fresh-park
-		POP
-		( the conn parked; the resume re-enters the fresh recv )
+		POP ( the flag=0: the conn follows )
 		#03f0 pk-st
 		#01 #0038 pk-st
-		POP2r
-		#02
+		#01
+		JMP2r
+	&req-closed
+		POP ( the flag=2: the REQ stream closed )
+		#01
 		JMP2r
 	&bare-close
-		POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
-		POP2r
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
 		#01
 		JMP2r
 	&open
 		( [kind, ip] — copy the label: op at sb+0, name at sb+1.. )
-		POP ( the flag )
-		SWP
 		POP ( the kind )
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
@@ -91,30 +92,32 @@
 		POP ( the flow phase )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&drain-park
-		DUP #03 EQU ?&drain-close
+		DUP #02 EQU ?&drain-eos
 		POP ( the flag=1: [kind, ip] )
 		SWP
+		DUP #03 EQU ?&drain-close
 		DUP #01 EQU ?&drain-data
 		POP POP
 		POP2r
 		!k-freeze
 	&drain-park
-		POP
+		POP ( the flag=0: the conn follows )
 		#03f0 pk-st
 		#01 #0038 pk-st
-		POP2r
-		#02
+		#01
 		JMP2r
+	&drain-eos
+		POP ( the flag=2: the REQ closed mid-drain )
+		POP2r
+		!k-freeze
 	&drain-close
-		POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
 		( the flow phase = the reply ; the first piece = the open )
 		#02 #0086 pk-st
 		#00 #0082 pk-st
 		#00 #0083 pk-st
 		!&flow-reply
 	&drain-data
-		POP ( the flag )
-		SWP
 		POP ( the kind )
 		STH
 		.k-jt-ipdata LDZ2 JSR2
@@ -232,7 +235,6 @@
 			( the reply done: the flow idle )
 			#00 #0086 pk-st
 			#00 #0082 pk-st
-			POP2r
 			#00
 			JMP2r
 		&rp-block
@@ -251,7 +253,7 @@
 		!&loop
 	&parked
 		POP
-		#02 JMP2r
+		#01 JMP2r ( the recv park: the conn already at sb+0x3f0, resume id 1 )
 	&closed
 		POP
 		#00 JMP2r
@@ -270,7 +272,7 @@
 		!&loop
 	&parked
 		POP
-		#02 JMP2r
+		#01 JMP2r ( the recv park: the conn already at sb+0x3f0, resume id 1 )
 	&closed
 		POP
 		#00 JMP2r
