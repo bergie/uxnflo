@@ -47,6 +47,9 @@ Malformed task files are skipped with a warning count.
 
 ## Rules
 
+- **Budget: 200 tool calls** for this slice (README §5; recorded by the
+  transcript — the runner may enforce it). Plan accordingly: read the
+  contract and manifest once, author, iterate.
 - The graph is your deliverable: one component per single-responsibility
   step, trivial steps merged (README §5, arm B granularity rule — fixed
   before authoring).
@@ -65,10 +68,11 @@ Everything this session spends counts as arm B's authoring cost:
 tool calls, provider tokens, API time). Work as you would work naturally;
 do not optimize for the metrics.
 
-## Wrap-up: record your metrics (do this as your last actions)
+## Wrap-up: record your metrics (ALWAYS — pass or fail)
 
-Once the acceptance suite passes, record the run before your final
-summary:
+A failed run is a result (README §1): if you hit the budget, the cycle
+caps, or a toolchain failure you cannot report around, **still record**.
+As your last actions:
 
 1. `node scripts/session-metrics.mjs` — the session's authoring cost
    (turns, tool calls, provider tokens, API time, cost). Run it as the
@@ -77,9 +81,10 @@ summary:
 2. `node scripts/bench-metrics.mjs` — the artifact sizes (your
    graph.fbp vs the baseline's tables, plus the shared groups).
 3. Write both outputs, plus the date, the model name, your graph's
-   one-paragraph structure summary, and the final `bench-e2e` TAP line,
-   into `benchmark/uxnflo/record.md` (create it; it is your run's
-   ledger entry).
+   one-paragraph structure summary, and the final `bench-e2e` TAP line
+   (or the failure that stopped you), into `benchmark/uxnflo/record.md`
+   (create it; it is your run's ledger entry — append, don't overwrite
+   a previous run's entry).
 
 A run that skips the wrap-up loses its numbers: the transcript is the
 raw material, `record.md` is the result.
