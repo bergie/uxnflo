@@ -437,3 +437,40 @@ Per the benchmark's fairness rules, the arm-authoring runs are **fresh sessions*
 - `benchmark/uxnflo/authoring-prompt.md` — the seed prompt a fresh session receives: the slice contract, the manifest, the pipeline commands, the acceptance criteria, and the isolation rules (no reading other arms; the toolchain is not yours to modify). The session's transcript is the measurement.
 - `scripts/session-metrics.mjs` now defaults to whole-transcript accounting (the clean-run number); `--boundary <file>` remains as a diagnostic for contaminated sessions (this session: 1731 turns / $18.50 total, of which the arm authoring after the graph.fbp write was 89 turns / $1.81 — the sunk toolchain dwarfs the arm and stays out of the ledger).
 - This session itself is NOT a valid benchmark run by its own protocol: 3 manual compactions, toolchain development interleaved, and the author's prior context. Its numbers stand as the bring-up record only.
+
+## Session: stock-uxn kernel redesign and k1 conversion (in progress)
+
+Kernel redesign complete and proven: suspend-by-exit/resume-by-sb-state scheduler
+(src/k-sched.tal), try-only ABI (src/k-abi.tal, k-abi2.tal deleted), park framework
+(src/k1/sb-util.tal pk-* helpers, lib/fbp/ip.tal done^ protocol). k0-test 8/8,
+kpoll-probe 6/6, kdrop-probe 4/4, lib-test 23/23 — all on unmodified uxncli.
+
+k1 components converted to try/park (fswalk, file-svc reply phase machine, md-parse,
+tsv-row, sort, index-write, clock). k1-test: pipeline functionally works — golden
+matches — but an end-game freeze remains: file1-svc's reply phase machine leaks
+stack bytes per activation (recv-try post-states show growing garbage); root cause
+not yet isolated. Audit-stack (scripts/audit-stack-k1.mjs) reports 35/37 routines
+balanced; the two flags (ip-close, pk-recv-park-id) are JSI-frame artifacts of the
+audit tool (it does not model JSI calls).
+
+Gotchas catalogued this session (each cost hours):
+- recv-try result order is [kind, ip, flag] — flag on top (0 block+conn, 1 take,
+  2 eos); bracket kinds (2 open, 3 close) are KIND BYTES under a flag=1 take.
+  Flag-position tests for 2/3 are the classic conversion bug.
+- STA pops the address as the top SHORT with the value beneath: [val, addrHi,
+  addrLo]. SWP2 in front of STA swaps garbage in.
+- JCI consumes its condition: a single `#n EQU ?label` test needs no POP after the
+  branch; DUP-EQU chains leave the original and DO need one.
+- `;label JSR2` assembles as JSI (0x60) — invisible to JSR2-only trace hooks.
+- Component entries must return exactly one park byte; a leaked byte compounds on
+  the kernel stack across dispatches.
+- Config blocks need the +0x18..1c tail (snap/ring/mask) since the k-trace gate
+  reads them; a missing tail makes k-trace write records over RAM (k0 and k1 both
+  bit us). bench-e2e template now emits the tail too.
+- drifblim fork (include-resume) warns and emits on unknown labels (exit 0) where
+  upstream hard-errors — silently produced broken ROMs twice; flagged for a
+  maintainer decision, not patched locally.
+
+Remaining for stock green: fswalk/file1 end-game leak; quickadd, toggle, counter,
+benchdrv conversions; fbpc and graphc component sets; probes (k0-block, sort,
+sendrecv, svc); k2/k3/slice1 suites; bench-e2e green.
