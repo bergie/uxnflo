@@ -396,3 +396,20 @@ The pipeline-generated ROM is acceptance-equivalent to the hand-written baseline
 Linker notes baked into the script: the 13th k-cfg field is the SNAPSHOT HOOK (`=t-snap`, bench-main's routine), not the buffer address — pointing it at the buffer BRK'd the flow at its first snapshot call; the slice-1 driver needs counter.tal and toggle's patch needs sb-util.tal (both outside the manifest); file-svc-ops.tal must not be emitted alongside file-svc.tal (the latter ~includes the former — the linker now drops transitively-pulled files).
 
 Remaining for a full benchmark run per README §5: the same treatment for the change-experiment graphs (§8), the scale corpus (§4), and slice 2 (UI). The toolchain itself is no longer the blocker.
+
+### Session 15 metrics — authoring-size counters per arm
+
+`scripts/bench-metrics.mjs` counts the authoring sizes for the slice-1 arms, grouped so the comparison is honest (graph source vs shared harness vs shared components vs the kernel platform cost). Counters: non-blank lines, whitespace-delimited tokens (what the assemblers tokenize), est-LLM tokens (chars/4, an approximation), bytes.
+
+```
+group                             lines  tokens  est-llm  bytes
+PIPELINE graph (.fbp)                28     176      319    1276
+BASELINE graph (gt tables)           85     484      684    2738
+harness (shared)                    271    1043     1602    6410
+components (shared)                1859    8028    12353   49456
+platform: kernel+ABI (fixed)       1261    6322    12612   36900
+PIPELINE arm authored total        2158    9247    14274   57142
+BASELINE arm authored total        2215    9555    14639   58604
+```
+
+The graph source is 2.75× cheaper in tokens as .fbp (176 vs 484) and 3× in lines — but the graph is a small fraction of total authored size in both arms (the shared components dominate: 8K tokens). The real H4 signal is not the initial size but the §8 change-experiment diffs, which the .fbp form should compress much harder (a rewiring is an edge line, not a hex-table recount). Caveat recorded for results.md: artifact token counts measure the artifact, not the authoring session — the transcript/tool-call counts from the authoring sessions (README §5 context accounting) are the true effort measure.
