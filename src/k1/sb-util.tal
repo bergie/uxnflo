@@ -5,6 +5,64 @@
   scratch short. Both components using these helpers keep their own
   buffers above sb+0x100. )
 
+( --- try/park discipline helpers (SPEC 3.9 stock-uxn revision) ---
+  sb+0x38 = the resume id (0 fresh; component-defined retry ids),
+  sb+0x3a = a parked slot byte, sb+0x3b = a second parked byte,
+  sb+0x3f0 = the parked wait conn (the kernel park contract).
+  The park helpers END the activation: POP2r drops the component's
+  return frame and JMP2r returns to the scheduler with the park code.
+  Call them only where the return stack beneath the component's own
+  frame is exactly the scheduler's dispatch frame. )
+
+( val^ off^ -- ; store a byte at sb+off )
+@pk-st ( val^ off^ -- )
+	.k-jt-state LDZ2 JSR2 ADD2 STA
+	JMP2r
+
+( off^ -- val^ )
+@pk-ld ( off^ -- val^ )
+	.k-jt-state LDZ2 JSR2 ADD2 LDA
+	JMP2r
+
+( conn^ -- ; blocked recv: park the conn, resume id 1, park code 1 )
+@pk-recv-park ( conn^ -- )
+	#03f0 pk-st
+	#01 #0038 pk-st
+	#01 POP2r JMP2r
+
+( conn^ -- ; blocked send: park the conn, resume id 2, park code 2 )
+@pk-send-park ( conn^ -- )
+	#03f0 pk-st
+	#02 #0038 pk-st
+	#02 POP2r JMP2r
+
+( -- ; retry a parked send (slot sb+0x3a, port sb+0x3b). Ends the
+  activation if it blocks again; when the retry completes, sets
+  sb+0x39 = 1 (the continuation marker — the component's entry
+  dispatches on it and clears it) and clears the resume id )
+@pk-send-resume ( -- )
+	#0038 pk-ld #02 EQU ?&retry
+	JMP2r
+	&retry
+		#003a pk-ld
+		#003b pk-ld
+		.k-jt-send LDZ2 JSR2
+		DUP ?&done
+		POP
+		pk-send-park
+		&done
+			POP
+			#00 #0038 pk-st
+			#01 #0039 pk-st
+			JMP2r
+
+( conn^ id^ -- ; blocked recv: park the conn under a component-defined
+  resume id, park code 1 )
+@pk-recv-park-id ( conn^ id^ -- )
+	#0038 pk-st ( the id is on top )
+	#03f0 pk-st
+	#01 POP2r JMP2r
+
 ( src* n^ -- ; append n bytes to the sb buffer at the cursor )
 @sb-append ( src* n^ -- )
 	#00 SWP

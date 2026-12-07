@@ -2,18 +2,21 @@
 ( lib/fbp/ip.tal — IP construction helpers for uxnflo components.
   Each helper creates, fills and sends one IP on the given port.
   The length argument is a BYTE (payloads are at most 255 bytes).
-  Discipline: k-create returns a byte ip^, which is immediately stashed
-  on the return stack; the slot base is recomputed from it so the
-  working stack stays short-aligned for k-memcpy and k-send. )
+  Try/park discipline (SPEC 3.9 stock-uxn revision): the helpers return
+  done^ (1 sent, 0 would-block). On a block the created slot byte is
+  parked at sb+0x3a, the port at sb+0x3b, the conn at sb+0x3f0 and the
+  resume id 2 at sb+0x38; the caller propagates the block to its top
+  level, where #02 POP2r JMP2r ends the activation with park code 2.
+  The component entry calls pk-send-resume, which re-sends the parked
+  (already-filled) slot on the parked port. )
 
-( label* len^ port^ -- ; send an open bracket carrying the label )
-@ip-open ( label* len^ port^ -- )
-	STH
+( label* len^ port^ -- done^ ; send an open bracket carrying the label )
+@ip-open ( label* len^ port^ -- done^ )
+	#003b pk-st
 	#02 #05
 	.k-jt-create LDZ2 JSR2
-	STH
-	( [label*] ; RS [port, ip] — slot base = arena + ip*0x104 )
-	STHkr
+	#003a pk-st
+	#003a pk-ld
 	#00 SWP
 	#0104 MUL2
 	.k-p-arena LDZ2 ADD2
@@ -24,17 +27,26 @@
 	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	STHr STHr
+	#003a pk-ld
+	#003b pk-ld
 	.k-jt-send LDZ2 JSR2
+	DUP ?&o-sent
+	POP
+	#00 #0038 pk-st
+	#00
 	JMP2r
+	&o-sent
+		POP
+		#01
+		JMP2r
 
-( src* len^ port^ -- ; send a data IP carrying len bytes copied from src )
-@ip-data ( src* len^ port^ -- )
-	STH
+( src* len^ port^ -- done^ ; send a data IP carrying len bytes copied from src )
+@ip-data ( src* len^ port^ -- done^ )
+	#003b pk-st
 	#01 #04
 	.k-jt-create LDZ2 JSR2
-	STH
-	STHkr
+	#003a pk-st
+	#003a pk-ld
 	#00 SWP
 	#0104 MUL2
 	.k-p-arena LDZ2 ADD2
@@ -45,15 +57,34 @@
 	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	STHr STHr
+	#003a pk-ld
+	#003b pk-ld
 	.k-jt-send LDZ2 JSR2
+	DUP ?&d-sent
+	POP
+	#00 #0038 pk-st
+	#00
 	JMP2r
+	&d-sent
+		POP
+		#01
+		JMP2r
 
-( port^ -- ; send a close bracket with an empty label )
-@ip-close ( port^ -- )
-	STH
+( port^ -- done^ ; send a close bracket with an empty label )
+@ip-close ( port^ -- done^ )
+	#003b pk-st
 	#00 #03 #05
 	.k-jt-create LDZ2 JSR2
-	STHr
+	#003a pk-st
+	#003a pk-ld
+	#003b pk-ld
 	.k-jt-send LDZ2 JSR2
+	DUP ?&c-sent
+	POP
+	#00 #0038 pk-st
+	#00
 	JMP2r
+	&c-sent
+		POP
+		#01
+		JMP2r
