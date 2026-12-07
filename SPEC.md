@@ -538,12 +538,13 @@ Workflow for a live component edit:
 
 Persistence is not a protocol command (FBP Protocol 2.0 omits `network:persist`; the converged state is the authority). A Peer saves:
 
+- **`.fbp`** — the graph as `.fbp` source (the reference DSL: components wired by named ports). Compiling it through the repository toolchain — **fbpc** (`apps/fbpc/`, `.fbp` → graph JSON) and **graphc** (`apps/graphc/`, graph JSON → gt tables) — yields the declarative tables below; adding the kernel include and the component implementations and assembling yields a Level 0 ROM. This is the repository's authoring path: the `.fbp` is the source of record, the gt tables are the generated boot format.
 - **`.tal`** — a graph source consisting of the kernel include, the component includes, and declarative graph tables. Assembling it yields a Level 0 ROM equivalent to the live graph. The editor generates this from its converged copy; the runtime needs no serializer for it.
 - **`.rom`** — by assembling that `.tal`.
 
 A runtime MAY additionally offer a memory-image freeze (kernel, tables and component arena written through a File device, active coroutines reset to their initial entries, control plane optionally stripped) as a non-normative extension. It is not part of Level 1.
 
-**Graph tables (draft).** The declarative part of a graph is a set of fixed-stride tables, byte-identical in the `.tal`-embedded form and in the kernel's live RAM (the class table excepted, rule 5 below), so building a graph at boot is copy-shaped and needs no parser. An exporter emits them as literals from its converged copy.
+**Graph tables (draft).** The declarative part of a graph is a set of fixed-stride tables, byte-identical in the `.tal`-embedded form and in the kernel's live RAM (the class table excepted, rule 5 below), so building a graph at boot is copy-shaped and needs no parser. An exporter emits them as literals from its converged copy; the fbpc/graphc toolchain generates them from `.fbp` source (see above).
 
 ```
 @gt-nodes   count, records: name-off, comp-off, comp-id
@@ -564,7 +565,7 @@ Rules:
 
 ### 9.4 Agent authoring (non-normative)
 
-Whether this model makes Uxn programs easier for an LLM agent to write and debug than raw Uxntal is a **hypothesis to be evaluated, not a claim of this specification**. The expected benefits and the known counterweights are:
+Whether this model makes Uxn programs easier for an LLM agent to write and debug than raw Uxntal is a **hypothesis to be evaluated, not a claim of this specification**. The repository now ships the authoring path this hypothesis needs end to end: graphs are authored as `.fbp` (§9.3) and compiled to runnable ROMs through fbpc and graphc, with a reference agent-authoring run recorded in the benchmark (scripts/session-metrics.mjs measures the authoring session's tokens, time and cost). The expected benefits and the known counterweights are:
 
 Expected benefits:
 

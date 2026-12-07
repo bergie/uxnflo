@@ -62,7 +62,7 @@ The corpus is authored once, before either implementation, and neither implement
 
 ### B — Treatment: uxnflo Level 0 (`benchmark/uxnflo/`)
 
-- A graph (§9.3 tables) plus components implementing the slice through the §3 execution model and §5.4 ABI, running on the Level 0 kernel.
+- A graph authored as `.fbp` source (`benchmark/uxnflo/graph.fbp`, compiled through the fbpc → graphc pipeline per SPEC §9.3's authoring path — the emitted gt tables are the §9.3 form) plus components implementing the slice through the §3 execution model and §5.4 ABI, running on the Level 0 kernel. The `scripts/bench-e2e.mjs` smoke runs the full chain.
 - The constraint set is the SPEC's, not the benchmark's: blocking primitives only (§3.4), value model `uxn` (§3.5), device access through the kernel's boundary services.
 - The kernel is the one built for this benchmark (§11); its size and cost are part of B's measured totals — H2 accounts for the fixed cost honestly (ROM delta = graph + components + kernel vs monolith).
 - Component granularity follows a rule fixed **before authoring begins**: one component per single-responsibility step in the dataflow, with trivial steps merged. The decomposition is not revisited after the change experiments are revealed or run.
