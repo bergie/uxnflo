@@ -77,6 +77,12 @@
 
 ( -- ; tokenize the manifests, then the graph named in sb+05 )
 @scan-run ( -- )
+	( the manifests tokenize ONCE per process: the builder's
+	  registry persists across tasks — its reset only fires at the
+	  manifests-section open — so tasks 2+ skip straight to the
+	  graph section; the flag cell is beyond the per-task state
+	  and never zeroed )
+	;scan-sb JSR2 #004c ADD2 LDA ?&graph
 	;scan-p-man DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
 	;scan-m1 DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
 	;scan-m1 ;scan-file JSR2
@@ -85,6 +91,8 @@
 	;scan-m2 ;scan-file JSR2
 	;scan-close JSR2
 	;scan-close JSR2
+	#01 ;scan-sb JSR2 #004c ADD2 STA
+	&graph
 	( the graph section: open, echo the path, the file's tokens, close )
 	;scan-p-gra DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
 	;scan-sb JSR2 #0005 ADD2 DUP2 ;s-len JSR2 SWP2 ;scan-push-str JSR2

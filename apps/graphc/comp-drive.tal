@@ -8,9 +8,11 @@
   scanner, await the done signal. When the worklist is exhausted it
   sends poison-pill closes on both out ports and returns.
 
-  sb: +00 worklen(2) +02 cursor(2) +10 worklist copy $40 )
+  sb: +00 worklen(2) +02 cursor(2) +10 worklist copy $f0
+      +110 in-ptr(2) +112 in-len +114 out-ptr(2) +116 out-len )
 
 @d-e-form "unexpected-drive-input 00
+@d-e-long "worklist-too-long 00
 
 ( -- sb* ; the current state block )
 @drive-sb ( -- sb* )
@@ -19,29 +21,42 @@
 
 ( -- ; the component loop )
 @comp-drive ( -- )
-	( the worklist IIP )
-	#00 .k-jt-recv LDZ2 JSR2
-	DUP #01 EQU ?&wl
-	POP POP
-	;d-e-form ;drive-fail JSR2
+	( the worklist IIPs: the conn closes after its pre-filled
+	  packets (k-iips), so recv until eos, appending each chunk
+	  to the copy at sb+10 — a worklist longer than one slot's
+	  $100 payload rides as several chunks )
 	&wl
-		POP ( kind )
-		.c-i STZ ( slot )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
-		( the len: the val first, then the addr on top )
-		.c-j STZ ( park it )
-		.c-j LDZ #00 SWP
-		;drive-sb JSR2
-		STA2
-		( the copy into sb+10 )
-		( the src = the slot payload, computed directly from the arena )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
-		;drive-sb JSR2 #0010 ADD2 ( dst* )
-		;drive-sb JSR2 LDA2 ( len* )
-		;k-memcpy JSR2
-		POP2 POP2
-		( the slot is consumed: drop it )
-		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&wlc
+		( eos: the worklist is complete )
+		POP POP
+		!&wld
+		&wlc
+			POP ( kind )
+			.c-i STZ ( slot )
+			( the copy: src = the slot payload, dst = sb+10+worklen,
+			  len = the chunk len )
+			.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;drive-sb JSR2 #0010 ADD2
+			;drive-sb JSR2 LDA2 ADD2
+			.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA #00 SWP
+			;k-memcpy JSR2
+			POP2 POP2
+			( worklen += the chunk len )
+			.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA #00 SWP
+			;drive-sb JSR2 LDA2 ADD2
+			;drive-sb JSR2
+			STA2
+			( the slot is consumed: drop it )
+			.c-i LDZ .k-jt-drop LDZ2 JSR2
+			!&wl
+		&wld
+		( the copy cap: the path fields live above sb+0x110 )
+		;drive-sb JSR2 LDA2 #00f0 GTH2 ?&long
+		!&wld2
+		&long
+			;d-e-long ;drive-fail JSR2
+		&wld2
 	( the task loop )
 	&task
 		( the cursor ≥ the worklen? done )
@@ -56,26 +71,26 @@
 			  and the shared zero-page cells are clobbered while suspended )
 			;drive-next JSR2
 			.c-j LDZ
-			;drive-sb JSR2 #0062 ADD2 STA ( the in-len )
+			;drive-sb JSR2 #0112 ADD2 STA ( the in-len )
 			.c-s1 LDZ2
-			;drive-sb JSR2 #0060 ADD2 STA2 ( the in-ptr )
+			;drive-sb JSR2 #0110 ADD2 STA2 ( the in-ptr )
 			( the out-path: the next comma-delimited field )
 			;drive-next JSR2
 			.c-j LDZ
-			;drive-sb JSR2 #0066 ADD2 STA ( the out-len )
+			;drive-sb JSR2 #0116 ADD2 STA ( the out-len )
 			.c-s1 LDZ2
-			;drive-sb JSR2 #0064 ADD2 STA2 ( the out-ptr )
+			;drive-sb JSR2 #0114 ADD2 STA2 ( the out-ptr )
 			( the setup stream to the writer on out1: open, path, close )
 			;c-payload #00 #02 #03 #01 ;ip-emit JSR2
-			;drive-sb JSR2 #0064 ADD2 LDA2
-			;drive-sb JSR2 #0066 ADD2 LDA
+			;drive-sb JSR2 #0114 ADD2 LDA2
+			;drive-sb JSR2 #0116 ADD2 LDA
 			#01 #03 #01
 			;ip-emit JSR2
 			;c-payload #00 #03 #03 #01 ;ip-emit JSR2
 			( the cmd stream to the scanner on out0: open, path, close )
 			;c-payload #00 #02 #03 #00 ;ip-emit JSR2
-			;drive-sb JSR2 #0060 ADD2 LDA2
-			;drive-sb JSR2 #0062 ADD2 LDA
+			;drive-sb JSR2 #0110 ADD2 LDA2
+			;drive-sb JSR2 #0112 ADD2 LDA
 			#01 #03 #00
 			;ip-emit JSR2
 			;c-payload #00 #03 #03 #00 ;ip-emit JSR2

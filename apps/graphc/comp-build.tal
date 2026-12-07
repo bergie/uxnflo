@@ -179,6 +179,9 @@
 			#00 ;build-sb JSR2 #0016 ADD2 STA
 			#00 ;build-sb JSR2 #0017 ADD2 STA
 			#00 ;build-sb JSR2 #0018 ADD2 STA
+			( n-classes: the per-graph class map resets with the model;
+			  the registry itself persists across tasks )
+			#00 ;build-sb JSR2 #000b ADD2 STA
 			#0000 .d-top STZ2
 			#06 ;build-ctx-push JSR2
 			;build-key-clear JSR2
@@ -730,13 +733,48 @@
 				;build-intern JSR2
 				;build-comp-find JSR2
 				DUP #ff EQU ?&nocomp
-				( comp-id at the record +4; the val first, then the addr )
-				.c-j STZ ( park the comp-id )
-				.c-j LDZ
-				;build-sb JSR2 #0016 ADD2 LDA #01 SUB
-				#00 SWP #0008 MUL2 ;g-nodes ADD2 #0004 ADD2
-				STA
-				JMP2r
+				( the registry idx maps to a per-graph class id: find or
+				  append in the class map, then store the CLASS id at the
+				  record +4 — the emitted class table has one label per
+				  USED class, in assignment order )
+				.c-j STZ ( park the reg idx )
+				#00 .c-i STZ
+				&clsf
+					.c-i LDZ ;build-sb JSR2 #000b ADD2 LDA LTH ?&clsf2
+					!&clsnew
+					&clsf2
+						.c-i LDZ #00 SWP ;g-clsmap ADD2 LDA
+						.c-j LDZ EQU ?&clshit
+						.c-i LDZ INC .c-i STZ
+						!&clsf
+				&clsnew
+					( the limit: n-classes+1 ≤ 16 )
+					;build-sb JSR2 #000b ADD2 LDA INC
+					DUP #10 LTH ?&clnok
+					;b-e-class ;build-fail JSR2
+					&clnok
+						( clsmap[n-classes] = the reg idx )
+						.c-j LDZ
+						;build-sb JSR2 #000b ADD2 LDA #00 SWP ;g-clsmap ADD2
+						STA
+						( n-classes++ )
+						;build-sb JSR2 #000b ADD2 LDA INC
+						;build-sb JSR2 #000b ADD2
+						STA
+						( the class id = n-classes-1 )
+						;build-sb JSR2 #000b ADD2 LDA #01 SUB
+						.c-i STZ
+						.c-i LDZ
+						;build-sb JSR2 #0016 ADD2 LDA #01 SUB
+						#00 SWP #0008 MUL2 ;g-nodes ADD2 #0004 ADD2
+						STA
+						JMP2r
+				&clshit
+					.c-i LDZ
+					;build-sb JSR2 #0016 ADD2 LDA #01 SUB
+					#00 SWP #0008 MUL2 ;g-nodes ADD2 #0004 ADD2
+					STA
+					JMP2r
 				&nocomp
 					POP ( the ff )
 					.c-s1 LDZ2 ;n-pool ADD2 ( the interned name ptr )
@@ -897,9 +935,11 @@
 				( park the name off: the stack order for the call: the name
 				  must be the middle arg — park it, push the ci, restore )
 				.c-s4 STZ2 ( park the name off )
-				( the ci: the ref node's comp-id )
+				( the ci: the ref node's class id, mapped through the
+				  class map to the registry entry )
 				;build-sb JSR2 #0004 ADD2 LDA #00 SWP #0008 MUL2
-				;g-nodes ADD2 #0004 ADD2 LDA ( ci )
+				;g-nodes ADD2 #0004 ADD2 LDA ( the class id )
+				#00 SWP ;g-clsmap ADD2 LDA ( the reg idx )
 				( the dir: the ref-dir byte )
 				;build-sb JSR2 #0010 ADD2 LDA ( the call order: ci, then the name, then the dir on top; park the dir, push the name, restore the dir )
 				( park the dir, push the name, restore the dir )
@@ -1336,6 +1376,7 @@
 @b-c-nam 40 "gt-names 20 00
 @b-c-dat 40 "gt-data 20 00
 @b-e-nocomp "node-missing-component 00
+@b-e-class "too-many-classes 00
 @b-e-nolabel "manifest-missing-label 00
 @b-e-unsup "unsupported-init-value 00
 
@@ -1379,9 +1420,11 @@
 			!&cend
 			&cm
 				.c-i LDZ #00 SWP #0008 MUL2 ;g-nodes ADD2
-				INC2 INC2 INC2 INC2 LDA ( comp-id )
+				INC2 INC2 INC2 INC2 LDA ( the class id )
 				DUP #ff EQU ?&nocomp
-				( the label-off: regs[comp-id].label at +2 )
+				( the label: the class map maps the id to the registry
+				  entry, whose label-off lives at +2 )
+				#00 SWP ;g-clsmap ADD2 LDA ( the reg idx )
 				#00 SWP #0038 MUL2 ;g-regs ADD2 INC2 INC2 LDA2
 				#0000 EQU2 ?&nolabel
 				.c-i LDZ INC .c-i STZ
@@ -1400,15 +1443,16 @@
 		;b-c-cls ;build-lit JSR2
 		#00 .c-i STZ
 		&cls
-			.c-i LDZ ;build-sb JSR2 #0019 ADD2 LDA LTH ?&clm
+			( one label per USED class: the class map maps each class
+			  id to its registry entry )
+			.c-i LDZ ;build-sb JSR2 #000b ADD2 LDA LTH ?&clm
 			!&clend
 			&clm
-				( the label: one class table entry per REGISTRY entry —
-				  comp-id is the registry index, not the node index; the
-				  old per-node loop emitted two labels for a registry of
-				  eighteen )
+				( the label: the class map maps the class id to the
+				  registry entry )
 				#3d ;build-ch JSR2 ( = )
-				.c-i LDZ #00 SWP #0038 MUL2 ;g-regs ADD2 INC2 INC2 LDA2 ( label-off )
+				.c-i LDZ #00 SWP ;g-clsmap ADD2 LDA ( the reg idx )
+				#00 SWP #0038 MUL2 ;g-regs ADD2 INC2 INC2 LDA2 ( label-off )
 				;build-str-from JSR2
 				#20 ;build-ch JSR2
 				.c-i LDZ INC .c-i STZ

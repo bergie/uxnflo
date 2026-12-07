@@ -3,58 +3,66 @@
   Replaces src/k-ram.tal for this ROM: the config block carries the
   kernel structure pointers, so the layout is free — four PCBs are
   enough for the four-process compiler flow. The ROM's code, tables,
-  meta and config block end below |3800, so every RAM region starts
-  at or above |3b00 with a safety margin; reservations only, no data.
+  meta and config block end below |4b00 (the session-15 additions
+  pushed the ROM past the old |3800 assumption — the PCBs landed
+  inside the loaded ROM image); reservations only, no data.
 
-  c-buf is sized for the largest bundled manifest (9.7 KB) plus the
-  NUL terminator; the tokenization cap in comp-scan is #27ff. The
-  n-pool is sized for every interned string across all four graphs —
-  the earlier $400 size overflowed straight into the registry. )
+  The regions must all fit below |ffff INCLUDING the trace ring:
+  with the ring's write pointer past its end the kernel's 16-bit
+  writes wrap over the zero page and the loaded ROM image (the
+  session-9 wrap-corruption class; session 15 caught the shifted
+  layout ringing straight over the process stacks). The n-pool is
+  sized $2800 — the interned strings of both manifests once plus the
+  per-graph growth; the intern's cap check turns an overflow into a
+  clean error instead of silent corruption. )
 
-|3b00
+|4b00
 @k-pcbs $1840
 
-|5340
+|6340
 @k-conn $200
 
-|5540
+|6540
 @k-arrays $a0
 
-|55e0
+|65e0
 @k-arena $1040
 
-|6620
+|7620
 @c-buf $2800
 
-|8e20
+|9e20
 @c-str $100
 
-|8f20
-@n-pool $3c00
+|9f20
+@n-pool $2800
 
-|cb20
+|c720
 @d-pool $200
 
-|cd20
+|c920
 @c-hexbuf $100
 
-|ce20
+|ca20
 @c-wbuf $1000
 
-|de20
+|da20
 @o-buf $200
 
-|e020
+|dc20
 @g-nodes $80
 
-|e0a0
+|dca0
 @g-edges $100
 
-|e1a0
+|dda0
 @g-iips $80
 
-|e220
+|de20
 @g-regs $400
 
-|e620
+|e220
+@g-clsmap $10
+
+|e630
 @k-trace-ring $1800
