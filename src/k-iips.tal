@@ -25,8 +25,16 @@
 					.k-c STZ
 					.k-syn LDZ INC .k-syn STZ
 					.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s2 STZ2
-					( cap=1, closed=1 )
-					#01 .k-s2 LDZ2 INC2 INC2 STA
+					( cap = the record count, bounded by the ring: every
+					  IIP record on this unmapped port shares the conn, so
+					  cap=1 would freeze the second chunk's ring push )
+					.k-ic LDZ DUP #08 GTH ?&capbig
+					!&capsto
+					&capbig
+						POP #08
+					&capsto
+						.k-s2 LDZ2 INC2 INC2
+						STA
 					#01 .k-s2 LDZ2 INC2 INC2 INC2 STA
 					( wire inconn[ ibase[node] + port ] = c )
 					.k-c LDZ
@@ -72,7 +80,11 @@
 						.k-s2 LDZ2 INC2 INC2 LDA ;k-mod JSR2 .k-t2 STZ
 						.k-t3 LDZ .k-s2 LDZ2 #0006 ADD2 .k-t2 LDZ #00 SWP ADD2 STA
 						.k-s2 LDZ2 INC2 LDA INC .k-s2 LDZ2 INC2 STA
-					( next iip )
+					( an IIP conn has no live sender: close it so a recv
+					  past the pre-filled packets yields eos instead of
+					  blocking forever — idempotent across multiple IIPs )
+					#01 .k-s2 LDZ2 INC2 INC2 INC2 STA
+				( next iip )
 					.k-i LDZ INC .k-i STZ
 					!&ip
 		&ipd

@@ -21,29 +21,36 @@
 
 ( -- ; the component loop )
 @comp-drive ( -- )
-	( the worklist IIP )
-	#00 .k-jt-recv LDZ2 JSR2
-	DUP #01 EQU ?&wl
-	POP POP
-	;d-e-form ;drive-fail JSR2
+	( the worklist IIPs: the conn closes after its pre-filled
+	  packets (k-iips), so recv until eos, appending each chunk
+	  to the copy at sb+10 — a worklist longer than one slot's
+	  $100 payload rides as several chunks )
 	&wl
-		POP ( kind )
-		.c-i STZ ( slot )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
-		( the len: the val first, then the addr on top )
-		.c-j STZ ( park it )
-		.c-j LDZ #00 SWP
-		;drive-sb JSR2
-		STA2
-		( the copy into sb+10 )
-		( the src = the slot payload, computed directly from the arena )
-		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
-		;drive-sb JSR2 #0010 ADD2 ( dst* )
-		;drive-sb JSR2 LDA2 ( len* )
-		;k-memcpy JSR2
-		POP2 POP2
-		( the slot is consumed: drop it )
-		.c-i LDZ .k-jt-drop LDZ2 JSR2
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #01 EQU ?&wlc
+		( eos: the worklist is complete )
+		POP POP
+		!&wld
+		&wlc
+			POP ( kind )
+			.c-i STZ ( slot )
+			( the copy: src = the slot payload, dst = sb+10+worklen,
+			  len = the chunk len )
+			.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;drive-sb JSR2 #0010 ADD2
+			;drive-sb JSR2 LDA2 ADD2
+			.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA #00 SWP
+			;k-memcpy JSR2
+			POP2 POP2
+			( worklen += the chunk len )
+			.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA #00 SWP
+			;drive-sb JSR2 LDA2 ADD2
+			;drive-sb JSR2
+			STA2
+			( the slot is consumed: drop it )
+			.c-i LDZ .k-jt-drop LDZ2 JSR2
+			!&wl
+		&wld
 		( the copy cap: the path fields live above sb+2e0 )
 		;drive-sb JSR2 LDA2 #02d0 GTH2 ?&long
 	( the task loop )

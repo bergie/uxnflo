@@ -158,7 +158,10 @@
 		JMP2r
 	&num
 		POP
-		.c-s1 LDZ2 LDA #00 SWP #08 SFT2
+		( value = payload[0] << 8 | payload[1] — the vendored SFT
+		  reverses the shift-nibble semantics: #80 is the LEFT
+		  shift 8 a short construction needs here )
+		.c-s1 LDZ2 LDA #00 SWP #80 SFT2
 		.c-s1 LDZ2 INC2 LDA #00 SWP
 		ORA2
 		;build-tok-num JSR2
@@ -196,8 +199,10 @@
 ( value* -- ; a NUM token: the pending ring or an IIP value )
 @build-tok-num ( value* -- )
 	;build-sb JSR2 #002f ADD2 LDA ?&ring
-	( an IIP value: phase 4 only )
+	( an IIP value: phase 4 only — and the dtype parks so the
+	  element close sees a value arrived (02 = number) )
 	;build-sb JSR2 #0004 ADD2 LDA #04 NEQ ?&form
+	#02 ;build-sb JSR2 #0027 ADD2 STA
 	( park the value: val first, addr on top )
 	;build-sb JSR2 #0028 ADD2
 	STA2
@@ -267,7 +272,16 @@
 	.c-s3 LDZ #1f GTH ?&bad
 	( an element opens inside a connection with none parked )
 	;build-sb JSR2 #0004 ADD2 LDA #02 NEQ ?&bad2
-	;build-sb JSR2 #0020 ADD2 LDA ?&bad2
+	( cur-kind 2 = an IIP init pends as the source: legal — the
+	  element becomes the edge's target; 0 = nothing pending; only
+	  a pending ELEMENT source (1) rejects as a broken chain )
+	;build-sb JSR2 #0020 ADD2 LDA
+	DUP #00 EQU ?&kok
+	DUP #02 EQU ?&kok
+	POP
+	!&bad2
+	&kok
+	POP
 	.c-s3 LDZ ( the flags byte for build-elem-open )
 	;build-elem-open JSR2
 	JMP2r
@@ -275,7 +289,9 @@
 		;build-reset JSR2
 		JMP2r
 	&iip
-		#02 ;build-sb JSR2 #0004 ADD2 STA
+		( the IIP-element mode: the value tokens check phase 4,
+		  the close restores the statement's phase 2 )
+		#04 ;build-sb JSR2 #0004 ADD2 STA
 		#00 ;build-sb JSR2 #0027 ADD2 STA
 		JMP2r
 	&conn
@@ -325,6 +341,14 @@
 		;build-sb JSR2 #0027 ADD2 LDA ?&ok
 		;b-e-form ;build-fail JSR2
 		&ok
+			( the pending init: dtype/val park where build-pair's
+			  init branch reads them )
+			;build-sb JSR2 #0027 ADD2 LDA
+			;build-sb JSR2 #0015 ADD2
+			STA
+			;build-sb JSR2 #0028 ADD2 LDA2
+			;build-sb JSR2 #0016 ADD2
+			STA2
 			#02 ;build-sb JSR2 #0004 ADD2 STA
 			#02 ;build-sb JSR2 #0020 ADD2 STA
 			JMP2r
@@ -374,9 +398,15 @@
 	&anon-t
 		#12 ;build-exp-push JSR2
 	&anon-d
-	( the comp token when flags 04 )
-	;build-sb JSR2 #0006 ADD2 LDA #04 AND ?&comp-t
+	( the comp token when flags 04 — but not under the
+	  empty-comp flag 0x10: an empty comp emits no token )
+	;build-sb JSR2 #0006 ADD2 LDA
+	DUP #10 AND #00 NEQ ?&comp-d-pop
+	#04 AND ?&comp-t
 	!&comp-d
+	&comp-d-pop
+		POP
+		!&comp-d
 	&comp-t
 		#22 ;build-exp-push JSR2
 	&comp-d
@@ -902,12 +932,19 @@
 		;build-sb JSR2 #002e ADD2 LDA #10 LTH ?&f2
 		;b-e-anon ;build-fail JSR2
 		&f2
-			( the record: base, count = 1 )
+			( the record at g-anon[anon-n]: base, count = 1 — the
+			  index is anon-n itself (.c-i restarts at 0 per call and
+			  would overwrite record[0] every time), and anon-n must
+			  increment or the next occurrence takes &fresh again )
 			.b-off2 LDZ2 ( val )
-			.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 ( addr )
+			;build-sb JSR2 #002e ADD2 LDA #00 SWP #0004 MUL2 ;g-anon ADD2 ( addr )
 			STA2
 			#01 ( val )
-			.c-i LDZ #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 ( addr )
+			;build-sb JSR2 #002e ADD2 LDA #00 SWP #0004 MUL2 ;g-anon ADD2 INC2 INC2 ( addr )
+			STA
+			( anon-n++ )
+			;build-sb JSR2 #002e ADD2 LDA INC
+			;build-sb JSR2 #002e ADD2
 			STA
 			( n = 1 )
 			#0001 .b-off3 STZ2
@@ -922,7 +959,11 @@
 		#00 SWP
 		.b-off3 STZ2
 	&name
-		( compose the name: '_' base '_' n )
+		( compose the name: '_' base '_' n — the scratch cursor
+		  restarts at 0: .c-i is also the &find scan index, and
+		  after a registry match it would start the name one byte
+		  into the buffer, leaking the transform's first char )
+		#00 .c-i STZ
 		#5f ;build-scr-put JSR2
 		( the base bytes )
 		#00 .c-j STZ
@@ -977,11 +1018,11 @@
 	;b-num-scr JSR2
 	DUP2 #000a DIV2 #000a MUL2 SUB2
 	NIP #30 ADD
-	;b-num-scr JSR2
+	;build-scr-put JSR2
 	JMP2r
 	&one
 		NIP #30 ADD
-		;b-num-scr JSR2
+		;build-scr-put JSR2
 		JMP2r
 
 ( c^ -- f^ ; alphanumeric? )
@@ -1249,9 +1290,9 @@
 					#22 ;b-put JSR2
 				&idone
 				;b-c-dtn ;b-lit JSR2
-				.b-off4 LDZ2 #0003 ADD2 LDA2 ;b-str JSR2
+				.b-off4 LDZ2 #0004 ADD2 LDA2 ;b-str JSR2
 				;b-c-sport ;b-lit JSR2
-				.b-off4 LDZ2 #0005 ADD2 LDA2 ;b-str JSR2
+				.b-off4 LDZ2 #0006 ADD2 LDA2 ;b-str JSR2
 				;b-c-e3 ;b-lit JSR2
 				;build-sb JSR2 #0038 ADD2 LDA INC
 				;build-sb JSR2 #0038 ADD2
@@ -1398,11 +1439,16 @@
 
 ( n* -- ; signed decimal )
 @b-snum ( n* -- )
-	DUP2 #8000 AND2 NIP ?&neg
+	( the sign: the high byte survives the AND2 as the deeper of
+	  the two result bytes — POP drops the low byte and tests it;
+	  NIP would keep the low byte and miss every negative )
+	DUP2 #8000 AND2 POP ?&neg
 	;b-num JSR2
 	JMP2r
 	&neg
 		#2d ;b-put JSR2
-		#0000 SUB2
+		( 0 - val: the SUB2 minuend is the deeper operand, so the
+		  zero swaps under the value first )
+		#0000 SWP2 SUB2
 		;b-num JSR2
 		JMP2r

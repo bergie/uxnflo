@@ -484,6 +484,26 @@
 @scan-word ( -- )
 	;scan-word-body JSR2
 	;scan-peek JSR2 #3d EQU ?&dir
+	( the flush: a parked comp plus this word also carrying a
+	  comp means a second declaration pair on the line — the
+	  reference registers one process per pair, so emit the first
+	  pair as its own element before parking this word. A bare
+	  word after a comp'd one is a PORT and keeps the same
+	  element, so the peek discriminates )
+	;scan-sb JSR2 #0052 ADD2 LDA ?&may
+	!&park
+	&may
+		;scan-peek JSR2 #28 NEQ ?&park
+		;scan-mv-left-node JSR2
+		#04 ;scan-emit-elem JSR2
+		( the element close parks the node as a pending source,
+		  which would make the next element open reject — close and
+		  reopen the statement instead: at phase 2 the close is the
+		  statement close (pending-kind 0 pairs no edge) and the
+		  reopen resets the source state for the second pair )
+		;scan-close JSR2
+		#03 ;scan-open-b JSR2
+	&park
 	( an ordinary element word: open the statement and park )
 	;scan-elem-beg JSR2
 	;scan-park JSR2
@@ -590,10 +610,11 @@
 	( a mid-statement directive closes the pending element first:
 	  the reference re-parses the rest of the line as new statements )
 	;scan-end-stmt JSR2
-	.c-s1 LDZ2 ;scan-k-in ;s-eq JSR2 ?&exp
-	.c-s1 LDZ2 ;scan-k-out ;s-eq JSR2 ?&exp
-	.c-s1 LDZ2 ;scan-k-di ;s-eq JSR2 ?&din
-	.c-s1 LDZ2 ;scan-k-do ;s-eq JSR2 ?&dout
+	( the word parks in c-str: word-body NUL-terminates it there )
+	;c-str ;scan-k-in ;s-eq JSR2 ?&exp
+	;c-str ;scan-k-out ;s-eq JSR2 ?&exp
+	;c-str ;scan-k-di ;s-eq JSR2 ?&din
+	;c-str ;scan-k-do ;s-eq JSR2 ?&dout
 	;scan-e-char ;scan-err JSR2
 	&exp
 		;scan-e-exp ;scan-err JSR2
@@ -709,24 +730,26 @@
 			;scan-adv JSR2
 			;scan-peek JSR2 #3e NEQ ?&emt
 			;scan-adv JSR2
-			( the ring bytes are parked in the scan's own sb before
-			  the assemble+emits: those block on send and other
-			  processes trash the shared .c-s1 zpage accumulator
-			  (and the old 1-byte c-payload cell clobbered d-top)
-			  before the slot memcpy ran )
+			( the ring bytes park in the scan's own sb at +168/+169:
+			  +166 is scan-open-b's bracket-payload cell and the
+			  element open during the assemble below would clobber
+			  the ring hi before the emits read it. The parks also
+			  precede every blocking call so the shared .c-s1
+			  accumulator (trashed by build mid-extraction once,
+			  and the old c-payload cell clobbered d-top) is safe )
 			.c-s1 LDZ2 #08 SFT2 NIP
-			;scan-sb JSR2 #0166 ADD2
+			;scan-sb JSR2 #0168 ADD2
 			STA
 			.c-s1 LDZ2 #00ff AND2 NIP
-			;scan-sb JSR2 #0167 ADD2
+			;scan-sb JSR2 #0169 ADD2
 			STA
 			#01 ;scan-assemble JSR2
 			#00 ;scan-sb JSR2 #0046 ADD2 STA
-			;scan-sb JSR2 #0166 ADD2
+			;scan-sb JSR2 #0168 ADD2
 			#01
 			#01 #03
 			;scan-emit JSR2
-			;scan-sb JSR2 #0166 ADD2
+			;scan-sb JSR2 #0168 ADD2
 			#02
 			#01 #04
 			;scan-emit JSR2
@@ -872,14 +895,17 @@
 			POP
 			( the number bytes park in the scan's own sb: the emit
 			  blocks on send and the shared zpage cells get trashed
-			  (c-payload's INC2 write also clobbers d-top) )
+			  (c-payload's INC2 write also clobbers d-top). NOTE: the
+			  vendored SFT reverses the shift-nibble semantics — #08
+			  is a right shift 8 here, which is what the hi-byte
+			  extraction needs )
 			.s-num LDZ2 #08 SFT2 NIP
-			;scan-sb JSR2 #0166 ADD2
+			;scan-sb JSR2 #0168 ADD2
 			STA
 			.s-num LDZ2 #00ff AND2 NIP
-			;scan-sb JSR2 #0167 ADD2
+			;scan-sb JSR2 #0169 ADD2
 			STA
-			;scan-sb JSR2 #0166 ADD2
+			;scan-sb JSR2 #0168 ADD2
 			#02
 			#01 #04
 			;scan-emit JSR2
@@ -933,6 +959,10 @@
 	;scan-sb JSR2 #0050 ADD2 LDA #00 SWP
 	;k-memcpy JSR2
 	POP2 POP2
+	( a move: the source comp slot clears, or the anon emit
+	  fires the COMP twice — at the node and at the comp position )
+	#00 ;scan-sb JSR2 #0048 ADD2 STA
+	#00 ;scan-sb JSR2 #0052 ADD2 STA
 	JMP2r
 
 ( flags^ -- ; emit the normalized element group: open(flags),
@@ -1018,6 +1048,7 @@
 @scan-c-word ( c^ -- f^ )
 		DUP #2d EQU ?&ok
 		DUP #2e EQU ?&ok
+		DUP #5f EQU ?&ok
 		;scan-c-alnum JSR2
 		JMP2r
 		&ok POP #01 JMP2r
@@ -1026,6 +1057,7 @@
 @scan-c-comp ( c^ -- f^ )
 		DUP #2d EQU ?&ok
 		DUP #2f EQU ?&ok
+		DUP #5f EQU ?&ok
 		;scan-c-alnum JSR2
 		JMP2r
 		&ok POP #01 JMP2r
@@ -1054,11 +1086,16 @@
 ( c^ -- ; an open bracket with a 1-byte payload: the payload rides
   the type byte )
 @scan-open-b ( c^ -- )
-	;c-payload STA
-	;c-payload ( src )
+	( the payload parks in the scan's own sb, NOT the shared
+	  zpage cell: the create inside the emit blocks, and another
+	  process trashes the cell before the slot memcpy runs — the
+	  open bracket's payload then arrives garbage at the builder )
+	;scan-sb JSR2 #0166 ADD2
+	STA
+	;scan-sb JSR2 #0166 ADD2 ( src )
 	#01 ( len )
 	#02 ( kind: open )
-	;c-payload LDA ( type: the payload )
+	;scan-sb JSR2 #0166 ADD2 LDA ( type: the payload )
 	;scan-emit JSR2
 	JMP2r
 
@@ -1097,11 +1134,14 @@
 		POP
 		;scan-adv JSR2
 		;scan-peek JSR2 #27 EQU ?&qq
-		( a backslash before anything else is literal )
+		( a backslash before anything else is literal — the
+		  peeked char stays for the loop, which re-reads it )
 		#5c ;scan-put JSR2
 		!&loop
 	&qq
-		POP
+		( the peeked char was consumed by the EQU — no POP here:
+		  a phantom pop would eat a byte of the caller's frame,
+		  one per escaped quote )
 		;scan-adv JSR2
 		#27 ;scan-put JSR2
 		!&loop
@@ -1225,10 +1265,13 @@
 		.c-s1 LDZ2 #6553 LTH2 ?&ok
 		!&rng
 		&ok
+		( acc = acc*10 + digit — plain ADD2: the SWP2 variant
+		  byte-swaps the multiplier, the same bug the ring loop
+		  had before session 12 )
 		#30 SUB
 		#00 SWP
 		.c-s1 LDZ2 #000a MUL2
-		SWP2 ADD2
+		ADD2
 		.c-s1 STZ2
 		;scan-adv JSR2
 		!&dig
@@ -1247,9 +1290,17 @@
 		.c-s1 LDZ2 #8001 LTH2 ?&fin
 		!&rng
 	&fin
-		( park the IIP )
+		( park the IIP: a negative magnitude becomes two's
+		  complement so b-snum renders the sign — STZ2: .s-num is
+		  a zero-page label and a 1-byte push; STA2 would pop a
+		  2-byte absolute address and store into the ROM image )
 		#02 ;scan-sb JSR2 #004b ADD2 STA
-		.c-s1 LDZ2 .s-num STA2
+		.c-s2 LDZ #00 EQU ?&pos
+		#0000 .c-s1 LDZ2 SUB2
+		.s-num STZ2
+		JMP2r
+		&pos
+		.c-s1 LDZ2 .s-num STZ2
 		JMP2r
 	&flt
 		POP
