@@ -21,6 +21,10 @@ import url from 'node:url';
 
 const root = path.dirname(path.dirname(url.fileURLToPath(import.meta.url)));
 fs.mkdirSync(path.join(root, 'tmp/fbpc-bench'), { recursive: true });
+// stale artifacts from earlier runs would mask pipeline failures: the
+// step checks verify existence, so the outputs must start absent
+fs.rmSync(path.join(root, 'build/fbpc/bench.json'), { force: true });
+fs.rmSync(path.join(root, 'build/fbpc/bench.tal'), { force: true });
 
 let fail = 0;
 const step = (name, ok, extra) => {
