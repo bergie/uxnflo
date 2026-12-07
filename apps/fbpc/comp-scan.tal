@@ -428,10 +428,21 @@
 	;scan-sb JSR2 #0044 ADD2 LDA ?&have
 	JMP2r
 	&have
-		;scan-assemble-end JSR2
+		( an element is pending only when words/comp/iip are parked;
+		  after scan-arrow's assemble the state is cleared — the EOL
+		  must NOT re-assemble the empty leftover )
+		;scan-sb JSR2 #0047 ADD2 LDA ?&asm
+		;scan-sb JSR2 #0048 ADD2 LDA ?&asm
+		;scan-sb JSR2 #004b ADD2 LDA ?&asm
 		;scan-close JSR2
 		#00 ;scan-sb JSR2 #0044 ADD2 STA
 		#00 ;scan-sb JSR2 #0045 ADD2 STA
+		JMP2r
+		&asm
+			;scan-assemble-end JSR2
+			;scan-close JSR2
+			#00 ;scan-sb JSR2 #0044 ADD2 STA
+			#00 ;scan-sb JSR2 #0045 ADD2 STA
 	JMP2r
 
 ( -- ; scan a word (name charset) into c-str, len in s-i, NUL-ended )
@@ -770,14 +781,14 @@
 		!&bad2
 	&n1
 		POP
-		( normalize: node = w1 )
-		;scan-mv-left-node JSR2
 		.c-s2 LDZ ?&n1a
+		( normalize: node = w1 for the statement-final comp )
+		;scan-mv-left-node JSR2
 		#04 ;scan-emit-elem JSR2
 		JMP2r
 		&n1a
-		( right = w2: shift right first, the node move would
-		  clobber the node slot )
+		( arrow: right = w2 shifts first, the node move would
+		  clobber it )
 		;scan-mv-node-right JSR2
 		;scan-mv-left-node JSR2
 		#06 ;scan-emit-elem JSR2
