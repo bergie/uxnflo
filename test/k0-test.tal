@@ -12,18 +12,30 @@
 @t-free $1
 @t-i $1
 
-( component: produce — drops its IIP, emits ints 1..3 on port 0, closes )
+( component: produce — drops its IIP, emits ints 1..3 on port 0, closes.
+  suspend-by-exit discipline: the sb holds the counter (+0), the parked
+  send IP (+2) and the resume point (+4); every would-block parks the
+  state and returns the park code, never holding VM-stack state )
 @comp-produce ( -- )
 	.k-jt-state LDZ2 JSR2
-	#0000 SWP2 STA2
+	DUP2 #0004 ADD2 LDA
+	#01 EQU ?&resume-send
+	POP POP ( the sb consumed by the resume check — the park contract
+	  requires a clean stack at every return )
+	( fresh: recv the IIP and drop it — the IIP is pre-filled, so the
+	  try succeeds immediately; a would-block parks on recv with the
+	  fresh resume point )
 	#00 .k-jt-recv LDZ2 JSR2
-	POP .k-jt-drop LDZ2 JSR2
+	DUP #00 EQU ?&park-recv
+	POP NIP .k-jt-drop LDZ2 JSR2
+	.k-jt-state LDZ2 JSR2
+	#0000 SWP2 STA2
 	&loop
 		.k-jt-state LDZ2 JSR2
 		DUP2 LDA2 #0003 LTH2 ?&go
 		POP2
 		#00 .k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: done )
 		&go
 			DUP2 LDA2 INC2 SWP2 STA2
 			.k-jt-state LDZ2 JSR2 LDA2
@@ -37,34 +49,85 @@
 			STA2
 			#00
 			.k-jt-send LDZ2 JSR2
+			DUP ?&sent
+			( would-block: park the send — the slot stays owned, the
+			  resume point records it )
+			POP
+			.k-jt-state LDZ2 JSR2
+			#0004 ADD2 #01 STA
+			#02 JMP2r ( park 2: wait-send )
+			&sent
+				POP
+				!&loop
+	&resume-send
+		POP POP ( the inherited sb from the resume check )
+		( the parked IP retries from sb+2: the send-try consumes it )
+		.k-jt-state LDZ2 JSR2
+		#0002 ADD2 LDA2
+		#00 .k-jt-send LDZ2 JSR2
+		DUP ?&resume-sent
+		( still blocked: re-park — the conn at sb+0x3f0, code 2 )
+		POP
+		.k-jt-state LDZ2 JSR2
+		#03f0 ADD2 SWP STA
+		#02 JMP2r
+		&resume-sent
+			POP
+			.k-jt-state LDZ2 JSR2
+			#0004 ADD2 #00 STA ( clear the resume point )
 			!&loop
+	&park-recv
+		POP ( the f=0 flag )
+		( the conn from the try result, parked at sb+0x3f0 )
+		.k-jt-state LDZ2 JSR2
+		#03f0 ADD2 SWP STA
+		#01 JMP2r ( park 1: wait-recv )
 
-( component: consume — stores data values into its state block, drops the rest )
+( component: consume — stores data values into its state block, drops
+  the rest. sb: count @0, values @2+2i, resume @0x30 )
 @comp-consume ( -- )
+	.k-jt-state LDZ2 JSR2
+	#0030 ADD2 LDA
+	#01 EQU ?&resume-recv
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
-		DUP #00 EQU ?&eos
-		DUP #01 EQU ?&data
-		POP .k-jt-drop LDZ2 JSR2
+		DUP #02 EQU ?&eos
+		DUP #00 EQU ?&park
+		( result: kind, ip, flag — the tests consumed only their DUP
+		  copies, so the flag itself needs its own pop )
+		POP ( the flag )
+		( park the ip at sb+0x31: STA takes the addr from the top short
+		  and the value from beneath it, so the pushed kind+ip pair and
+		  the computed address are already in the right order )
+		.k-jt-state LDZ2 JSR2 #0031 ADD2 STA
+		POP ( the kind )
+		.k-jt-state LDZ2 JSR2 #0031 ADD2 LDA
+		.k-jt-ipdata LDZ2 JSR2
+		POP
+		LDA2
+		( count++ )
+		.k-jt-state LDZ2 JSR2
+		DUP2 LDA2 INC2 SWP2 STA2
+		( store the value at sb+2+2*(count-1) )
+		.k-jt-state LDZ2 JSR2 LDA2 #0001 SUB2 #0002 MUL2
+		.k-jt-state LDZ2 JSR2 #0002 ADD2 ADD2
+		STA2
+		( drop the slot )
+		.k-jt-state LDZ2 JSR2 #0031 ADD2 LDA
+		.k-jt-drop LDZ2 JSR2
 		!&loop
-		&eos
-			POP POP
-			JMP2r
-		&data
-			POP
-			DUP STH
-			.k-jt-ipdata LDZ2 JSR2
-			POP
-			LDA2
-			.k-jt-state LDZ2 JSR2
-			DUP2 LDA2 INC2 SWP2 STA2
-			.k-jt-state LDZ2 JSR2
-			#0002 ADD2
-			.k-jt-state LDZ2 JSR2 LDA2 #0001 SUB2 #0002 MUL2 ADD2
-			STA2
-			STHr
-			.k-jt-drop LDZ2 JSR2
-			!&loop
+	&resume-recv
+		!&loop
+	&eos
+		POP ( the flag )
+		#00 JMP2r ( park 0: done )
+	&park
+		POP ( the flag )
+		.k-jt-state LDZ2 JSR2
+		#03f0 ADD2 SWP STA
+		.k-jt-state LDZ2 JSR2
+		#0030 ADD2 #01 STA
+		#01 JMP2r ( park 1: wait-recv )
 
 @g-classes =comp-produce =comp-consume
 
@@ -109,6 +172,7 @@
 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
 	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 0000 00 ( no snapshot hook, no trace ring, tracing off )
 
 @meta 00
 	"uxnflo-k0 00

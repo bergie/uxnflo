@@ -3,8 +3,10 @@
   Included by a ROM after its device-page declarations. Provides:
     - zero-page scratch + component ABI jump table (filled at init)
     - @k-reset at 0x0100: init, build from gt tables, run to quiescence, call ROM main
-    - blocking primitives create/send/recv/drop/close + ipdata/state (SPEC 3.4, 5.4)
-    - scheduler with loop-based stack save/restore (SPEC 3.9)
+    - non-blocking try-primitives create/send/recv/drop/close + ipdata/state (SPEC 3.4, 5.4)
+    - scheduler: suspend-by-exit, resume-by-sb-state — processes return
+      at block points and never hold VM-stack state across activations
+      (SPEC 3.9) — runs on the STOCK Uxn VM (no stack-device extensions)
     - contract-violation freeze (SPEC 3.6)
 
   ROM contract: a config block at the @k-cfg label — placed by each ROM
@@ -20,18 +22,27 @@
   Statuses: 00 INIT, 01 READY, 02 BLOCKED_SEND, 03 BLOCKED_RECV,
             04 BLOCKED_CREATE, 05 DONE, 06 FAILED.
 
+  Process contract (suspend-by-exit): the entry returns ONE byte —
+  the park code: 0 done, 1 wait-recv, 2 wait-send, 3 wait-arena —
+  with the wait conn parked at sb+0x3f0. The scheduler pops the code,
+  marks the process (DONE / BLOCKED + wait-conn, registering on the
+  conn for the wake), and re-enters the entry when the wait resolves.
+  The resume point and all in-flight state live in the process's own
+  state block; nothing survives on the VM stacks.
+
   Config block layout (@k-cfg):
     +00 gt-nodes* +02 gt-edges* +04 gt-iips* +06 gt-names* +08 gt-data*
     +0a class-table* +0c main* +0e meta*
     +10 k-pcbs* +12 k-conn* +14 k-arrays* +16 k-arena*
 
   PCB stride 0x610: +00 entry* +02 status +03 wait-conn +04 wait-arg
-    +05 wst-len +06 rst-len +09 state $400 +409 wst-img $100 +509 rst-img $100
+    +09 state $400 (the process's own sb; +3f0 = park-conn)
   Connection stride 0x10: +00 head +01 count +02 cap +03 closed
     +04 blocked-recv-pid +05 blocked-send-pid +06 ring $8
   IP slot stride 0x104: +00 owner +01 kind +02 type +03 len +04 payload $100
-  k-arrays layout: +00 outcnt $8 +08 incnt $8 +10 obase $8 +18 ibase $8
-    +20 outconn $40 +60 inconn $40 )
+  k-arrays layout (as k-build writes it): +10 port-count $10 (outcnt|incnt
+    per node, prefix-built), +20 obase $8, +30 ibase $8, +40 outconn $40,
+    +60 inconn $40; the first $10 bytes are unused scratch )
 
 |0010 @k-jt-create $2
 @k-jt-send $2
@@ -55,6 +66,7 @@
 @k-t $1
 @k-t2 $1
 @k-t3 $1
+@k-w $1
 @k-c $1
 @k-s1 $2
 @k-s2 $2
@@ -76,9 +88,9 @@
 	( metadata pointer from config )
 	;k-cfg #000e ADD2 LDA2 #06 DEO2
 	( fill the component ABI jump table )
-	;k-create .k-jt-create STZ2
-	;k-send .k-jt-send STZ2
-	;k-recv .k-jt-recv STZ2
+	;k-create-try .k-jt-create STZ2
+	;k-send-try .k-jt-send STZ2
+	;k-recv-try .k-jt-recv STZ2
 	;k-drop .k-jt-drop STZ2
 	;k-close .k-jt-close STZ2
 	;k-ipdata .k-jt-ipdata STZ2
@@ -125,12 +137,11 @@
 @k-freeze ( -- ; contract violation: halt network, set VM status, SPEC 3.6 )
 	#7f ;k-trace JSR2
 	#01 .System/state DEO
-	#00 .System/wst DEO
-	#00 .System/rst DEO
 	!k-post
 
 @k-init ( -- )
-	( port maps default unmapped = 0xff; connection blocked fields = 0xff )
+	( port maps default unmapped = 0xff; connection blocked fields = 0xff;
+	  process sb park markers (sb+0x3f0) = 0 )
 	#00 .k-i STZ
 	&om
 		.k-i LDZ #40 LTH ?&omb !&omd
@@ -157,6 +168,15 @@
 			.k-i LDZ INC .k-i STZ
 			!&am
 		&amd
+	#00 .k-i STZ
+	&pm
+		.k-i LDZ .k-nc LDZ LTH ?&pmb !&pmd
+		&pmb
+			#00 .k-p-pcbs LDZ2 .k-i LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
+			#0409 ADD2 STA
+			.k-i LDZ INC .k-i STZ
+			!&pm
+		&pmd
 	JMP2r
 
 @k-nop ( -- )

@@ -1,150 +1,195 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
-( uxnflo K0: component ABI primitives (SPEC 3.4, 5.4): create, send. )
+( uxnflo K0: component ABI primitives (SPEC 3.4, 5.4) — non-blocking
+  try-operations. A process never blocks in-flight: on a would-block it
+  parks (stores its resume point in its own state block, pushes the
+  park code and the wait conn, and returns with an empty stack
+  otherwise); the scheduler marks it BLOCKED and re-enters its entry
+  when the wait resolves. The park convention per SPEC 3.4:
+    entry return: [park-code] or [park-conn, park-code]
+    codes: 0 done, 1 wait-recv, 2 wait-send, 3 wait-arena
+  the wait conn is also parked at sb+0x3f0 for the kernel's wake
+  registration (the sb tail: no component state lives that high). )
 
-@k-create ( len kind type -- ip )
-	&try
-		( args are popped on every (re)entry: the block path re-pushes
-		  them onto the saved WST image, since zero-page scratch is
-		  clobbered by other processes while this one is suspended )
-		.k-t STZ ( type )
-		.k-t2 STZ ( kind )
-		.k-t3 STZ ( len )
-		#00 .k-i STZ
-		&scan
-			.k-i LDZ #10 LTH ?&scb !&block
-			&scb
-				.k-p-arena LDZ2 .k-i LDZ #00 SWP #0104 MUL2 ADD2
-				DUP2 LDA #ff EQU ?&got
-				POP2
-				.k-i LDZ INC .k-i STZ
-				!&scan
-			&got
-				.k-s1 STZ2
-				.k-cur LDZ .k-s1 LDZ2 STA
-				.k-t2 LDZ .k-s1 LDZ2 INC2 STA
-				.k-t LDZ .k-s1 LDZ2 INC2 INC2 STA
-				.k-t3 LDZ .k-s1 LDZ2 INC2 INC2 INC2 STA
-				.k-i LDZ
-				JMP2r
-		&block
-			;k-create/retry STH2
-			( re-push the args so the resumed &try re-reads them )
-			.k-t3 LDZ .k-t2 LDZ .k-t LDZ
-			#00 .k-i STZ
-			&sw
-				.System/wst DEI ?&swb !&swd
-				&swb
-					.k-cpcb LDZ2 #0409 ADD2 .k-i LDZ #00 SWP ADD2 STA
-					.k-i LDZ INC .k-i STZ
-					!&sw
-				&swd
-			( record saved WST depth )
-			.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 STA
-			#00 .k-i STZ
-			&sr
-				.System/rst DEI ?&srb !&srd
-				&srb
-					STHr
-					.k-cpcb LDZ2 #0509 ADD2 .k-i LDZ #00 SWP ADD2 STA
-					.k-i LDZ INC .k-i STZ
-					!&sr
-				&srd
-			( record saved RST depth )
-			.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 STA
-			#00 .System/wst DEO
-			#00 .System/rst DEO
-			#04 .k-cpcb LDZ2 INC2 INC2 STA
-			#ff .k-cpcb LDZ2 INC2 INC2 INC2 STA
-			.k-cur LDZ INC #0f AND .k-scan STZ
-			!k-scanloop
-		&retry
-			!&try
+@k-create-try ( len kind type -- ip|ff )
+	.k-t STZ ( type )
+	.k-t2 STZ ( kind )
+	.k-t3 STZ ( len )
+	( the arena scan parks in k-w — k-i belongs to the sweep )
+	#00 .k-w STZ
+	&scan
+		.k-w LDZ #10 LTH ?&scb !&full
+		&scb
+			.k-p-arena LDZ2 .k-w LDZ #00 SWP #0104 MUL2 ADD2
+			DUP2 LDA #ff EQU ?&got
+			POP2
+			.k-w LDZ INC .k-w STZ
+			!&scan
+		&got
+			.k-s1 STZ2
+			.k-cur LDZ .k-s1 LDZ2 STA
+			.k-t2 LDZ .k-s1 LDZ2 INC2 STA
+			.k-t LDZ .k-s1 LDZ2 INC2 INC2 STA
+			.k-t3 LDZ .k-s1 LDZ2 INC2 INC2 INC2 STA
+			.k-w LDZ
+			JMP2r
+		&full
+			#ff
+			JMP2r
 
-@k-send ( ip port -- )
-	&try
-		( args are popped on every (re)entry: the block path re-pushes
-		  them onto the saved WST image, since zero-page scratch is
-		  clobbered by other processes while this one is suspended )
-		.k-t2 STZ ( port )
-		.k-t STZ ( ip )
-		( port must be within the node's mapped out-count, else the
-		  obase+port index would alias the next node's out-conn slot )
-		.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA ( outcnt )
-		.k-t2 LDZ SWP LTH ?&pok !k-freeze
-		&pok
-		( conn = outconn[ obase[ cur ] + port ] )
-		.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
-		.k-t2 LDZ ADD
-		#00 SWP .k-p-arrays LDZ2 #0040 ADD2 ADD2 LDA
-		.k-c STZ
-		.k-c LDZ #1f LTH ?&cok !k-freeze
-		&cok
-			.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
-			.k-s1 LDZ2 INC2 LDA
-			.k-s1 LDZ2 INC2 INC2 LDA LTH ?&push !&block
-			&push
-				( tail = ( head + count ) mod cap )
-				.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 LDA ADD
-				.k-s1 LDZ2 INC2 INC2 LDA ;k-mod JSR2 .k-t2 STZ
-				.k-t LDZ .k-s1 LDZ2 #0006 ADD2 .k-t2 LDZ #00 SWP ADD2 STA
-				( count++ )
-				.k-s1 LDZ2 INC2 LDA INC .k-s1 LDZ2 INC2 STA
-				( kernel owns the IP in flight )
-				#fe .k-t LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 STA
-				( wake a blocked receiver )
-				.k-s1 LDZ2 #0004 ADD2 LDA
-				DUP #ff EQU ?&waked
-				#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
-				#ff .k-s1 LDZ2 #0004 ADD2 STA
-				!&wkd
-				&waked POP
-				&wkd
-				( trace: send complete; slot into k-t3 for the recorder )
-				.k-t LDZ .k-t3 STZ
-				#00 ;k-trace JSR2
-				JMP2r
-			&block
-				;k-send/retry STH2
-				( re-push the args so the resumed &try re-reads them )
-				.k-t LDZ .k-t2 LDZ
-				#00 .k-i STZ
-				&sw
-					.System/wst DEI ?&swb !&swd
-					&swb
-						.k-cpcb LDZ2 #0409 ADD2 .k-i LDZ #00 SWP ADD2 STA
-						.k-i LDZ INC .k-i STZ
-						!&sw
-					&swd
-				( record saved WST depth )
-				.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 STA
-				#00 .k-i STZ
-				&sr
-					.System/rst DEI ?&srb !&srd
-					&srb
-						STHr
-						.k-cpcb LDZ2 #0509 ADD2 .k-i LDZ #00 SWP ADD2 STA
-						.k-i LDZ INC .k-i STZ
-						!&sr
-					&srd
-				( record saved RST depth )
-				.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 STA
-				#00 .System/wst DEO
-				#00 .System/rst DEO
-				#02 .k-cpcb LDZ2 INC2 INC2 STA
-				.k-c LDZ .k-cpcb LDZ2 INC2 INC2 INC2 STA
-				.k-t LDZ .k-cpcb LDZ2 #0004 ADD2 STA
-				( register on the connection so a pop can wake us )
-				.k-cur LDZ .k-s1 LDZ2 #0005 ADD2 STA
-				( trace: send blocked; port into k-t for the recorder )
-				( the slot into k-t3 for the recorder, the port into k-t )
-				.k-t LDZ .k-t3 STZ
-				.k-t2 LDZ .k-t STZ
-				#31 ;k-trace JSR2
-				.k-cur LDZ INC #0f AND .k-scan STZ
-				!k-scanloop
-			&retry
-				.k-cpcb LDZ2 INC2 INC2 INC2 LDA .k-c STZ
-				.k-cpcb LDZ2 #0004 ADD2 LDA .k-t STZ
-				!&try
+@k-send-try ( ip port -- f|f conn )
+	( f 1 = sent (the kernel owns the IP); f 0 = would-block, the
+	  conn follows and the caller keeps IP ownership )
+	.k-t2 STZ ( port )
+	.k-t STZ ( ip )
+	( port must be within the node's mapped out-count, else the
+	  obase+port index would alias the next node's out-conn slot )
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA ( outcnt )
+	.k-t2 LDZ SWP LTH ?&pok !k-freeze
+	&pok
+	( conn = outconn[ obase[ cur ] + port ] )
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
+	.k-t2 LDZ ADD
+	#00 SWP .k-p-arrays LDZ2 #0040 ADD2 ADD2 LDA
+	.k-c STZ
+	.k-c LDZ #1f LTH ?&cok !k-freeze
+	&cok
+		.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
+		.k-s1 LDZ2 INC2 LDA
+		.k-s1 LDZ2 INC2 INC2 LDA LTH ?&push
+		( would-block: the conn for the caller's park )
+		.k-c LDZ
+		#00
+		JMP2r
+		&push
+			( tail = ( head + count ) mod cap )
+			.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 LDA ADD
+			.k-s1 LDZ2 INC2 INC2 LDA ;k-mod JSR2 .k-t2 STZ
+			.k-t LDZ .k-s1 LDZ2 #0006 ADD2 .k-t2 LDZ #00 SWP ADD2 STA
+			( count++ )
+			.k-s1 LDZ2 INC2 LDA INC .k-s1 LDZ2 INC2 STA
+			( kernel owns the IP in flight )
+			#fe .k-t LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 STA
+			( wake a blocked receiver )
+			.k-s1 LDZ2 #0004 ADD2 LDA
+			DUP #ff EQU ?&waked
+			#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
+			#ff .k-s1 LDZ2 #0004 ADD2 STA
+			!&wkd
+			&waked POP
+			&wkd
+			( trace: send complete; slot into k-t3 for the recorder )
+			.k-t LDZ .k-t3 STZ
+			#00 ;k-trace JSR2
+			#01
+			JMP2r
 
-~src/k-abi2.tal
+@k-recv-try ( port -- f|f conn|f ip kind )
+	( f 0 = empty, the conn follows (park recv); f 2 = eos (conn
+	  closed + empty); f 1 = an IP arrived: ip and kind follow )
+	.k-t STZ
+	( conn = inconn[ ibase[ cur ] + port ] )
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0030 ADD2 ADD2 LDA
+	.k-t LDZ ADD
+	#00 SWP .k-p-arrays LDZ2 #0060 ADD2 ADD2 LDA
+	.k-c STZ
+	.k-c LDZ #1f LTH ?&cok !k-freeze
+	&cok
+		.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
+		.k-s1 LDZ2 INC2 LDA ?&take
+		( empty: closed? )
+		.k-s1 LDZ2 INC2 INC2 INC2 LDA ?&eos
+		( open + empty: park recv )
+		.k-c LDZ
+		#00
+		JMP2r
+		&eos
+			#02
+			JMP2r
+		&take
+			( ip = ring[ head ] )
+			.k-s1 LDZ2 LDA #00 SWP
+			.k-s1 LDZ2 #0006 ADD2 ADD2 LDA
+			.k-t3 STZ
+			( head = ( head + 1 ) mod cap )
+			.k-s1 LDZ2 LDA INC
+			.k-s1 LDZ2 INC2 INC2 LDA ;k-mod JSR2
+			.k-s1 LDZ2 STA
+			( count-- )
+			.k-s1 LDZ2 INC2 LDA #01 SUB .k-s1 LDZ2 INC2 STA
+			( wake a blocked sender )
+			.k-s1 LDZ2 #0005 ADD2 LDA
+			DUP #ff EQU ?&wks
+			#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
+			#ff .k-s1 LDZ2 #0005 ADD2 STA
+			!&wkd
+			&wks POP
+			&wkd
+			( owner = cur )
+			.k-cur LDZ .k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 STA
+			( the result order: kind, ip, flag — the caller branches
+			  on the top byte, and the ip sits directly beneath the
+			  flag for NIP/STH patterns: ipdata and drop take the
+			  ip as the top byte )
+			.k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 LDA
+			.k-t3 LDZ
+			#01
+			JMP2r
+
+@k-drop ( ip -- )
+	( free the slot: owner = 0xff. The value byte must sit exactly
+	  three bytes below the address at STA time, so the address is
+	  stashed on the return stack while the value is placed. )
+	#00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+	STH2
+	#ff
+	STH2r
+	STA
+	( wake every arena-parked process: a slot freed )
+	#00 .k-w STZ
+	&w
+		.k-w LDZ .k-nc LDZ LTH ?&wb !&wd
+		&wb
+			.k-p-pcbs LDZ2 .k-w LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
+			INC2 INC2 LDA #04 EQU ?&wset !&wnext
+			&wset
+				.k-p-pcbs LDZ2 .k-w LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
+				INC2 INC2
+				STH2 #01 STH2r STA
+			&wnext
+				.k-w LDZ INC .k-w STZ
+				!&w
+		&wd
+	JMP2r
+
+@k-close ( port -- )
+	.k-t STZ
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
+	.k-t LDZ ADD
+	#00 SWP .k-p-arrays LDZ2 #0040 ADD2 ADD2 LDA
+	.k-c STZ
+	( closing an unmapped out-port is a no-op: nothing downstream )
+	.k-c LDZ #1f LTH ?&close-ok
+	JMP2r
+	&close-ok
+	.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
+	#01 .k-s1 LDZ2 INC2 INC2 INC2 STA
+	( wake a parked receiver only if nothing is buffered )
+	.k-s1 LDZ2 INC2 LDA ?&done
+	.k-s1 LDZ2 #0004 ADD2 LDA
+	DUP #ff EQU ?&done
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
+	#ff .k-s1 LDZ2 #0004 ADD2 STA
+	&done
+	JMP2r
+
+@k-ipdata ( ip -- addr len )
+	#00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+	DUP2 #0004 ADD2
+	SWP2 INC2 INC2 INC2 LDA
+	JMP2r
+
+@k-state ( -- addr )
+	.k-cpcb LDZ2 #0009 ADD2
+	JMP2r
+
+~src/k-poll.tal

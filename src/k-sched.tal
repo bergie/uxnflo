@@ -1,5 +1,10 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
-( uxnflo K0: scheduler with loop-based stack save/restore (SPEC 3.9). )
+( uxnflo K0: scheduler — suspend-by-exit, resume-by-entry (SPEC 3.9,
+  stock-uxn revision). A process never blocks in-flight: it returns
+  from its entry with the park code on the stack (0 done, 1 recv, 2
+  send, 3 arena; the conn parked at sb+0x3f0), and the kernel marks it
+  and re-enters the entry when the wait resolves. No VM-stack
+  save/restore; runs on the stock Uxn VM. )
 
 @k-sched ( -- ; runs processes round-robin to quiescence )
 	#00 .k-scan STZ
@@ -22,7 +27,7 @@
 			.k-cpcb LDZ2 INC2 INC2 LDA
 			DUP #00 EQU ?&isinit
 			DUP #01 EQU ?&resume
-			DUP #04 EQU ?&isbcreate
+			( 2/3/4 BLOCKED: woken by conn events; 5 DONE: finished )
 			POP !&next
 			&isinit
 				POP
@@ -33,67 +38,70 @@
 				#0d ;k-trace JSR2
 				.k-cpcb LDZ2 LDA2 JSR2
 			&afterrun
-				( a process returned: mark DONE, check for leaks )
-				#00 .System/wst DEO
-				#05 .k-cpcb LDZ2 INC2 INC2 STA
-				( trace: activation end; load 0 )
-				.k-tick LDZ2 INC2 .k-tick STZ2
-				#00 .k-t STZ
-				#0e ;k-trace JSR2
-				#00 .k-t2 STZ
-				&lk
-					.k-t2 LDZ #10 LTH ?&lkb !&scan
-					&lkb
-						.k-t2 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 LDA
-						.k-cur LDZ EQU ?&viol
-						.k-t2 LDZ INC .k-t2 STZ
-						!&lk
-				&viol !k-freeze
-			&isbcreate
-				( runnable only when a free slot exists; the status byte
-				  is still on the stack, so it must be popped before the
-				  shared &next, else every pass leaks a byte )
-				#00 .k-t2 STZ
-				&fs
-					.k-t2 LDZ #10 LTH ?&fsb !&fse
-					&fsb
-						.k-t2 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 LDA
-						#ff EQU ?&fsgo
-						.k-t2 LDZ INC .k-t2 STZ
-						!&fs
-				&fse POP !&next
-				&fsgo !&resume
+				( the process returned with the park code on the stack:
+				  0 done; 1 recv / 2 send with the conn parked at
+				  sb+0x3f0 (cpcb+0x3f9); 3 arena. A DONE return while
+				  still owning arena slots is an IP leak (SPEC 3.6);
+				  parking with an owned IP is legal — the slot retries
+				  on resume )
+				#00 EQU ?&park-done
+				#01 EQU ?&park-recv
+				#02 EQU ?&park-send
+				#03 EQU ?&park-arena
+				!&next
+				&park-done
+					( the IP-leak check: no arena slot may still be owned )
+					#00 .k-t2 STZ
+					&lk
+						.k-t2 LDZ #10 LTH ?&lkb !&lkdone
+						&lkb
+							.k-t2 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 LDA
+							.k-cur LDZ EQU ?&viol
+							.k-t2 LDZ INC .k-t2 STZ
+							!&lk
+					&viol !k-freeze
+					&lkdone
+					#05 .k-cpcb LDZ2 INC2 INC2 STA
+					( trace: activation end; load 0 )
+					.k-tick LDZ2 INC2 .k-tick STZ2
+					#00 .k-t STZ
+					#0e ;k-trace JSR2
+					!&next
+				&park-recv
+					( wait-conn = the parked conn at sb+0x3f0 = cpcb+0x3f9 )
+					.k-cpcb LDZ2 #03f9 ADD2 LDA
+					.k-cpcb LDZ2 INC2 INC2 INC2 STA
+					( blk-recv[conn] = pid )
+					.k-cpcb LDZ2 INC2 INC2 INC2 LDA
+					#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 #0004 ADD2
+					.k-cur LDZ SWP STA
+					POP ( the conn: consumed into wait-conn + the registration )
+					#03 .k-cpcb LDZ2 INC2 INC2 STA
+					( trace: recv park )
+					#32 ;k-trace JSR2
+					.k-cur LDZ INC #0f AND .k-scan STZ
+					!&next
+				&park-send
+					.k-cpcb LDZ2 #03f9 ADD2 LDA
+					.k-cpcb LDZ2 INC2 INC2 INC2 STA
+					.k-cpcb LDZ2 INC2 INC2 INC2 LDA
+					#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 #0005 ADD2
+					.k-cur LDZ SWP STA
+					POP ( the conn )
+					#02 .k-cpcb LDZ2 INC2 INC2 STA
+					#31 ;k-trace JSR2
+					.k-cur LDZ INC #0f AND .k-scan STZ
+					!&next
+				&park-arena
+					#04 .k-cpcb LDZ2 INC2 INC2 STA
+					!&next
 			&resume
-				( consume the status byte, then restore the saved context )
-				POP
-				( trace: activation begin; load 1 )
+				( re-enter: trace, then call the entry )
 				.k-tick LDZ2 INC2 .k-tick STZ2
 				#01 .k-t STZ
 				#0d ;k-trace JSR2
-				( restore WST: push img[ len-1-i ] for i = 0..len-1 )
-				#00 .k-i STZ
-				&rw
-					.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA LTH ?&rwb !&rwd
-					&rwb
-						( index via the RS so it never interleaves with restored values )
-						.k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 LDA #01 SUB .k-i LDZ SUB
-						#00 SWP STH2
-						.k-cpcb LDZ2 #0409 ADD2
-						STH2r ADD2 LDA
-						.k-i LDZ INC .k-i STZ
-						!&rw
-					&rwd
-				( restore RST: push img[ len-1-i ] for i = 0..len-1 )
-				#00 .k-i STZ
-				&rr
-					.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 LDA LTH ?&rrb !&rrd
-					&rrb
-						.k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 LDA #01 SUB .k-i LDZ SUB
-						#00 SWP .k-cpcb LDZ2 #0509 ADD2 ADD2 LDA STH
-						.k-i LDZ INC .k-i STZ
-						!&rr
-					&rrd
-				JMP2r
+				.k-cpcb LDZ2 LDA2 JSR2
+				!&afterrun
 			&next
 				.k-i LDZ INC .k-i STZ
 				!&try
@@ -107,10 +115,6 @@
 				&qsb
 					.k-t2 LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 LDA
 					DUP #01 EQU ?&qrun
-					( BLOCKED_CREATE is resumed by the sweep's &isbcreate — it
-					  must not restart the sweep here or the scheduler spins
-					  forever when the arena is full: try skips it, exh qruns
-					  it, try skips it again, ad infinitum )
 					POP
 					.k-t2 LDZ INC .k-t2 STZ
 					!&qsc
@@ -120,9 +124,8 @@
 					.k-t2 LDZ .k-scan STZ
 					!k-scanloop
 				&qdone
-			( truly quiescent: the RST may hold stale frames from blocked
-			  processes' saved images, so jump — do not return.
-			  Derive the next sweep start from the last dispatched pid. )
+			( truly quiescent: derive the next sweep start from the last
+			  dispatched pid and post )
 			.k-cur LDZ INC #0f AND .k-scan STZ
 			!k-post
 
