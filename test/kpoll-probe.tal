@@ -7,84 +7,105 @@
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
 ~src/kernel.tal
+~src/k1/sb-util.tal
 ~test/tap.tal
 
 @t-csb $2
 
 ( component: producer — echoes its IIP payload as one data IP on port 0,
-  then closes )
+  then closes. Try/park discipline: the sb holds the resume id at
+  sb+0x38, the out slot at sb+0x3a and the IIP slot at sb+0x3b )
 @comp-produce ( -- )
+	#0038 pk-ld #02 EQU ?&retry-send
+	( fresh: recv the IIP — [kind, ip, flag] )
 	#00 .k-jt-recv LDZ2 JSR2
-	POP
-	DUP STH
+	DUP #00 EQU ?&park-recv
+	POP ( the flag )
+	( park the IIP slot; drop the kind )
+	.k-jt-state LDZ2 JSR2 #003b ADD2 STA
+	POP ( the kind )
+	( copy the 2-byte IIP payload into a fresh slot )
+	#003b pk-ld
 	.k-jt-ipdata LDZ2 JSR2
-	POP
+	POP ( the len )
+	STH2 ( the src parked on the return stack )
 	#02 #01 #02 .k-jt-create LDZ2 JSR2
-	STH
-	STHkr
-	#00 SWP
-	#0104 MUL2
-	.k-p-arena LDZ2 ADD2
-	#0004 ADD2
-	#0002
-	;k-memcpy JSR2
+	#003a pk-st ( the out slot parked )
+	#003a pk-ld #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 #0004 ADD2
+	STH2r
+	SWP2 ( memcpy wants src beneath dst )
+	#0002 ;k-memcpy JSR2
 	POP2 POP2
-	STHr
-	#00
-	.k-jt-send LDZ2 JSR2
+	( the IIP slot is done )
+	#003b pk-ld .k-jt-drop LDZ2 JSR2
+	&send
+		#003a pk-ld
+		#00
+		.k-jt-send LDZ2 JSR2
+		DUP ?&sent
+		POP ( the flag=0: the conn follows )
+		pk-send-park ( ends the activation, park 2 )
+		&sent
+			POP ( the flag )
 	#00 .k-jt-close LDZ2 JSR2
-	STHr
-	.k-jt-drop LDZ2 JSR2
-	JMP2r
+	#00 JMP2r ( park 0: done )
+	&retry-send
+		!&send
+	&park-recv
+		POP ( the flag=0: the conn follows )
+		pk-recv-park ( ends the activation, park 1 )
 
 ( component: poller — drains ports 0 and 2 via k-poll, masking each port's
   stream once recv reports its end, storing values to the state block.
-  State: +0 dead mask +1 count +2.. received value shorts )
+  State: +0 dead mask +1 count +2.. received value shorts; the resume id
+  at sb+0x38 (0 fresh, 1 recv-retry — the loop is idempotent) )
 @comp-poller ( -- )
+	#0038 pk-ld #01 EQU ?&resume
 	&loop
-		.k-jt-state LDZ2 JSR2 LDA
+		#0000 pk-ld
 		.k-jt-poll LDZ2 JSR2
 		#00 EQU ?&done
-		STH
+		STH ( the port on the return stack )
 		STHkr .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&data
-		POP POP
-		( stream end: mark this port dead )
+		DUP #00 EQU ?&park-port
+		POP ( the flag=2: the stream ended — mark the port dead )
 		STHr
 		DUP #02 EQU ?&dead2
 		POP
-		.k-jt-state LDZ2 JSR2 LDA #01 ORA
-		.k-jt-state LDZ2 JSR2
-		STA
+		#0000 pk-ld #01 ORA #0000 pk-st
 		!&loop
 		&dead2
 			POP
-			.k-jt-state LDZ2 JSR2 LDA #04 ORA
-			.k-jt-state LDZ2 JSR2
-			STA
+			#0000 pk-ld #04 ORA #0000 pk-st
 			!&loop
 		&data
-			POP
-			DUP STH
+			POP ( the flag )
+			( park the ip; the port stays on the return stack )
+			.k-jt-state LDZ2 JSR2 #003a ADD2 STA
+			POP ( the kind )
+			#003a pk-ld
 			.k-jt-ipdata LDZ2 JSR2
 			POP
 			LDA2
-			( append: slot = sb+2 + count*2, then count++ )
-			.k-jt-state LDZ2 JSR2 #0001 ADD2 LDA
-			#00 SWP
-			#0002 MUL2
+			( append: addr = sb+2 + count*2, then count++ )
+			#0001 pk-ld #00 SWP #0002 MUL2
 			.k-jt-state LDZ2 JSR2 #0002 ADD2 ADD2
 			STA2
-			.k-jt-state LDZ2 JSR2 #0001 ADD2 LDA INC
-			.k-jt-state LDZ2 JSR2 #0001 ADD2
-			STA
-			STHr
-			.k-jt-drop LDZ2 JSR2
+			#0001 pk-ld INC #0001 pk-st
+			( drop the slot and the port byte )
+			#003a pk-ld .k-jt-drop LDZ2 JSR2
 			POPr
 			!&loop
+		&park-port
+			POPr ( the port — the return stack must be frame-aligned )
+			POP ( the flag=0: the conn follows )
+			pk-recv-park ( ends the activation, park 1 )
+	&resume
+		!&loop
 	&done
 		POP
-		JMP2r
+		#00 JMP2r ( park 0: done )
 
 @g-classes =comp-produce =comp-poller =comp-produce
 
