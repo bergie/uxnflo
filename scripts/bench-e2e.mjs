@@ -42,13 +42,15 @@ const variant = (tool, mainRel, graphRel, inPath, outPath) => {
 };
 
 const runRom = async (tal, workDir, maxCycles) => {
+  const t0 = Date.now();
   const a = await assemble(path.relative(root, tal), { engine: 'js' });
-  if (!a.ok) return { asm: a };
+  if (!a.ok) return { asm: a, wallMs: Date.now() - t0 };
   const m = createMachine({ workDir, strict: true });
   m.uxn.setSymbols(a.symbols);
   m.loadRom(new Uint8Array(fs.readFileSync(a.romPath)));
   const res = await m.uxn.evalVector(0x0100, maxCycles);
-  return { asm: a, m, res, stderr: m.console.drainOutput().stderr };
+  const wallMs = Date.now() - t0;
+  return { asm: a, m, res, wallMs, stderr: m.console.drainOutput().stderr };
 };
 
 // ---- phase 1: fbpc compiles the .fbp graph --------------------------
@@ -57,7 +59,7 @@ const runRom = async (tal, workDir, maxCycles) => {
     'benchmark/uxnflo/graph.fbp', 'build/fbpc/bench.json');
   const r = await runRom(tal, root, 20000000);
   step('fbpc', r.res?.ok && fs.existsSync(path.join(root, 'build/fbpc/bench.json')),
-    `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    `wall=${r.wallMs}ms cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
   if (fail) process.exit(1);
 }
 
@@ -67,7 +69,7 @@ const runRom = async (tal, workDir, maxCycles) => {
     'build/fbpc/bench.json', 'build/fbpc/bench.tal');
   const r = await runRom(tal, root, 20000000);
   step('graphc', r.res?.ok && fs.existsSync(path.join(root, 'build/fbpc/bench.tal')),
-    `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    `wall=${r.wallMs}ms cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
   if (fail) process.exit(1);
 }
 
@@ -181,7 +183,7 @@ fs.writeFileSync(mainTal, lines.join('\n') + '\n');
     else if (e.type === 'stack-leak') { leaked++; taps.push(`not ok - stack leak`); }
   }
   const ok = r.res.ok && !fail;
-  step('link+run', r.res.ok, `cycles=${r.res.cycleCount}${r.res.fault ? ' fault=' + r.res.fault : ''}${stderr ? ' stderr=' + stderr.slice(0, 60) : ''}`);
+  step('link+run', r.res.ok, `wall=${r.wallMs}ms cycles=${r.res.cycleCount}${r.res.fault ? ' fault=' + r.res.fault : ''}${stderr ? ' stderr=' + stderr.slice(0, 60) : ''}`);
   console.log('TAP:', taps.join(' | ') || '(empty)');
   console.log(`assertions: ${passed} passed, ${leaked} leaks (baseline: 11 pass, 0 leaks)`);
   if (passed < 11 || leaked > 0 || !r.res.ok) fail = 1;

@@ -413,3 +413,19 @@ BASELINE arm authored total        2215    9555    14639   58604
 ```
 
 The graph source is 2.75× cheaper in tokens as .fbp (176 vs 484) and 3× in lines — but the graph is a small fraction of total authored size in both arms (the shared components dominate: 8K tokens). The real H4 signal is not the initial size but the §8 change-experiment diffs, which the .fbp form should compress much harder (a rewiring is an edge line, not a hex-table recount). Caveat recorded for results.md: artifact token counts measure the artifact, not the authoring session — the transcript/tool-call counts from the authoring sessions (README §5 context accounting) are the true effort measure.
+
+### Session 15 metrics — authoring-cost per arm, from the session transcript
+
+`scripts/session-metrics.mjs` reads the pi session transcript (JSONL with per-turn provider usage) and splits at the first write of the arm's graph source — everything after is arm authoring, everything before is toolchain/platform work that amortizes across all graphs. The bench-e2e phases also report wall-clock ms per phase now.
+
+This session's numbers (glm-5.3-flash, reasoning high; 3 compactions — input tokens are cumulative billed context, undercounting prior context after each reset):
+
+```
+slice                 turns   toolCalls  in-tokens  out+reason  api-time  cost
+toolchain (pre)         1643       1631    8585.2k     3680.9k   9h55m   $16.72
+arm authoring (post)      81         79      48.3k       61.4k   0h15m    $1.64
+```
+
+The per-graph authoring cost with the pipeline: **81 turns, ~109k tokens total, ~15 minutes of API time, $1.64** — against the toolchain's 1.6k turns/$16.72 (amortizable across every graph the pipeline ever compiles). For the benchmark's H4 ledger: the arm slice's authoring cost is 5% of this session's total; the other 95% built and debugged the tools that make the next graph cheap. The baseline arm's own session numbers need the same treatment from its transcript when its authoring session is recorded.
+
+Compile+run wall times for the record (JS VM, this host): fbpc 77ms, graphc 174ms, bench ROM link+run 115ms — the 5M-cycle benchmark run completes in ~115ms of wall time.
