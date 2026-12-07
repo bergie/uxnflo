@@ -60,6 +60,7 @@ check: $(DRIF) probe-include
 # per-suite fixture resets. Needs Node; no npm — the harness is vendored.
 test:
 	node scripts/run-tests.mjs
+	node scripts/fbpc-check-goldens.mjs
 
 # Module discipline (app.md §8): every .tal module under src/ and lib/
 # stays under 200 non-blank lines; entry points and test suites warn only.
