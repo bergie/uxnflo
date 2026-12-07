@@ -7,17 +7,32 @@
   sb+0x90..0x95. )
 
 @comp-clock ( -- )
+	pk-send-resume
+	#0038 pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&eos
+		POP ( the flag=1: [kind, ip] )
+		SWP ( the kind on top, as the bodies expect )
 		DUP #01 EQU ?&req
-		( kind 00 = end of stream )
-		POP POP
+		POP POP !k-freeze
+	&eos
+		POP ( the flag )
 		#00 .k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: done )
+	&park
+		POP ( the flag=0: the conn follows )
+		pk-recv-park
+	&resume
+		!&loop
 	&req
 		POP .k-jt-drop LDZ2 JSR2
 		;clock-emit JSR2
+		#00 EQU ?&ab ( the reply send blocked: park code 2 )
 		!&loop
+	&ab
+		#02 JMP2r
 
 ( -- ; format Datetime into sb+0x00 and send it on port 0 )
 @clock-emit ( -- )
@@ -72,7 +87,7 @@
 	#11 SWP
 	;clock-dig2 JSR2
 	#13 #5a ;clock-put JSR2
-	( send as one data IP on port 0 )
+	( send as one data IP on port 0; done^ returned to the caller )
 	.k-jt-state LDZ2 JSR2
 	#14
 	#00

@@ -11,15 +11,45 @@
   stack immediately; the working stack stays short-aligned. )
 
 @comp-idxwrite ( -- )
+	pk-send-resume
+	( the continuation: the rebuild's reply drain after a retried send )
+	#0039 pk-ld ?&resume-rd
+	#0038 pk-ld
+	DUP #03 EQU ?&resume-ropen
+	DUP #04 EQU ?&resume-rd
+	#01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&data
+		DUP #00 EQU ?&park
 		DUP #03 EQU ?&eos
-		( kind 00 = poison pill: end the REQ stream and the done signal )
-		POP POP
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&fin
+		POP ( the flag=2 )
+		( poison pill: end the REQ stream and the done signal )
 		#00 .k-jt-close LDZ2 JSR2
 		#01 .k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: done )
+	&park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&resume
+		POP ( the resume id )
+		!&loop
+	&resume-ropen
+		POP ( the resume id )
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&entry-rpark
+		DUP #02 EQU ?&ropen
+		POP POP !k-freeze
+	&entry-rpark
+		POP
+		#03 ;pk-recv-park-id JSR2
+	&resume-rd
+		POP ( the resume id )
+		!&rdata
 	&data
 		POP
 		STH
@@ -71,6 +101,7 @@
 		#0c
 		#00
 		;ip-open JSR2
+		#00 EQU ?&ab
 		( chunk offsets: remaining = ptr - sb, offset = 0 )
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2
@@ -96,6 +127,7 @@
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 			NIP #00
 			;ip-data JSR2
+			#00 EQU ?&ab
 			( off += n ; rem -= n )
 			.k-jt-state LDZ2 JSR2 #0384 ADD2 DUP2 LDA2
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
@@ -106,22 +138,35 @@
 			!&chunks
 		&chunks-done
 			#00 ;ip-close JSR2
+			#00 EQU ?&ab
 			( the REQ stream stays open across rebuilds; drain the reply )
 			#01 .k-jt-recv LDZ2 JSR2
+			DUP #00 EQU ?&rpark
 			DUP #02 EQU ?&ropen
 			POP POP !k-freeze
+		&rpark
+			POP
+			#03 ;pk-recv-park-id JSR2
 		&ropen
 			POP .k-jt-drop LDZ2 JSR2
 		&rdata
 			#01 .k-jt-recv LDZ2 JSR2
-			DUP #01 EQU ?&rd
+			DUP #00 EQU ?&rdpark
 			DUP #03 EQU ?&rc
+			POP ( the flag=1 )
+			SWP
+			DUP #01 EQU ?&rd
 			POP POP !k-freeze
+		&rdpark
+			POP
+			#04 ;pk-recv-park-id JSR2
 		&rd
-			POP .k-jt-drop LDZ2 JSR2
+			POP ( the kind ) .k-jt-drop LDZ2 JSR2
 			!&rdata
 		&rc
-			POP .k-jt-drop LDZ2 JSR2
+			POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
+		&ab
+			#02 JMP2r
 			( snapshot hook: the index is on disk; the ROM main may
 			  capture it per rebuild through k-jt-snap )
 			.k-jt-snap LDZ2 JSR2

@@ -3,12 +3,15 @@
 	.k-jt-state LDZ2 JSR2 #0040 ADD2
 	STHr #00
 	;ip-open JSR2
+	POP ( done )
 	#00 ;ip-close JSR2
+	POP ( done )
 	JMP2r
 
-( -- ; receive one read reply on in1 and forward it downstream as
+( -- done^ ; receive one read reply on in1 and forward it downstream as
   open(label = name at sb+0x180) data* close; emits nothing when the
-  reply carried no data )
+  reply carried no data. done = 0 when a downstream send blocked (the
+  pending park is recorded in the sb); the caller aborts with park 2 )
 @fswalk-forward ( -- )
 	( the RES open reply was already consumed by the REQ recv; clear
 	  the substream open flag and receive the data/close tail )
@@ -16,13 +19,19 @@
 	#00 STH2r STA
 	&chunks
 		#01 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&data
+		DUP #00 EQU ?&chunks-park
 		DUP #03 EQU ?&last
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #01 EQU ?&data
 		POP POP !k-freeze
-	&data
+	&chunks-park
 		POP
-			DUP STH
-			.k-jt-ipdata LDZ2 JSR2
+		#06 ;pk-recv-park-id JSR2
+	&data
+		POP ( the kind )
+		DUP STH ( the ip parked for the drop )
+		.k-jt-ipdata LDZ2 JSR2
 			( open the substream on the first chunk )
 			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
 			?&skip-open

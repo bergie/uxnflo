@@ -55,16 +55,28 @@
 	JMP2r
 
 @comp-mdparse ( -- )
+	pk-send-resume
+	#0038 pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #02 EQU ?&open
 		DUP #01 EQU ?&data
 		DUP #03 EQU ?&close
-		( kind 00 = end of stream )
-		POP POP
+		POP POP !k-freeze
+	&eos
+		POP ( the flag=2 )
 		#00
 		.k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: done )
+	&park
+		POP ( the flag=0: the conn follows )
+		pk-recv-park
+	&resume
+		!&loop
 	&open
 		POP .k-jt-drop LDZ2 JSR2
 		( clear the field slots: tasks may omit fields (e.g. due), and a
@@ -92,7 +104,7 @@
 		!&loop
 	&data
 		POP
-		DUP STH
+		STH
 		.k-jt-ipdata LDZ2 JSR2
 		( bound all scans: payload end = addr + len, kept in k-s4 )
 		#00 SWP OVR2 ADD2 .k-s4 STZ2

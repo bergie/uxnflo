@@ -28,18 +28,29 @@
 	JMP2r
 
 @comp-tsvrow ( -- )
+	pk-send-resume
+	#0038 pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&data
+		DUP #00 EQU ?&park
 		DUP #03 EQU ?&close
-		( kind 00 = poison pill )
-		POP POP
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&eos
+		POP ( the flag=2 )
 		#00
 		.k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: done )
+	&park
+		POP ( the flag=0: the conn follows )
+		pk-recv-park
+	&resume
+		!&loop
 	&data
 		POP
-		DUP STH
+		STH
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		( dst = sb + counter * 0x28 )
@@ -61,11 +72,12 @@
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 	&close
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the flag=2 ) .k-jt-drop LDZ2 JSR2
 		( batch marker: no fields pending since the last row — forward it )
 		.k-jt-state LDZ2 JSR2 #0140 ADD2 LDA
 		?&row
 		#00 ;ip-close JSR2
+		#00 EQU ?&ab
 		!&loop
 		&row
 		( row pointer = sb+0xc0 )
@@ -84,10 +96,13 @@
 		.k-jt-state LDZ2 JSR2 #0160 ADD2
 		SWP2 NIP #00
 		;ip-data JSR2
+		#00 EQU ?&ab
 		( reset the field counter )
 		.k-jt-state LDZ2 JSR2 #0140 ADD2 STH2
 		#00 STH2r STA
 		!&loop
+	&ab
+		#02 JMP2r
 
 @tsv-tab 09 00
 @tsv-lf 0a 00

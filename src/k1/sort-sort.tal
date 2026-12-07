@@ -100,6 +100,7 @@
 				STH2r
 				SWP
 				;ip-data JSR2
+				#00 EQU ?&ab
 				( n++ and continue )
 				STHr INC
 				!&emit
@@ -112,7 +113,10 @@
 				( batch marker: close bracket on the index stream,
 				  same port the data rows go out )
 				#00 ;ip-close JSR2
+				#00 EQU ?&ab
 				!&loop
+		&ab
+			#02 JMP2r
 @sort-ident 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
 @sort-open "open 00
 @sort-done "done 00

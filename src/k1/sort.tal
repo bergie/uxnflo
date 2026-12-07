@@ -108,28 +108,39 @@
 ~src/k1/sortcmp.tal
 
 @comp-sort ( -- )
+	pk-send-resume
+	#0038 pk-ld #01 EQU ?&resume
 	( tail = sb + 1 )
 	.k-jt-state LDZ2 JSR2
 	DUP2 INC2 SWP2  #03f8 ADD2 STA2
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&data
+		DUP #00 EQU ?&park
 		DUP #03 EQU ?&close
-		( kind 00 = end of stream )
-		POP POP
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&fin
+		POP ( the flag=2 )
 		!&teardown
+	&park
+		POP ( the flag=0: the conn follows )
+		pk-recv-park
+	&resume
+		!&loop
 	&close
 		( batch boundary: drop the close slot, rebuild + emit )
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
 		!&eos
 	&teardown
 		( forward the end of stream: close the index out-port )
 		#00 .k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: done )
 	&data
 		( [ip, kind] — append [len* data..] at the tail )
 		POP
-		DUP STH                      ( RS [ip^] ; W [ip^] )
+		STH                      ( RS [ip^] )
 		( on the first row, the tail starts at the row table: sb+1 )
 		.k-jt-state LDZ2 JSR2 LDA ?&notfirst
 		.k-jt-state LDZ2 JSR2 INC2

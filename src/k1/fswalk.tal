@@ -9,14 +9,55 @@
 
 ~src/k1/fswalk-walk.tal
 @comp-fswalk ( -- )
+	pk-send-resume
+	( resume ids: 1 the IIP wait, 3 the first REQ open reply,
+	  4 the first listing chunks, 5 a per-entry open reply,
+	  6 a per-entry forward chunk )
+	#0038 pk-ld
+	DUP #00 EQU ?&fresh
+	DUP #01 EQU ?&resume
+	DUP #03 EQU ?&resume-lopen
+	DUP #04 EQU ?&resume-ldata
+	DUP #05 EQU ?&resume-ropen
+	POP
+	!&resume-fwd
+	&fresh
+		POP ( the resume id )
+		!&loop
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&pill
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #01 EQU ?&iip
-		( kind 00 = poison pill: end the REQ stream and the pipeline )
-		POP POP
+		POP POP !k-freeze
+	&pill
+		POP ( the flag=2 )
+		( poison pill: end the REQ stream and the pipeline )
 		#00 .k-jt-close LDZ2 JSR2
 		#01 .k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: done )
+	&park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&resume
+		POP ( the resume id )
+		!&loop
+	&resume-lopen
+		POP ( the resume id )
+		!&lopen
+	&resume-ldata
+		POP ( the resume id )
+		!&ldata
+	&resume-ropen
+		POP ( the resume id )
+		!&ropen
+	&resume-fwd
+		POP ( the resume id )
+		;fswalk-forward JSR2
+		#00 EQU ?&ab
+		!&skip-entry
 	&iip
 		POP
 		DUP
@@ -52,20 +93,30 @@
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2 INC2 INC2 NIP
 		;fswalk-req JSR2
 		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&lopen-park
 		DUP #02 EQU ?&lopen
 		POP POP !k-freeze
+	&lopen-park
+		POP
+		#03 ;pk-recv-park-id JSR2
 	&lopen
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the flag=2 ) .k-jt-drop LDZ2 JSR2
 		.k-jt-state LDZ2 JSR2
 		DUP2 #0080 ADD2 SWP2 #007c ADD2 STA2
 		&ldata
 			#01 .k-jt-recv LDZ2 JSR2
-			DUP #01 EQU ?&lchunk
+			DUP #00 EQU ?&ldata-park
 			DUP #03 EQU ?&lclose
+			POP ( the flag=1: [kind, ip] )
+			SWP
+			DUP #01 EQU ?&lchunk
 			POP POP !k-freeze
-		&lchunk
+		&ldata-park
 			POP
-			DUP
+			#04 ;pk-recv-park-id JSR2
+		&lchunk
+			POP ( the kind )
+			DUP STH ( the ip parked for the tail drop )
 			.k-jt-ipdata LDZ2 JSR2
 			#00 SWP
 			( dst = the listing write pointer at sb+0x7c )
@@ -75,10 +126,11 @@
 			POP2
 			( store the advanced write pointer )
 			.k-jt-state LDZ2 JSR2 #007c ADD2 STA2
+			STHr
 			.k-jt-drop LDZ2 JSR2
 			!&ldata
 		&lclose
-			POP .k-jt-drop LDZ2 JSR2
+			POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
 			( NUL-terminate the listing )
 			.k-jt-state LDZ2 JSR2 #007c ADD2 LDA2
 			STH2 #00 STH2r STA
@@ -162,11 +214,16 @@
 		ADD2 #0003 ADD2 NIP
 		;fswalk-req JSR2
 		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&ropen-park
 		DUP #02 EQU ?&ropen
 		POP POP !k-freeze
+		&ropen-park
+			POP
+			#05 ;pk-recv-park-id JSR2
 		&ropen
-			POP .k-jt-drop LDZ2 JSR2
+			POP ( the flag=2 ) .k-jt-drop LDZ2 JSR2
 			;fswalk-forward JSR2
+			#00 EQU ?&ab
 			!&skip-entry
 		&skip-entry
 			( update next entry: name + name-len + 1 )
@@ -181,4 +238,7 @@
 		( batch marker: a close bracket on the file substream — the REQ
 		  stream stays open so the next rebuild can reuse it )
 		#01 ;ip-close JSR2
+		#00 EQU ?&ab
 		!&loop
+	&ab
+		#02 JMP2r

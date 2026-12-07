@@ -101,6 +101,7 @@
 		?&task-close
 		( batch end: forward the close bracket )
 		#00 ;ip-close JSR2
+		#00 EQU ?&ab
 		!&loop
 		&task-close
 		( clear the task-open flag )
@@ -127,9 +128,17 @@
 		&st-ok
 			( emit the five fields in index order, then a close )
 			#0000 ;md-emit-field JSR2
+			#00 EQU ?&ab
 			#0020 ;md-emit-field JSR2
+			#00 EQU ?&ab
 			#0040 ;md-emit-field JSR2
+			#00 EQU ?&ab
 			#0060 ;md-emit-field JSR2
+			#00 EQU ?&ab
 			#0080 ;md-emit-field JSR2
+			#00 EQU ?&ab
 			#00 ;ip-close JSR2
+			#00 EQU ?&ab
 			!&loop
+		&ab
+			#02 JMP2r
