@@ -17,6 +17,14 @@ Build and test: `make check` (assemble every ROM with the vendored Drifblim fork
 
 Important platform fact: the uxn-ci `uxncli` (Varvara 79K rework) snapshots the stack pointers at BRK, so it cannot run the kernel (see docs/FINDINGS.md session 7). The pi-uxn VM (80K semantics) is the reference; the benchmark's T-Deck VM flavor needs verification before the cycle-ceiling measurement.
 
+## 🚫 Stock Uxn is 0K — frozen, never modified
+
+The Uxn/Varvara specs and the VM core are frozen (Kelvin versioning: Uxn is 0K). **Never modify the Uxn/Varvara specs, the VM core, or stock tooling** — not in this repo, not in vendored copies, not as patches shipped alongside. When uxnflo needs a behavior the stock VM does not have (e.g. live stack-pointer access for the kernel's blocking save/restore), the correct move is to **adapt uxnflo to upstream, never the reverse**: change the uxnflo kernel/components/spec (Kelvin revision) so they run on the stock VM as-is. ROMs must run in a stock Varvara environment; any observed gap between uxnflo and stock is a uxnflo bug by definition. (Session 15's `toolchain/uxnvm.c` — a custom VM implementing non-stock System/wst semantics — was exactly this mistake.)
+
+## 🚫 Never touch any upstream dependency unilaterally
+
+Re-vendoring, updating, adapting, or contributing upstream are **user decisions** (maintainer conversations, PR process; volvelle `utility.md` §6.6 already pins re-vendoring as deliberate). This is scoped to **every vendored dependency**: Uxn/Varvara tooling, Drifblim, pi-uxn, MicroFlo, MicroReticulum, monocypher, fonts, ROMs — everything under `vendor/`. Escalation path: **flag observed upstream drift or bugs to the user, never act on them** — no local patches, no divergent forks, no silent divergence between a vendored copy and its upstream.
+
 We should generally avoid 3rd party dependencies. Any dependencies used here must be vendored into the repository. Network installations should only be needed for updating/adding dependencies.
 
 As per Volvelle `file_formats.md`, tooling here should be (in order of preference):
