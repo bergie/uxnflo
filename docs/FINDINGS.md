@@ -429,3 +429,11 @@ arm authoring (post)      81         79      48.3k       61.4k   0h15m    $1.64
 The per-graph authoring cost with the pipeline: **81 turns, ~109k tokens total, ~15 minutes of API time, $1.64** — against the toolchain's 1.6k turns/$16.72 (amortizable across every graph the pipeline ever compiles). For the benchmark's H4 ledger: the arm slice's authoring cost is 5% of this session's total; the other 95% built and debugged the tools that make the next graph cheap. The baseline arm's own session numbers need the same treatment from its transcript when its authoring session is recorded.
 
 Compile+run wall times for the record (JS VM, this host): fbpc 77ms, graphc 174ms, bench ROM link+run 115ms — the 5M-cycle benchmark run completes in ~115ms of wall time.
+
+### Session 15 protocol — how the real benchmark authoring runs are measured
+
+Per the benchmark's fairness rules, the arm-authoring runs are **fresh sessions** with compaction only at pi's auto-compaction barrier (no manual resets). The accounting rule this session settles: **the toolchain is sunk infrastructure** — neither arm counts the cost of building fbpc/graphc (arm A doesn't count the cost of building uxnasm either); the authoring session's transcript is the arm's cost, whole.
+
+- `benchmark/uxnflo/authoring-prompt.md` — the seed prompt a fresh session receives: the slice contract, the manifest, the pipeline commands, the acceptance criteria, and the isolation rules (no reading other arms; the toolchain is not yours to modify). The session's transcript is the measurement.
+- `scripts/session-metrics.mjs` now defaults to whole-transcript accounting (the clean-run number); `--boundary <file>` remains as a diagnostic for contaminated sessions (this session: 1731 turns / $18.50 total, of which the arm authoring after the graph.fbp write was 89 turns / $1.81 — the sunk toolchain dwarfs the arm and stays out of the ledger).
+- This session itself is NOT a valid benchmark run by its own protocol: 3 manual compactions, toolchain development interleaved, and the author's prior context. Its numbers stand as the bring-up record only.
