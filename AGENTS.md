@@ -23,7 +23,7 @@ The Uxn/Varvara specs and the VM core are frozen (Kelvin versioning: Uxn is 0K).
 
 ## 🚫 Never touch any upstream dependency unilaterally
 
-Re-vendoring, updating, adapting, or contributing upstream are **user decisions** (maintainer conversations, PR process; volvelle `utility.md` §6.6 already pins re-vendoring as deliberate). This is scoped to **every vendored dependency**: Uxn/Varvara tooling, Drifblim, pi-uxn, MicroFlo, MicroReticulum, monocypher, fonts, ROMs — everything under `vendor/`. Escalation path: **flag observed upstream drift or bugs to the user, never act on them** — no local patches, no divergent forks, no silent divergence between a vendored copy and its upstream.
+Re-vendoring, updating, adapting, or contributing upstream are **user decisions** (maintainer conversations, PR process; volvelle `utility.md` §6.6 pins re-vendoring as deliberate the same way). This is scoped to **every vendored dependency — uxnflo's list and anything added later**: the Drifblim fork, the pi-uxn harness, the built toolchain ROMs, everything under `vendor/` and `toolchain/`. Escalation path: **flag observed upstream drift or bugs to the user, never act on them** — no local patches, no divergent forks, no silent divergence between a vendored copy and its upstream.
 
 We should generally avoid 3rd party dependencies. Any dependencies used here must be vendored into the repository. Network installations should only be needed for updating/adding dependencies.
 
