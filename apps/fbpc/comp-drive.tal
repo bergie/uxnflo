@@ -126,7 +126,9 @@
 	;drive-sb JSR2 #0002 ADD2 LDA2 ( cur* )
 	;drive-sb JSR2 #0010 ADD2 ADD2 ( abs* )
 	.c-s1 STZ2 ( park the start )
-	#0000 .c-j STZ ( the length so far )
+	#00 .c-j STZ ( the length so far: one zero byte — a #0000 short
+	  here would leave a stranded byte on the stack and shift every
+	  later field extract by one )
 	&len
 		( the byte at the cursor + c-j )
 		.c-s1 LDZ2 .c-j LDZ #00 SWP ADD2 LDA
