@@ -265,9 +265,15 @@
 	.c-s3 LDZ #80 EQU ?&iip
 	( connection )
 	.c-s3 LDZ #03 EQU ?&conn
-	( directives )
-	.c-s3 LDZ #01 EQU ?&dir
-	.c-s3 LDZ #02 EQU ?&dir
+	( directives at phase 0; the element flags 01/02 (left, right)
+	  share the bytes with the directive kinds and the phase
+	  disambiguates them like the 04 file/element pair )
+	.c-s3 LDZ #01 EQU ?&dirph
+	.c-s3 LDZ #02 EQU ?&dirph
+	!&dirx
+	&dirph
+		;build-sb JSR2 #0004 ADD2 LDA #00 EQU ?&dir
+	&dirx
 	( element flags )
 	.c-s3 LDZ #1f GTH ?&bad
 	( an element opens inside a connection with none parked )

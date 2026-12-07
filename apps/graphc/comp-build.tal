@@ -810,7 +810,11 @@
 				&found
 					( intern the tail after the '#'; store at the current entry+2 )
 					( the tail: the src and the len, then intern )
-					.c-s1 LDZ2 .c-i LDZ INC2 ADD2 ( the tail src )
+					.c-s1 LDZ2 ( src )
+					.c-i LDZ INC ( idx+1 — INC2 on the lone byte would eat
+					  the src's low byte: every label interned empty )
+					#00 SWP
+					ADD2 ( the tail src )
 					.c-s2 LDZ .c-i LDZ SUB #01 SUB ( the tail len )
 					;build-intern JSR2 ( off* )
 					.c-s4 STZ2 ( park the off )
@@ -966,12 +970,17 @@
 				JMP2r
 			&dnum
 				POP ( the type byte: parked in c-s3 )
-				( the 2-byte BE value into the data pool via the scratch )
+				( the 2-byte BE value into the data pool via the build's
+				  own sb scratch — the shared c-payload cell is 0x5c and
+				  the second store lands at 0x5d: d-top's HIGH byte, so
+				  every number token set the data-pool cursor to N*256 )
 				.c-s1 LDZ2 LDA
-				;c-payload STA
+				;build-sb JSR2 #001a ADD2
+				STA
 				.c-s1 LDZ2 INC2 LDA
-				;c-payload INC2 STA
-				;c-payload #02 ;build-dapp JSR2 ( off* )
+				;build-sb JSR2 #001b ADD2
+				STA
+				;build-sb JSR2 #001a ADD2 #02 ;build-dapp JSR2 ( off* )
 				( the off store: the val first, then the addr on top )
 				;build-sb JSR2 #0014 ADD2
 				STA2
@@ -1120,10 +1129,15 @@
 
 ( -- ; an edge completed: validate and append the record )
 @build-edgedone ( -- )
-	( the cap must have been set by the metadata: 1..8 )
+	( the cap: 1..8 when the metadata set it; a ring-less edge —
+	  the reference parser leaves no metadata — defaults to 4, the
+	  repo's conventional ring size )
 	;build-sb JSR2 #000a ADD2 LDA
 	DUP ?&okc
-	;b-e-cap ;build-fail JSR2
+	POP #04
+	;build-sb JSR2 #000a ADD2
+	STA
+	;build-sb JSR2 #000a ADD2 LDA
 	&okc
 		POP ( the cap stays in the state block for the record )
 		( the limits: n-edges+1 ≤ 32 )
@@ -1386,14 +1400,15 @@
 		;b-c-cls ;build-lit JSR2
 		#00 .c-i STZ
 		&cls
-			.c-i LDZ ;build-sb JSR2 #0016 ADD2 LDA LTH ?&clm
+			.c-i LDZ ;build-sb JSR2 #0019 ADD2 LDA LTH ?&clm
 			!&clend
 			&clm
-				( the label )
+				( the label: one class table entry per REGISTRY entry —
+				  comp-id is the registry index, not the node index; the
+				  old per-node loop emitted two labels for a registry of
+				  eighteen )
 				#3d ;build-ch JSR2 ( = )
-				.c-i LDZ #00 SWP #0008 MUL2 ;g-nodes ADD2
-				INC2 INC2 INC2 INC2 LDA ( comp-id )
-				#00 SWP #0038 MUL2 ;g-regs ADD2 INC2 INC2 LDA2 ( label-off )
+				.c-i LDZ #00 SWP #0038 MUL2 ;g-regs ADD2 INC2 INC2 LDA2 ( label-off )
 				;build-str-from JSR2
 				#20 ;build-ch JSR2
 				.c-i LDZ INC .c-i STZ
@@ -1414,8 +1429,10 @@
 				.c-i LDZ #00 SWP #0008 MUL2 ;g-nodes ADD2 ( rec* )
 				( name-off )
 				DUP2 LDA2 ;build-hexs JSR2
+				#20 ;build-ch JSR2
 				( comp-off = the same value )
 				DUP2 LDA2 ;build-hexs JSR2
+				#20 ;build-ch JSR2
 				INC2 INC2 INC2 INC2 LDA ( comp-id )
 				;build-hexb JSR2
 				#0a ;build-ch JSR2
@@ -1436,8 +1453,10 @@
 				.c-i LDZ #00 SWP #0008 MUL2 ;g-edges ADD2 ( rec* )
 				DUP2 LDA ;build-hexb JSR2 ( src )
 				DUP2 INC2 LDA ;build-hexb JSR2 ( sport )
+				#20 ;build-ch JSR2
 				DUP2 INC2 INC2 LDA ;build-hexb JSR2 ( tgt )
 				DUP2 #0003 ADD2 LDA ;build-hexb JSR2 ( tport )
+				#20 ;build-ch JSR2
 				#0004 ADD2 LDA ;build-hexb JSR2 ( cap )
 				#0a ;build-ch JSR2
 				.c-i LDZ INC .c-i STZ
@@ -1457,9 +1476,12 @@
 				.c-i LDZ #00 SWP #0008 MUL2 ;g-iips ADD2 ( rec* )
 				DUP2 LDA ;build-hexb JSR2 ( node )
 				DUP2 INC2 LDA ;build-hexb JSR2 ( port )
+				#20 ;build-ch JSR2
 				DUP2 INC2 INC2 LDA ;build-hexb JSR2 ( kind )
 				DUP2 #0003 ADD2 LDA ;build-hexb JSR2 ( type )
+				#20 ;build-ch JSR2
 				DUP2 #0004 ADD2 LDA ;build-hexb JSR2 ( len )
+				#20 ;build-ch JSR2
 				#0005 ADD2 LDA2 ;build-hexs JSR2 ( off )
 				#0a ;build-ch JSR2
 				.c-i LDZ INC .c-i STZ

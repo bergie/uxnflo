@@ -101,10 +101,14 @@
 	;ip-emit JSR2
 	JMP2r
 
-( c^ -- ; an open bracket with a 1-byte payload: 0x7b object, 0x5b array )
+( c^ -- ; an open bracket with a 1-byte payload: the payload parks
+  in the scan's own sb — the shared c-payload cell (0x5c) gets trashed
+  by other processes while the emit's create blocks, and c-payload+1
+  (0x5d) is d-top's high byte: a number token set the data-pool
+  cursor to N*256 and the IIP payload appended into the output buffer )
 @scan-open-b ( c -- )
-	;c-payload STA
-	;c-payload #01 #02 #03 ;scan-emit JSR2
+	;scan-sb JSR2 #0046 ADD2 STA
+	;scan-sb JSR2 #0046 ADD2 #01 #02 #03 ;scan-emit JSR2
 	JMP2r
 
 ( src* len^ -- ; an open bracket carrying a string (section marker) )
@@ -114,7 +118,7 @@
 
 ( -- ; a close bracket )
 @scan-close ( -- )
-	;c-payload #00 #03 #03 ;scan-emit JSR2
+	;scan-sb JSR2 #0046 ADD2 #00 #03 #03 ;scan-emit JSR2
 	JMP2r
 
 ( src* len^ -- ; a string data token )
@@ -125,26 +129,28 @@
 ( n* -- ; an integer data token, big-endian 2-byte payload )
 @scan-push-num ( n* -- )
 	.c-s1 STZ2
-	( the high byte: the val first, then the addr on top )
+	( both bytes park in the scan's own sb, NOT c-payload: its
+	  second cell (0x5d) is d-top's high byte — the ring:4 metadata
+	  number set the data-pool cursor to 0x0400 and the IIP payload
+	  appended into the output buffer )
 	.c-s1 LDZ2 #08 SFT2
-	;c-payload
+	;scan-sb JSR2 #0046 ADD2
 	STA
-	( the low byte )
 	.c-s1 LDZ2 #00ff AND2
-	;c-payload INC2
+	;scan-sb JSR2 #0047 ADD2
 	STA
-	;c-payload #02 #01 #02 ;scan-emit JSR2
+	;scan-sb JSR2 #0046 ADD2 #02 #01 #02 ;scan-emit JSR2
 	JMP2r
 
 ( b^ -- ; a boolean data token )
 @scan-push-bool ( b -- )
-	;c-payload STA
-	;c-payload #01 #01 #01 ;scan-emit JSR2
+	;scan-sb JSR2 #0046 ADD2 STA
+	;scan-sb JSR2 #0046 ADD2 #01 #01 #01 ;scan-emit JSR2
 	JMP2r
 
 ( -- ; a null data token )
 @scan-push-bang ( -- )
-	;c-payload #00 #01 #00 ;scan-emit JSR2
+	;scan-sb JSR2 #0046 ADD2 #00 #01 #00 ;scan-emit JSR2
 	JMP2r
 
 ( -- ; read the current path (sb+45) into c-buf and tokenize it )
