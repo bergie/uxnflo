@@ -380,3 +380,19 @@ Three more landmines surfaced while verifying:
 - **graphc's drive worklist copy was $40** — 64 bytes — while its own bootstrap worklist is 234; the copy overflowed into the path-ptr cells (sb+0x60..0x67) and the task loop's pointer parks then overwrote the copy's bytes 80+, so every worklist field starting past byte 80 parsed corrupted (task 3 was the first victim: its `graphs/kpoll.json` came through as `graphs/kpoK_...`). The drive now rides the fbpc design: multi-chunk worklist recv (recv until the conn's eos), a $f0 copy region, the path cells at sb+0x110..0x117, and a `worklist-too-long` check. The bootstrap worklist's len byte was also short (223 vs the blob's 234) — the last pair's out-path truncated to `apps/slice1`.
 
 Note for the record: `apps/slice1/graph.json` (the 6th bootstrap task's source) does not exist in the repository — the flow reads an empty file, the writer signals done for an empty graph, and the run completes cleanly. Either the fixture should be committed or the worklist entry dropped.
+
+### Session 15 finale — the benchmark smoke: arm B through the pipeline
+
+`scripts/bench-e2e.mjs` runs the full toolchain on arm B's slice-1 graph, now authored as source (`benchmark/uxnflo/graph.fbp` — 21 lines of .fbp instead of hand-counted gt-table bytes):
+
+```
+graph.fbp --(fbpc 2.18M)--> bench.json --(graphc 4.87M)--> bench.tal --(link)--> ROM
+ROM run (fixture workdir): 5.06M cycles, 11/11 TAP pass, 0 leaks, all 13 nodes DONE
+baseline (hand-written slice1-test.tal, same workdir):        5.22M cycles, 11/11 TAP, 0 leaks
+```
+
+The pipeline-generated ROM is acceptance-equivalent to the hand-written baseline (same components from the same manifest, same graph semantics) and within noise on cycles. The graph-as-source is 21 readable lines against the baseline's 60+ lines of hand-maintained hex tables — H1 (expressibility) demonstrated, and the compiled artifact is interchangeable with the hand-written one.
+
+Linker notes baked into the script: the 13th k-cfg field is the SNAPSHOT HOOK (`=t-snap`, bench-main's routine), not the buffer address — pointing it at the buffer BRK'd the flow at its first snapshot call; the slice-1 driver needs counter.tal and toggle's patch needs sb-util.tal (both outside the manifest); file-svc-ops.tal must not be emitted alongside file-svc.tal (the latter ~includes the former — the linker now drops transitively-pulled files).
+
+Remaining for a full benchmark run per README §5: the same treatment for the change-experiment graphs (§8), the scale corpus (§4), and slice 2 (UI). The toolchain itself is no longer the blocker.

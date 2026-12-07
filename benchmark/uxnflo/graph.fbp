@@ -1,0 +1,29 @@
+# benchmark/uxnflo/graph.fbp — the slice-1 benchmark graph as .fbp
+# source: the task-index pipeline (walk -> parse -> row -> sort ->
+# write) plus the clock/toggle/quickadd action ring around the driver.
+# This is arm B's graph authored as source for the fbpc -> graphc
+# pipeline, instead of the hand-written gt tables in
+# apps/slice1/slice1-test.tal. The edge ring sizes match the
+# hand-written baseline (sort->write and write->file2 ride ring 8).
+
+'tasks/personal' -> scope Driver(uxnflo/benchdrv)
+Driver rebuild -> rebuild Fswalk(uxnflo/fswalk)
+Fswalk path -> req File1(uxnflo/file1)
+File1 data -> listing Fswalk
+Fswalk tasks -> file Mdparse(uxnflo/mdparse)
+Mdparse tasks -> fields Row(uxnflo/tsvrow)
+Row row -> rows Sort(uxnflo/sort)
+Sort index -(ring=8)> index Idxwrite(uxnflo/idxwrite)
+Idxwrite write -(ring=8)> req File2(uxnflo/file2)
+File2 reply -> reply Idxwrite
+Idxwrite done -> done Driver
+Driver clock-req -> req Clock(uxnflo/clock)
+Clock ts -> clock Driver
+Driver toggle -> cmd Toggle(uxnflo/toggle)
+Toggle req -> req File3(uxnflo/file3)
+File3 reply -> reply Toggle
+Toggle done -> toggle-done Driver
+Driver quickadd -> cmd Quickadd(uxnflo/quickadd)
+Quickadd req -> req File4(uxnflo/file4)
+File4 reply -> reply Quickadd
+Quickadd done -> quickadd-done Driver
