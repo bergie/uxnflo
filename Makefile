@@ -61,6 +61,7 @@ check: $(DRIF) probe-include
 test:
 	node scripts/run-tests.mjs
 	node scripts/fbpc-check-goldens.mjs
+	node scripts/fbpc-check-rejects.mjs
 
 # Module discipline (app.md §8): every .tal module under src/ and lib/
 # stays under 200 non-blank lines; entry points and test suites warn only.

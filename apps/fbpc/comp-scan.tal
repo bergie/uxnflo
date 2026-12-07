@@ -32,6 +32,9 @@
 @scan-e-esc "invalid-escape 00
 @scan-e-num "malformed-number 00
 @scan-e-flt "iip-float-unsupported 00
+@scan-e-obj "iip-object-unsupported 00
+@scan-e-arr "array-port-unsupported 00
+@scan-e-arrow "arrow-without-target 00
 @scan-e-rng "number-out-of-range 00
 @scan-e-big "init-too-large 00
 @scan-e-name "name-too-long 00
@@ -251,6 +254,12 @@
 		!&tok
 	&comma
 		POP
+		( a comma closes a statement: with none open it is an
+		  empty statement — the reference rejects ',,' and a
+		  leading comma )
+		;scan-sb JSR2 #0044 ADD2 LDA ?&cok
+		;scan-e-char ;scan-err JSR2
+		&cok
 		;scan-end-stmt JSR2
 		;scan-adv JSR2
 		!&tok
@@ -293,7 +302,9 @@
 			!&keyd
 			&kput
 				.s-i LDZ #1f GTH ?&form
-				POP
+				( the char: the DUP'd copy fed the JCI, the original
+				  stays for scan-put — a POP here underflowed, the
+				  annotation path was never exercised before annot.fbp )
 				;scan-put JSR2
 				;scan-adv JSR2
 				!&key
@@ -326,7 +337,7 @@
 				!&comment2
 				&vput
 					.s-i LDZ #1f GTH ?&form
-					POP
+					( the char stays for scan-put — see &kput )
 					;scan-put JSR2
 					;scan-adv JSR2
 					!&vloop
@@ -356,6 +367,17 @@
 
 ( -- ; a line break: finish the statement, count the line )
 @scan-eol ( -- )
+	( an arrow pends with no target element: the reference
+	  rejects a statement that ends on an arrow — connections
+	  continue across lines only after a comma )
+	;scan-sb JSR2 #0045 ADD2 LDA ?&arrchk
+	!&eold
+	&arrchk
+		;scan-sb JSR2 #0047 ADD2 LDA ?&eold
+		;scan-sb JSR2 #0048 ADD2 LDA ?&eold
+		;scan-sb JSR2 #004b ADD2 LDA ?&eold
+		;scan-e-arrow ;scan-err JSR2
+	&eold
 	#00 ;scan-sb JSR2 #0046 ADD2 STA
 	;scan-end-stmt JSR2
 	( the line counter: the val first, then the addr on top )
@@ -418,8 +440,12 @@
 		;scan-iip-json JSR2
 		JMP2r
 	&obj
-		POP
-		;scan-e-flt ;scan-err JSR2
+		DUP #7b EQU ?&obji
+		( '[' — an array port index )
+		;scan-e-arr ;scan-err JSR2
+		&obji
+		( '{' — an object IIP )
+		;scan-e-obj ;scan-err JSR2
 	&bad
 		POP
 		;scan-e-char ;scan-err JSR2
