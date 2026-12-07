@@ -64,3 +64,22 @@ Everything this session spends counts as arm B's authoring cost:
 `scripts/session-metrics.mjs` reads this transcript afterwards (turns,
 tool calls, provider tokens, API time). Work as you would work naturally;
 do not optimize for the metrics.
+
+## Wrap-up: record your metrics (do this as your last actions)
+
+Once the acceptance suite passes, record the run before your final
+summary:
+
+1. `node scripts/session-metrics.mjs` — the session's authoring cost
+   (turns, tool calls, provider tokens, API time, cost). Run it as the
+   LAST tool call before your summary so the transcript is as complete
+   as possible (the final summary turn itself is uncounted by design).
+2. `node scripts/bench-metrics.mjs` — the artifact sizes (your
+   graph.fbp vs the baseline's tables, plus the shared groups).
+3. Write both outputs, plus the date, the model name, your graph's
+   one-paragraph structure summary, and the final `bench-e2e` TAP line,
+   into `benchmark/uxnflo/record.md` (create it; it is your run's
+   ledger entry).
+
+A run that skips the wrap-up loses its numbers: the transcript is the
+raw material, `record.md` is the result.
