@@ -1201,3 +1201,34 @@ Note: the arena pointer is k-p-arena = zp 0x4b (dec 75), NOT 0x75 (dec
 117) — earlier probes that read ram[117..118] as the arena pointer read
 a BSS cell and got garbage-looking "slot headers" that were actually
 kernel zero-page cells and program bytes.
+
+## Verified reply-phase health; remaining deadlock scoped (session end)
+
+The RES reply phase is now VERIFIED HEALTHY per request: rp-open sends
+the open piece, rp-chunks/rp-c-small send the data chunk, the close
+bracket's slot lands in conn1's ring (count increments to 3), and
+rp-close's flow-idle store runs. The three rp-block hits are the
+data-chunk sends parking when conn1's cap (4) is momentarily full —
+correct park/wait behavior.
+
+Final flow state after ~3 entries processed:
+- conn0 closed+empty (the REQ stream done), conn1 drained
+- conn2: ONE undrained item, closed — the fswalk's final close bracket
+  that the mdparse never took
+- conn3-6: all empty with their receivers parked (tsvrow/sort/idxwrite/
+  file2 BLOCKED_RECV on their input conns)
+- fswalk/file1/mdparse READY but not re-dispatched to drain conn2 or
+  send more fields
+- the freeze fires on the arena leak check (the fswalk holds a slot)
+
+The deadlock's shape: the mdparse is READY but doesn't drain conn2
+(it should take the final close bracket), and the chain downstream
+doesn't start because no fields were ever emitted (the mdparse's
+parse-phase slot stores still land in wrong addresses — the field
+slots were relocated but the copies still don't reach them; the
+md-copy-until receives corrupted src/dst args from the &data flow).
+
+Next session: dump the mdparse &data → fm-cont → line-body → f-id
+instruction-level stack walk with the corrected hook convention (the
+hook pc = the NEXT instruction's address, so a site X is seen at X+1
+after it executes and at X when the previous instruction lands there).
