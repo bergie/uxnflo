@@ -1639,3 +1639,39 @@ seen at label+1, not at the label).
 The k1 flow: k0/lib/kpoll PASS with leaks=0; k1-test runs to 70970
 cycles (the pipeline's ~3-entry convergence with the healthy REQ/RES
 brackets) and fails only the arena-free and golden assertions.
+
+## Park-code consumption verified; ip-helper results popped in fswalk-forward (session end)
+
+Systematic instrumentation of the k1 pipeline with the corrected hook
+conventions (post-exec, masked opcodes) revealed:
+
+1. The park codes left on the WST by the park helpers were consumed by
+   NONE of the afterrun's jump paths (park-done/recv/send/arena) — each
+   park path was entered with the code still on the stack and never
+   POPped. Fixed with POP at each path entry. Verified: 12 pops (11
+   recv + 1 done) across the run ✓.
+
+2. The ip-open/ip-data results in fswalk-forward's data path were
+   never popped, leaking 1 byte per substream open/chunk send. Fixed.
+
+3. The recv-try's return values at the mdparse's flow read as
+   [1,1,1,1] — the f/conn/ip/kind tuple arrives correctly; the flow
+   consumes it via the flag-position tests.
+
+4. The k1-test now runs to 83044 cycles (up from 70970) and freezes on
+   the fswalk's DONE return while owning slot 6 (a data IP created but
+   never sent — its park cell sb+0x3a was overwritten by a later
+   ip-close park). The conn 2 ends closed with 2 undrained items
+   (the fswalk's open+close brackets) and conn 3 holds 4 len=0 data
+   IPs (the mdparse's field emits) with blkS=2.
+
+5. The sb layout: sb = cpcb+9, so id38 = cpcb+0x41, id39 = cpcb+0x42,
+   sb+0x3a = cpcb+0x43, sb+0x3b = cpcb+0x44, sb+0x3f0 = cpcb+0x3f9.
+   Earlier probes used cpcb+0x38/0x3f0 directly — corrected.
+
+6. The vendored pi-uxn VM uses the OLDER Uxn opcode table (0x06 DUP,
+   0x05 ROT, 0x07 OVR) — consistent with the drifblim fork's output.
+
+Next: trace why the slot 6's park (ip-data block) is overwritten by a
+later ip-close park before the retry runs, and whether conn 2's
+undrained items are the result of the mdparse draining late.
