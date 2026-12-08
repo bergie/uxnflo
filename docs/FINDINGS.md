@@ -665,3 +665,37 @@ should be a quiet no-more-IIPs continuation (proceed without re-waiting;
 the IIP phase is once-only), and the explicit kind-2 IP should run the
 pill's close+done sequence. Also identify which path produced the
 resume-id-1 wake (candidate: a wake registered on conn8 at boot).
+
+## The sched frame mystery resolved; the real leak isolated (session continue-4)
+
+The rst=[1,a8] at the afterrun is NORMAL: k-reset calls k-sched via
+JSR2 whose return IS k-post — the sched runs with [k-post-frame] on the
+RST, the component dispatch frame pops on the component's JMP2r, and
+the afterrun legitimately sees [k-post-frame]. Not a bug.
+
+Also corrected: the earlier trail reading was wrong twice over. The
+`k-recv-try/eos` pc (d2d) in the fault trail is actually the PARK
+return path's `.k-c LDZ` (the eos label sits at d30; drifblim's sublabel
+symbol placement misled the symbol lookup), and my eos-branch capture
+range [d30,d40) caught the TAKE branch — the port-0 recv on conn8
+correctly TOOK the IIP (count=1). The recv-try bytecode verified
+instruction-by-instruction: count at s1+1, closed at s1+3, branches
+correct.
+
+## The live bug, precisely: one extra WST byte at the park tail
+
+Every component's afterrun entry sees a WST with ONE EXTRA BYTE under
+the park code — fswalk's first: wst=[1,0] (top 0 = park-DONE; the real
+code 1 buried). The sched therefore marks every process DONE instead of
+processing its park, park-recv never dispatches, the network quiesces,
+k-post runs the ROM main, and the suites fail "not all done". With the
+components' WSTs carrying ~200 garbage bytes by their final activations
+(the leak compounds per activation), the afterrun tests always read
+garbage.
+
+Next session's single target: single-step fswalk's activation-1 tail —
+the `&lopen-park` POP / LIT 03 / `;pk-recv-park-id JSR2` sequence and
+pk-recv-park-id's pk-st/pk-st/#01 POP2r JMP2r — logging the WST after
+every instruction until the extra byte appears. Suspects: the flag
+byte remaining under the conn in some path, or pk-recv-park-id's
+peekV(1,3) val pick consuming one byte less than its args.
