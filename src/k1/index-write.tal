@@ -11,6 +11,7 @@
   stack immediately; the working stack stays short-aligned. )
 
 @comp-idxwrite ( -- )
+	#16 #0e DEO
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the REQ open, 2 a data chunk,

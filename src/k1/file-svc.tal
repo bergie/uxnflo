@@ -273,6 +273,7 @@
 
 ( -- ; File 2 boundary: serve requests until the REQ stream closes )
 @file2-svc ( -- )
+	#17 #0e DEO
 	;pk-send-resume JSR2
 	#0039 ;pk-ld JSR2 ?&cont
 	&loop

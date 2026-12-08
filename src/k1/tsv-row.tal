@@ -28,6 +28,7 @@
 	JMP2r
 
 @comp-tsvrow ( -- )
+	#14 #0e DEO
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the row send )

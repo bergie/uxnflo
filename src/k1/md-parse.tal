@@ -56,6 +56,7 @@
 	JMP2r
 
 @comp-mdparse ( -- )
+	#13 #0e DEO
 	#43 #18 DEO
 	#12 #0e DEO
 	;pk-send-resume JSR2

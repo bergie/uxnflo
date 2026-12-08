@@ -108,6 +108,7 @@
 ~src/k1/sortcmp.tal
 
 @comp-sort ( -- )
+	#15 #0e DEO
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 a row send, 2 the batch close )
