@@ -1013,3 +1013,16 @@ byte balance).
 Next session: static byte-audit of the rp-w-open -> rp-sent ->
 flow-reply loop plus a live WST-length trace across one file2 write
 cycle. This is the last known defect between here and k1 green.
+
+## drain-data ip bug fixed; close IP not routed (continue-7, final-2)
+
+Fixed: &drain-data moved the ip to the RST before k-ipdata read it from
+the WST (empty-stack pop every chunk). Now DUP STH. The file2's
+protocol trace for the write request: fresh -> 8x (flow-drain +
+drain-data) -> flow-drain park. The drain NEVER routes to
+&drain-close, so the reply phase never starts, so the idxwrite's RES
+wait (blkR=5 on conn7) never resolves. The close IP (kind=3, sent by
+ip-close) is being consumed as data or the kind tests misread it —
+that branch is the last protocol defect. One probe: capture the drain
+recv result [kind, ip, flag] for cur=6 at each activation and check
+which test the close falls through.

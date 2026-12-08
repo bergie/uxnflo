@@ -124,7 +124,7 @@
 		!&flow-reply
 	&drain-data
 		POP ( the kind )
-		STH
+		DUP STH ( a copy parked for the tail drop; ipdata reads the original )
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		STH2
