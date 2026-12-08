@@ -310,7 +310,7 @@
 	&bare-table
 	;cnt-steps-bare .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
 	&have
-	#01 #003f pk-st
+	#01 #003f ;pk-st
 	( the dispatch: table[step] and a tail-jump into the step )
 !cnt-next
 

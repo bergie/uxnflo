@@ -56,7 +56,7 @@
 	JMP2r
 
 @comp-mdparse ( -- )
-	pk-send-resume
+	;pk-send-resume
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1-5 the next field, 6 the close, 7 the loop )
 	#0039 ;pk-ld ?&send-cont

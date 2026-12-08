@@ -10,7 +10,7 @@
 ~src/k1/fswalk-walk.tal
 @comp-fswalk ( -- )
 	#41 #18 DEO
-	pk-send-resume
+	;pk-send-resume
 	( resume ids: 1 the IIP wait, 3 the first REQ open reply,
 	  4 the first listing chunks, 5 a per-entry open reply,
 	  6 a per-entry forward chunk )
@@ -27,6 +27,7 @@
 	POP
 	!&resume-fwd
 	&fresh
+		#01 #0e DEO
 		POP ( the resume id )
 		!&loop
 	&loop

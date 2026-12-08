@@ -28,7 +28,7 @@
 	JMP2r
 
 @comp-tsvrow ( -- )
-	pk-send-resume
+	;pk-send-resume
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the row send )
 	#0039 ;pk-ld ?&send-cont

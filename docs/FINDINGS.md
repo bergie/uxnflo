@@ -1404,3 +1404,24 @@ the hook were wrong).
 Remaining work: re-measure the dispatch's LDA2 with the corrected
 pre-exec hook; then trace which component's flow leaves the pk-st
 argument patterns on the WST.
+
+## Second bare-word sweep: 7 more files fixed (session cont.)
+
+Found and fixed 7 more files with bare pk-* calls (counter, file-svc,
+fswalk, index-write, md-parse, sort, tsv-row) — including the pk-st
+calls in the file-svc's fresh-park/drain-park paths and the
+pk-send-resume calls in 5 components' entries. The bare-word class was
+the dominant leak source: every invocation left the helper's address
+(2 bytes) on the WST.
+
+The k1 flow now: no crash on the creates (the arena-full parking
+works), but still halts with an underflow near k-freeze's k-post region
+(pc=0x1e4) after the first fswalk activation. The fswalk ends READY
+with the listing processed; the downstream components never dispatch.
+
+The exit's WST still shows pk-st call-argument patterns (00 38 28 50
+00 38 03 f0 28 ...) — the flow is leaving the pk-st/pk-ld call
+arguments on the WST. The next session's target: trace WHERE those
+argument patterns come from — likely a pk-st/pk-ld call sequence
+whose stack balance is broken (perhaps the ';'-prefix conversion
+changed the byte counts and the surrounding code needs re-auditing).

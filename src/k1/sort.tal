@@ -108,7 +108,7 @@
 ~src/k1/sortcmp.tal
 
 @comp-sort ( -- )
-	pk-send-resume
+	;pk-send-resume
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 a row send, 2 the batch close )
 	#0039 ;pk-ld ?&send-cont

@@ -62,7 +62,7 @@
 	&fresh-park
 			POP ( the flag=0: the conn follows )
 			#03f0 ;pk-st
-		#01 #0038 pk-st
+		#01 #0038 ;pk-st
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
 		#02
@@ -108,7 +108,7 @@
 	&drain-park
 			POP ( the flag=0: the conn follows )
 			#03f0 ;pk-st
-		#01 #0038 pk-st
+		#01 #0038 ;pk-st
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
 		#02
