@@ -1,5 +1,7 @@
 # Verification Report — Flow-Based Programming with Uxn (full)
 
+**Corrections (2026-12-08):** re-verified against the upstream Varvara 79K sources (`uxn2`/`uxncli`) and a stock uxncli build. Item 1's "live depth reads, rewind writes" describe the vendored harness's semantics; stock 79K freezes `System/wst`/`rst` at the vector-entry value and discards rewind writes at `BRK` — see SPEC.md §3.9/§11.1. Item 6's "stock uxncli is expected to fail parent-directory writes" no longer holds: the 79K uxncli creates missing parent directories on write.
+
 Report against: SPEC version **90K** (draft, 2026-12-03), §11 verification checklist. This edition covers **all ten checklist items** and supersedes the earlier partial report.
 
 Report date: 2026-12-03. Probe artifacts: `verify/*.tal`, `verify/*.mjs` — re-runnable with the pi-uxn harness's `uxn_test` tool and node. All probes listed here PASS at their stated assertion counts, with zero stack leaks unless noted.

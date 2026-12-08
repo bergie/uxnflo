@@ -1,6 +1,6 @@
 # Verification Report — Flow-Based Programming with Uxn (partial, superseded)
 
-**Superseded by `VERIFICATION-REPORT-FULL.md`, which covers all ten checklist items.**
+**Superseded by `VERIFICATION-REPORT-FULL.md`, which covers all ten checklist items — see its 2026-12-08 corrections for the stock-79K revisions of items 1 and 6.**
 
 Report against: SPEC version **90K** (draft, 2026-12-03), §11 verification checklist. Report date: 2026-12-03. Probe artifacts: `verify/*.tal`, all re-runnable with the pi-uxn harness's `uxn_test` tool. All probes listed here PASS at their stated assertion counts.
 

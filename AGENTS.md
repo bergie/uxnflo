@@ -13,9 +13,9 @@ Repository layout follows the volvelle utility-bundle conventions (`../volvelle/
 - `benchmark/` — measurement infrastructure: fixtures, golden files, collect/trace tooling, results
 - `vendor/` + `scripts/` + `Makefile` — vendored dependencies (Drifblim fork, pi-uxn harness) with the sha256 audit
 
-Build and test: `make check` (assemble every ROM with the vendored Drifblim fork — POSIX only), `make test` (TAP suites through the vendored pi-uxn harness, the 80K reference VM — needs Node), `make lint`, `make vendor`. `~include` paths are project-root-relative everywhere; both assemblers resolve them identically (file-relative first, then CWD).
+Build and test: `make check` (assemble every ROM with the vendored Drifblim fork — POSIX only), `make test` (TAP suites through the vendored pi-uxn harness, uxn2 CLI protocol — needs Node), `make lint`, `make vendor`. `~include` paths are project-root-relative everywhere; both assemblers resolve them identically (file-relative first, then CWD).
 
-Important platform fact: the uxn-ci `uxncli` (Varvara 79K rework) snapshots the stack pointers at BRK, so it cannot run the kernel (see docs/FINDINGS.md session 7). The pi-uxn VM (80K semantics) is the reference; the benchmark's T-Deck VM flavor needs verification before the cycle-ceiling measurement.
+Important platform fact: stock uxncli/uxn2 (Varvara 79K) snapshot the stack pointers at BRK and freeze `System/wst`/`rst` reads at the vector-entry value, so the ports never expose a live depth (see docs/FINDINGS.md session 7 and SPEC.md §3.9). The k1 suspend-by-exit kernel runs on stock — verified 2026-12-08 with a uxncli built from upstream source: k0-test, lib-test, kpoll-probe, cobs, msgpack, device-page, headless-timing and slice1 all pass; `stack-semantics-test` and `k0-block-test` fail there by design (they probe the retired live-depth semantics). The vendored pi-uxn harness (≤ 0.6.0) still returns live depth on those ports — divergence flagged for correction upstream. The benchmark's T-Deck VM flavor needs verification before the cycle-ceiling measurement.
 
 ## 🚫 Stock Uxn is 0K — frozen, never modified
 

@@ -6,12 +6,14 @@
 # seed ROM and re-assembled to a verified fixpoint. ~include paths are
 # project-root-relative and every assembly runs from the repository root.
 #
-# The TAP suites run through the vendored pi-uxn harness (Node), which is
-# the 80K reference VM: the uxn-ci uxncli implements the Varvara 79K
-# rework whose stack pointers are a snapshot synced at BRK, and the
-# kernel's blocking save/restore depends on live System/wst|rst DEI —
-# see docs/FINDINGS.md session 7. The forked assembler is still the
-# syntax gate: `make check` assembles every ROM with it.
+# The TAP suites run through the vendored pi-uxn harness (Node), which
+# follows the uxn2 CLI protocol (Varvara 79K: stack pointers snapshot at
+# BRK). One divergence remains: the harness's System/wst|rst DEI returns
+# the live in-vector depth where stock 79K freezes it at the vector-entry
+# value — the k1 park/resume dispatch never reads those ports (SPEC 3.9),
+# and the harness correction is flagged for pi-uxn upstream. The forked
+# assembler is still the syntax gate: `make check` assembles every ROM
+# with it.
 
 UXNCLI ?= $(shell command -v uxncli 2>/dev/null || echo $(HOME)/.local/bin/uxncli)
 
@@ -56,7 +58,7 @@ check: $(DRIF) probe-include
 		fi; \
 	done; exit $$rc
 
-# TAP suites through the vendored pi-uxn harness (80K reference VM), with
+# TAP suites through the vendored pi-uxn harness (uxn2 CLI protocol), with
 # per-suite fixture resets. Needs Node; no npm — the harness is vendored.
 test:
 	node scripts/run-tests.mjs

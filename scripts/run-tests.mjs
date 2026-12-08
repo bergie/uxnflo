@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: EUPL-1.2
 // Regression runner: assembles and headlessly runs every TAP suite with
-// per-suite fixture resets, using the vendored pi-uxn harness (the 80K
-// reference VM — see docs/FINDINGS.md on the uxncli 79K incompatibility).
+// per-suite fixture resets, using the vendored pi-uxn harness (uxn2 CLI
+// protocol, Varvara 79K BRK-rewind semantics; see docs/FINDINGS.md and
+// SPEC.md §3.9 for the one remaining harness-vs-stock divergence on
+// System/wst|rst DEI).
 // Run: node scripts/run-tests.mjs [suite ...]
 import { runTests } from '../vendor/pi-uxn/src/runner.js';
 import { execFileSync } from 'child_process';
