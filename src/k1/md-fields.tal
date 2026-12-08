@@ -32,6 +32,7 @@
 			INC2
 			!&line
 		&f-id
+		#03 #0e DEO
 		#01 #0e DEO
 			INC2
 			&isp LDAk #20 NEQ ?&is2 INC2 !&isp

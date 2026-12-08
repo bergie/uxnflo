@@ -1280,3 +1280,22 @@ mdparse's parse-phase field stores and the per-activation WST leaks).
 The debugging infrastructure is now correct: use `#XX #0e DEO` markers
 with the stock uxncli's stderr dumps as the ground truth, or hook with
 the established post-JCI pc convention.
+
+## Garbage stack quantified at mdparse &data (session end)
+
+With the corrected marker form, the &data entry's dump shows: WST =
+[01x11, c4, 01x6, c7, 00, 02, 01, 03, 01] (25 bytes) and RST =
+[0x01a8 (k-post), 0x0b18 (resume)]. The top bytes are the recv result
+and the dispatch leftovers; the 22 bytes beneath are accumulated leak.
+The f-id and md-copy-until dumps never fire in this run — the flow
+reaches &data once, then ends (drops x20, one task-close).
+
+The RST shows the sched's frames are correct (k-post + afterrun) —
+the frames are fine; only the WST leaks.
+
+The leak sources are in the components' flows. Since the flow reaches
+&data with 22 leaked bytes by then, the leaks happen in earlier
+activations (the fswalk/file1/mdparse's &open and the listing's
+processing). Next session: dump the WST at every component entry
+(#NN #0e DEO markers, distinct NN per component) and bisect which
+activation leaks; then audit that component's flow balance.

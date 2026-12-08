@@ -16,6 +16,7 @@
 ( src* dst* stop^ -- src-end* ; copy until the stop byte (exclusive),
   NUL-terminate dst; the stop byte is not consumed )
 @md-copy-until ( src* dst* stop^ -- src-end* )
+	#02 #0e DEO
 	( dbg: dump stacks at entry )
 	#02 #0e DEO
 	( stop byte on top; store it, then dst/src into the zp scratch )
@@ -114,6 +115,7 @@
 		STA
 		!&loop
 	&data
+		#01 #0e DEO
 		POP
 		DUP STH ( the ip parked for the drop; ipdata reads the original )
 		.k-jt-ipdata LDZ2 JSR2
