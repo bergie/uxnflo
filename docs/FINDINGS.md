@@ -699,3 +699,39 @@ pk-recv-park-id's pk-st/pk-st/#01 POP2r JMP2r — logging the WST after
 every instruction until the extra byte appears. Suspects: the flag
 byte remaining under the conn in some path, or pk-recv-park-id's
 peekV(1,3) val pick consuming one byte less than its args.
+
+## Park machinery verified byte-perfect; leak re-isolated (session continue-4, cont)
+
+Instruction-level verification with corrected execute-pc semantics
+(the hook sees opcode+1; label symbols can point one past the label
+start — resolve by bytes, not names):
+
+- The recv-try branch chain: correct (count s1+1 / closed s1+3).
+- pk-recv-park-id bytes: `LIT2 0038 JSI->pk-st / LIT2 03f0 JSI->pk-st /
+  LIT 01 POP2r JMP2r` — the WST at the JMP2r is exactly [01]. The
+  JSI rel encoding verified (0xff83-style rels resolve to pk-st).
+- The lopen-park call site: `POP / LIT 03 / LIT2 2879 / JSR2` — the
+  LIT2 pushes the target onto the WST and the JSR2 pops it as the
+  address, so the callee sees [conn, id] cleanly. Correct.
+- The k-sched frame: k-reset JSRs k-sched whose return IS k-post, so
+  rst=[k-post-frame] during the sched is NORMAL, not a leak.
+- Earlier "eos fired on conn8" was a capture-range artifact ([d30,d40)
+  included the take branch; d2d was the park return's LDZ).
+
+## The live bug now: accumulating per-activation WST junk
+
+With parks working, the flow resumes across activations — and the
+freeze at cycle 15325 fires with a ~230-byte garbage WST
+([0,9,57,9,9,0,9,9,9,9,...,127]). The park contract leaves the WST
+clean ([code] -> afterrun pops it), so resumes start clean; the junk
+accumulates DURING activations. ~8 activations -> ~230 bytes means
+roughly 30 leaked bytes per activation. The leak sites are in the
+resume paths' recv/take result handling (the junk bytes 9/57 look like
+kind/flag values and ipdata remnants).
+
+Next session: instrument fswalk's WST length at park time vs resume
+time per activation (watch the afterrun pop and the resume JSR2), then
+binary-search which resume path (fwd/ropen/ldata) adds bytes. The
+audit-stack tool's per-routine net analysis on fswalk.tal with the
+fixed harness may flag the offending routine directly — run it on the
+current build first.
