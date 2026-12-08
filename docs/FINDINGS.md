@@ -515,3 +515,30 @@ freezes in &ldata (the recv result kind=0 matches no branch). Also
 unresolved: slot0 (the RES open) stays owner=fswalk — &lopen's drop
 path needs checking. Trace target: `#0087 pk-ld #00 SWP .k-jt-state LDZ2
 JSR2 INC2 ;fd-open JSR2` and the fd-read got store in file-svc rp-open.
+
+## k1 take-trace results (session continue-2)
+
+After the got-store fix, the freeze persists at fswalk's &ldata. Live
+captures of recv-try returns (JMP2r = op 0x0c with src=1 — the return
+bit is 0x40, NOT keep; keep is 0x80) show:
+
+- 2nd RES take: head advances 0->1 and count 2->1 correctly, but the
+  returned (kind, ip) = (2, 0) = slot0's data — ring[head] was read
+  with head still 0, i.e. the FIRST take's `.k-s1 LDZ2 STA` head store
+  did not persist. Static analysis of the advance (LDA INC / LDA cap /
+  k-mod / STA back at conn+0) and of k-mod both check out, so the
+  clobber is dynamic — likely k-s1 being overwritten between the
+  advance and the store, or two take paths racing.
+- 1st take's returned kind read 0 while the arena dump shows slot0
+  kind=2 — same family of failure.
+- The wake pcb-offset idiom `#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2
+  ADD2` was re-verified CORRECT (0x600+0x10 = 0x610 stride).
+- Instrumentation gotchas fixed: execute() receives the MASKED opcode
+  (0x0c for all JMP forms); bs=0x20, keep=0x80, r-stack=0x40 (src=1).
+  JSR2 = op 0x0e with bs=true, and the operand pc equals the target.
+- Earlier "kind=0, ip=0" recv captures were mid-take snapshots that
+  fired at the internal k-mod JSR2 operand pc — do not trust them.
+
+Next session: single-step the first RES take (the &lopen recv) watching
+ram[conn+0] (head) and k-s1 across the advance/store; check whether
+k-s1 gets clobbered by the wake block or the owner/kind reads.
