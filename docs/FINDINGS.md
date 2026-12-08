@@ -505,3 +505,13 @@ STA — giving the [pid, addrH, addrL] layout STA expects.
 Still open: fswalk's &ldata recv returns kind=0 (should be 1 for a data
 chunk) with the slot's kind byte apparently zeroed by file1's reply phase
 machine — the exact clobber site is the next session's first target.
+
+## Next-session starting point (k1 end-game, precise)
+
+The RES reply arrives as open + close with NO data chunk: file1's rp-open
+fd-read returned got=0. Either the fd-open/fd-read on the listing dir is
+failing, or the got-store path in rp-open lost the value. fswalk then
+freezes in &ldata (the recv result kind=0 matches no branch). Also
+unresolved: slot0 (the RES open) stays owner=fswalk — &lopen's drop
+path needs checking. Trace target: `#0087 pk-ld #00 SWP .k-jt-state LDZ2
+JSR2 INC2 ;fd-open JSR2` and the fd-read got store in file-svc rp-open.
