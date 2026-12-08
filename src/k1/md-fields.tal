@@ -104,6 +104,7 @@
 		#00 EQU ?&ab
 		!&loop
 		&task-close
+		#6b #18 DEO
 		( clear the task-open flag )
 		#00
 		.k-jt-state LDZ2 JSR2 #00c4 ADD2

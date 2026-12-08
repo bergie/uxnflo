@@ -112,7 +112,6 @@
 		STA
 		!&loop
 	&data
-		#44 #18 DEO
 		POP
 		DUP STH ( the ip parked for the drop; ipdata reads the original )
 		.k-jt-ipdata LDZ2 JSR2
