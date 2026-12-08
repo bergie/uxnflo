@@ -112,6 +112,7 @@
 		STA
 		!&loop
 	&data
+		#44 #18 DEO
 		POP
 		STH
 		.k-jt-ipdata LDZ2 JSR2
@@ -131,6 +132,7 @@
 			.k-jt-drop LDZ2 JSR2
 			!&loop
 	&fm-cont
+		#4d #18 DEO
 		&line
 			( payload end reached ? done with this chunk )
 			DUP2 .k-s4 LDZ2 LTH2 ?&have

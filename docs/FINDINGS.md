@@ -1066,3 +1066,25 @@ parked BLOCKED_RECV and the fswalk READY. The fswalk's entry loop
 processes ~3-4 entries then stops; conn2 (the fwd stream) holds one
 undrained item. Next: trace the fswalk's post-fwd continuation path and
 the idxwrite's row appends (wp still 0).
+
+## k1 pipeline reaches 5/7 DONE on stock uxn (session end)
+
+With the current fixes the k1-test on stock uxncli (uxn-src/bin/uxncli,
+the 79K stock build) runs the full pipeline: the fswalk walks the
+fixture listing (204 bytes, 12 entries), the REQ/RES bracketing works
+(file-svc replies are now [open, data, close] with correct lengths),
+the fwd stream delivers mds to the mdparse (conn2 items flow in and
+drain), and fswalk/file1/mdparse/tsvrow/sort all reach DONE. The
+mdparse's parse starts (&data + fm-cont run) but never reaches the
+field-emission phase (st-ok never fires), and the flow quiesces with
+tsvrow/sort/idxwrite/file2 parked BLOCKED_RECV.
+
+Two instrumentation lessons locked in: the execute hook's pc is the
+post-fetch address of the CURRENT instruction (so `pc === label` fires
+on arrival-after-jump, not on the label's first opcode); hooks placed
+after orig.call() read post-popped stacks and must not be used to
+identify call targets — identify calls pre-exec only.
+
+Next session: trace the mdparse's line-body/f-id path (the field
+slots' build), then the field emission. After that: the idxwrite's row
+appends, the file2's write round-trip, and the golden comparison.
