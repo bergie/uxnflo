@@ -1452,3 +1452,33 @@ The debugging toolchain is now correct and documented:
   the short flag; the hook's pc is the POST-FETCH address
 - the stock uxncli's debug dumps print `<wst> ... <rst> ...` when the
   stacks are non-empty
+
+## Full ACT2 trace captured; the f0 arrival carries 21 bytes (session end)
+
+The complete trace between ACT1's afterrun and ACT2's f0 arrival shows:
+the flow leaves the park-done handler, goes through the pk-send-resume
+retry, the k-recv-try's eos path (the listing's RES closed!), the
+lclose path, the k-close calls, the s-copy loop, the create-try scan,
+the ip-open/ip-close's arena-full paths (c-arena/o-arena fire!), and
+finally re-dispatches. By the time ACT2's f0 arrives, the WST carries
+21 bytes — the flow's activations leak bytes into the shared WST, which
+the sched never cleans between dispatches.
+
+KEY INSIGHT: the ip-close/ip-open ARENA-FULL paths are being exercised
+in ACT1 (c-arena/o-arena fire!) — the arena fills during the first
+activation and the wait-arena parks fire correctly. This is CORRECT
+behavior — the pipeline's 12 entries × the REQ/RES/fwd brackets need
+more than 16 arena slots! The arena capacity (16 slots) is the
+CONSTRAINT: each entry's RES reply needs 3 slots (open/data/close) and
+the REQ needs 2 — the pipeline's flow uses the arena heavily.
+
+The trace also shows the ACT2's f0 arrival's 21 bytes = the sched's
+flow's leftovers from ACT1's park processing (the pk-* call patterns
+leaked into the WST) — the flow's stack leaks compound across
+activations.
+
+Next session: audit the sched's afterrun/park handlers' stack balance
+(the +2 per dispatch observed earlier) and the components' park paths'
+stack effects (the pk-st call patterns left in the WST at the k-post's
+halt). Once the stack leaks are fixed, the arena-full path should be
+exercised less and the pipeline should flow.
