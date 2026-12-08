@@ -31,8 +31,8 @@
 	pk-send-resume
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the row send )
-	#0039 pk-ld ?&send-cont
-	#0038 pk-ld #01 EQU ?&resume
+	#0039 ;pk-ld ?&send-cont
+	#0038 ;pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
@@ -49,11 +49,11 @@
 		#00 JMP2r ( park 0: done )
 	&park
 			POP ( the flag=0: the conn follows )
-		pk-recv-park
+		;pk-recv-park
 	&resume
 		!&loop
 	&send-cont
-		#003c pk-ld
+		#003c ;pk-ld
 		POP
 		!&row-cont
 	&data
@@ -103,7 +103,7 @@
 		SUB2
 		.k-jt-state LDZ2 JSR2 #0160 ADD2
 		SWP2 NIP #00
-		#01 #003c pk-st
+		#01 #003c ;pk-st
 		;ip-data JSR2
 		#00 EQU ?&ab
 	&row-cont

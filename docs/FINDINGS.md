@@ -1299,3 +1299,32 @@ activations (the fswalk/file1/mdparse's &open and the listing's
 processing). Next session: dump the WST at every component entry
 (#NN #0e DEO markers, distinct NN per component) and bisect which
 activation leaks; then audit that component's flow balance.
+
+## THE bare-word call bug: the systemic leak source (session cont.)
+
+Found THE major bug class: components calling the pk-* helpers as BARE
+WORDS (e.g. `pk-send-resume`, `pk-recv-park`) instead of with the JSI
+call prefix (`;pk-send-resume JSR2`). In uxntal a bare label pushes its
+ADDRESS as a 2-byte literal — the call never happens, the address bytes
+sit on the stack, and every caller leaks +2 bytes per invocation. This
+single bug class explains:
+- the per-activation WST leaks (+1/+3/+4 across the components, the
+  afterruns seeing 0,1,2,3,8,9,16),
+- the flow-reply's spin-locks,
+- and probably much of the pipeline's stalls.
+
+Fixed across 18 files: every bare pk-* and ip-* call now has the `;`
+prefix (the JSI call form). One regression caught and fixed: the regex
+also mangled the @pk-recv-park-id definition into @;pk-recv-park-id.
+
+Post-fix state: the k1 flow runs (no crash), but the fswalk's first
+create hits k-create-try/full with 14 arena slots showing owner=0xff
+(free) while the create's scan runs correctly (slot0's owner=0xfe read
+back, slot1's owner=0xff read back, the got path stores the header) —
+so the full path is being taken DESPITE free slots. The freeze trail
+shows the create's full return being treated as the created slot (0xff
+= -1 as an ip!) and then flowing into the ip-close's send path, where
+the park/freeze cascade begins.
+
+Next session: trace the ip-close's create call's return handling —
+the create returning 0xff (full) is not being checked before use.

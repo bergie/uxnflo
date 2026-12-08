@@ -32,8 +32,6 @@
 			INC2
 			!&line
 		&f-id
-		#03 #0e DEO
-		#01 #0e DEO
 			INC2
 			&isp LDAk #20 NEQ ?&is2 INC2 !&isp
 			&is2
@@ -106,7 +104,6 @@
 		#00 EQU ?&ab
 		!&loop
 		&task-close
-		#6b #18 DEO
 		( clear the task-open flag )
 		#00
 		.k-jt-state LDZ2 JSR2 #00c4 ADD2
@@ -132,15 +129,15 @@
 				( emit the five fields in index order, then a close. Before
 			  each send the continuation site goes to sb+0x3c: the next
 			  field (1-5), 6 the close, 7 the loop after the close )
-			#01 #003c pk-st
+			#01 #003c ;pk-st
 			#0100 ;md-emit-field JSR2
 			#00 EQU ?&ab
 		&fcont
-			#003c pk-ld
+			#003c ;pk-ld
 			DUP #06 GTH ?&f-loop
 			DUP #05 LTH ?&f-emit
 			( site 6: the close )
-			POP #06 #003c pk-st
+			POP #06 #003c ;pk-st
 			#00 ;ip-close JSR2
 			#00 EQU ?&ab
 		&close-cont

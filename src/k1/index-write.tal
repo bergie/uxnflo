@@ -15,8 +15,8 @@
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the REQ open, 2 a data chunk,
 	  3 the REQ close )
-	#0039 pk-ld ?&send-cont
-	#0038 pk-ld
+	#0039 ;pk-ld ?&send-cont
+	#0038 ;pk-ld
 	DUP #03 EQU ?&resume-ropen
 	DUP #04 EQU ?&resume-rd
 	#01 EQU ?&resume
@@ -45,7 +45,7 @@
 		POP ( the resume id )
 		!&loop
 &send-cont
-	#003c pk-ld
+	#003c ;pk-ld
 	DUP #01 EQU ?&open-done
 	DUP #02 EQU ?&chunk-cont
 	POP
@@ -70,7 +70,6 @@
 		POP ( the resume id )
 		!&rdata
 	&data
-		#2f #18 DEO
 		POP
 		DUP STH
 		( header on the first row; wp starts absolute at sb )
@@ -105,7 +104,6 @@
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 	&eos
-		#2d #18 DEO
 		( drop the batch-close IP: kind then slot )
 		POP .k-jt-drop LDZ2 JSR2
 	&fin-req
@@ -119,7 +117,7 @@
 		;s-copy JSR2
 		POP2
 		( open the REQ on out0: label = 03 NUL index.tsv NUL, len = 12 )
-		#01 #003c pk-st
+		#01 #003c ;pk-st
 		.k-jt-state LDZ2 JSR2 #0390 ADD2
 		#0c
 		#00
@@ -144,7 +142,7 @@
 		&small
 		&havenn
 			( [n*] )
-			#02 #003c pk-st
+			#02 #003c ;pk-st
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 STA2
 			( src = sb + off )
 			.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
@@ -163,7 +161,7 @@
 			SUB2 SWP2 STA2
 			!&chunks
 		&chunks-done
-			#03 #003c pk-st
+			#03 #003c ;pk-st
 			#00 ;ip-close JSR2
 			#00 EQU ?&ab
 			( the REQ stream stays open across rebuilds; drain the reply )

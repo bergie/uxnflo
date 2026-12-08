@@ -26,14 +26,14 @@
 
 ( conn^ -- ; blocked recv: park the conn, resume id 1, park code 1 )
 @pk-recv-park ( conn^ -- )
-	#03f0 pk-st
-	#01 #0038 pk-st
+	#03f0 ;pk-st
+	#01 #0038 ;pk-st
 	#01 POP2r JMP2r
 
 ( conn^ -- ; blocked send: park the conn, resume id 2, park code 2 )
 @pk-send-park ( conn^ -- )
-	#03f0 pk-st
-	#02 #0038 pk-st
+	#03f0 ;pk-st
+	#02 #0038 ;pk-st
 	#02 POP2r JMP2r
 
 ( -- ; retry a parked send (slot sb+0x3a, port sb+0x3b). Ends the
@@ -41,31 +41,31 @@
   sb+0x39 = 1 (the continuation marker — the component's entry
   dispatches on it and clears it) and clears the resume id )
 @pk-send-resume ( -- )
-	#0038 pk-ld #02 EQU ?&retry
+	#0038 ;pk-ld #02 EQU ?&retry
 	JMP2r
 	&retry
-		#003a pk-ld
-		#003b pk-ld
+		#003a ;pk-ld
+		#003b ;pk-ld
 		.k-jt-send LDZ2 JSR2
 		DUP ?&done
 		( blocked: park the conn, resume id 2, end the activation
 		  with park code 2 — two frames up: the JSI call frame and
 		  the sched's component frame )
-		#03f0 pk-st
-		#02 #0038 pk-st
+		#03f0 ;pk-st
+		#02 #0038 ;pk-st
 		#02
 		POP2r JMP2r
 		&done
 			POP
-			#00 #0038 pk-st
-			#01 #0039 pk-st
+			#00 #0038 ;pk-st
+			#01 #0039 ;pk-st
 			JMP2r
 
 ( conn^ id^ -- ; blocked recv: park the conn under a component-defined
   resume id, park code 1 )
 @pk-recv-park-id ( conn^ id^ -- )
 	#0038 pk-st ( the id is on top )
-	#03f0 pk-st
+	#03f0 ;pk-st
 	#01 POP2r JMP2r
 
 ( src* n^ -- ; append n bytes to the sb buffer at the cursor )

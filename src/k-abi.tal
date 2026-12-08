@@ -139,7 +139,6 @@
 	( free the slot: owner = 0xff. The value byte must sit exactly
 	  three bytes below the address at STA time, so the address is
 	  stashed on the return stack while the value is placed. )
-	#64 #18 DEO
 	#00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
 	STH2
 	#ff

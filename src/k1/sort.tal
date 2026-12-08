@@ -111,8 +111,8 @@
 	pk-send-resume
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 a row send, 2 the batch close )
-	#0039 pk-ld ?&send-cont
-	#0038 pk-ld #01 EQU ?&resume
+	#0039 ;pk-ld ?&send-cont
+	#0038 ;pk-ld #01 EQU ?&resume
 	( tail = sb + 1 )
 	.k-jt-state LDZ2 JSR2
 	DUP2 INC2 SWP2  #03f8 ADD2 STA2
@@ -130,11 +130,11 @@
 		!&teardown
 	&park
 			POP ( the flag=0: the conn follows )
-		pk-recv-park
+		;pk-recv-park
 	&resume
 		!&loop
 	&send-cont
-		#003c pk-ld
+		#003c ;pk-ld
 		DUP #01 EQU ?&emit-cont
 		POP
 		!&close-cont

@@ -62,7 +62,7 @@
 ( -- ; the component loop )
 @comp-scan ( -- )
 	( resume: sb+0x38 id 1 = the command recv (the loop is sb-stateless) )
-	#0038 pk-ld #01 EQU ?&resume
+	#0038 ;pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park

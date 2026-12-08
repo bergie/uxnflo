@@ -13,7 +13,7 @@
 	( resume ids: 1 the IIP wait, 3 the first REQ open reply,
 	  4 the first listing chunks, 5 a per-entry open reply,
 	  6 a per-entry forward chunk )
-	#0038 pk-ld
+	#0038 ;pk-ld
 	DUP #00 EQU ?&fresh
 	DUP #01 EQU ?&resume
 	DUP #03 EQU ?&resume-lopen

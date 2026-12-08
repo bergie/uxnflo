@@ -22,7 +22,7 @@
 ( -- ; the component loop )
 @comp-drive ( -- )
 	( resume ids: 1 the worklist recv, 9 the per-task done wait )
-	#0038 pk-ld
+	#0038 ;pk-ld
 	DUP #00 EQU ?&fresh
 	DUP #09 EQU ?&resume-dw
 	POP
@@ -120,8 +120,8 @@
 			POP POP
 			;d-e-form ;drive-fail JSR2
 			&dw-park
-				#03f0 pk-st
-				#09 #0038 pk-st
+				#03f0 ;pk-st
+				#09 #0038 ;pk-st
 				#01 JMP2r ( park 1: wait-recv; the resume id 9 dispatches )
 			&dw-eos
 				POP ( the flag=2: the done conn closed — unexpected )

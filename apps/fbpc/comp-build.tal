@@ -80,7 +80,7 @@
 ( -- ; the component loop )
 @comp-build ( -- )
 	( resume: sb+0x38 id 1 = the token recv (the parser state is in the sb) )
-	#0038 pk-ld #01 EQU ?&resume
+	#0038 ;pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
