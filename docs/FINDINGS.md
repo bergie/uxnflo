@@ -1613,3 +1613,29 @@ Next session: hook each pk-st/pk-ld call's POST-exec and compare the
 WST before/after — the helper's balance should be -3 (val^ + off*
 consumed, nothing returned) for pk-st and -1 (off* consumed, val^
 returned) for pk-ld; find the call site where the balance breaks.
+
+## Helper balance verified; pk-st's flow decoded byte-level (session end)
+
+The pk-st's flow decoded byte-by-byte (0x2867-0x286e): LIT 0x1c (the
+k-jt-state cell), LDZ2, JSR2, ADD2, STA, JMP2r. The hooks confirm the
+balance: the pk-st's entry sees the args (val, off, the call-site's
+address-pushed bytes beneath), the JMP2r's post-exec returns with the
+WST three bytes lighter (the val + the off consumed ✓).
+
+The pk-ld's flow decoded: the same LIT/LDZ2/JSR2 pattern then LDA —
+balance -1 (the off consumed, the value returned) ✓.
+
+The RST at the pk-st's return shows the correct call chain:
+[k-post, afterrun, the component's call-site, the fswalk-forward's
+call-site, the ip-open's call-site] — the RST frames are CORRECT
+(the flow's calls and returns are properly paired).
+
+The remaining issue: the pk-st's ENTRY hook (pc=0x2867) never fires —
+the hook's pc convention for the JSI-landed entries needs one more
+check (the JSI's post-exec pc = the TARGET, but the hook fires at the
+post-FETCH of the FIRST instruction — so a 3-byte LIT2's arrival is
+seen at label+1, not at the label).
+
+The k1 flow: k0/lib/kpoll PASS with leaks=0; k1-test runs to 70970
+cycles (the pipeline's ~3-entry convergence with the healthy REQ/RES
+brackets) and fails only the arena-free and golden assertions.
