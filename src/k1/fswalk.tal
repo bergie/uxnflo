@@ -46,13 +46,13 @@
 		!&loop
 	&resume-lopen
 		POP ( the resume id )
-		!&lopen
+		!&lopen-recv
 	&resume-ldata
 		POP ( the resume id )
 		!&ldata
 	&resume-ropen
 		POP ( the resume id )
-		!&ropen
+		!&ropen-recv
 	&resume-fwd
 		POP ( the resume id )
 		;fswalk-forward JSR2
@@ -92,6 +92,7 @@
 		( len = pathlen + 2 — the op byte and the NUL )
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2 INC2 INC2 NIP
 		;fswalk-req JSR2
+	&lopen-recv
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&lopen-park
 		DUP #02 EQU ?&lopen-eos
@@ -223,6 +224,7 @@
 		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
 		ADD2 #0003 ADD2 NIP
 		;fswalk-req JSR2
+	&ropen-recv
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&ropen-park
 		DUP #02 EQU ?&ropen-eos

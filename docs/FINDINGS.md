@@ -906,3 +906,26 @@ return is 3 bytes, the byte is eaten inside &lopen's init region
 between them (pcs 2ec6-2ed9: POP / drop JSR2 / state JSR2 / DUP2 /
 LIT2 0080 / ADD2 / SWP2 / LIT2 007c / ADD2 / STA2 — audit that chain
 against the live WST).
+
+## fswalk completes end-to-end (session continue-7)
+
+The resume-path fixes (resume-lopen/resume-ropen now jump to new
+&lopen-recv/&ropen-recv recv-site labels instead of post-recv branches
+— the post-branch POPs consumed garbage on resume) got the fswalk
+through its ENTIRE flow: fresh, IIP, REQ, listing open/chunks/close,
+per-entry REQs, forwards, walk-done, shutdown. fswalk status=5 DONE.
+
+Remaining: shutdown sequencing. The fswalk's walk-done -> &loop -> the
+IIP conn eos -> the pill -> k-close(0)+k-close(1). The k-close(0) wakes
+the parked file1 mid-service; its resume path re-enters via the fresh
+recv (conn0 now closed) -> req-closed -> code 1 -> wrapper &closed ->
+code 0 (done) — while still owning the consumed REQ-open slot's state
+-> the sched leak-check -> freeze @16220 (wst junk incl. 0x7f).
+Fix direction: the file-svc's done path must drop any still-owned
+slots before returning done, or the pill must not close conns with a
+service mid-request (drain the REQ stream first). The audit tool now
+flags file-svc-cycle/file-svc-close nets (-2 each) after the park-code
+fix — verify whether those are real or JSI-modeling artifacts.
+
+Suites: k0/kpoll/lib PASS leaks=0; k1 fails at cycles 16220 (was 9229
+garbage crash -> 13402 -> 16220 mid-protocol — monotonic progress).
