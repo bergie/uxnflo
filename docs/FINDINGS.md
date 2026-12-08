@@ -1737,3 +1737,51 @@ after the resume completes).
 Next: clear the park cells (sb+0x3f0 and friends) in the
 pk-send-resume's done path so a stale conn doesn't park the component
 on the wrong connection.
+
+## Session: continuation-layer rewrite, tracer-driven (trace-park.mjs)
+
+Built a dynamic tracer (build/trace-park.mjs) that hooks the vendored
+VM's per-instruction trace, logs watched calls/returns with WST/RST
+snapshots, snapshots kernel state (PCB status/wait, conn blkR/blkS/ct,
+arena owners, sb park cells, port arrays) on a cycle cadence, and diffs
+the snapshots into a change timeline correlated with call events. This
+replaced hand-reasoning about park-code loss.
+
+Bugs found and fixed through it (commit 71d0c61, 1dae31f):
+
+- pk-send-resume done path used POP2r JMP2r, dropping the component's
+  return frame; the scheduler then read the component's leftover WST
+  top as the park code (a stray 01 → park-recv on conn 0) and sb+0x3f0
+  had just been cleared. Now: explicit park code 4 (runnable re-enter)
+  pushed before POP2r, and the would-block path stores the real conn
+  (the original stored the f=0 into sb+0x3f0).
+- the scheduler's &resume dispatch never popped the status byte it
+  DUP-tested (the isinit path did); one stray 01 accumulated per
+  resumed activation, breaking every POP/SWP byte-mode dispatch.
+- fswalk-forward &data kept the chunk [addr,len] on the WST across the
+  substream open; the odd byte misaligned every short op after it
+  (idxwrite wrote to garbage addresses). Both values now stash in the
+  sb (addr at +0x1e8, len at +0x1ea) and re-fetch for the send.
+- fswalk-req overwrote the send site (#02) after a blocked ip-open,
+  so the resumed flow never sent the REQ close. Blocks now propagate.
+- md-emit-field had a NIP destroying src before ip-data; the field
+  sites never advanced past 1 (f-emit loops re-emitted slot 1);
+  fcont dispatched site 5 to the close (#05 LTH off-by-one). Rewrote
+  the emit loop: advance 3c after each successful send; fclose on 6;
+  the loop clears the 39 marker.
+- file-svc drain-data used STH2kr (keep-mode) before memcpy, so the
+  memcpy got len = dst address (~26 KB copy smashing the conn table).
+  Rewrote with kernel scratch k-t2 for the chunk len.
+- idxwrite/tsv-row/sort &data paths left an odd IP byte on the WST
+  (DUP STH leaves the original) which misaligned every following
+  short op. Now stash the IP in sb+0x3d and re-fetch for ipdata/drop.
+- idxwrite send-cont fell through to resume-rd whose POP underflows;
+  completed REQ-close now routes to the rdata await.
+
+Result: 5/7 processes reach DONE (fswalk, file1, mdparse, tsvrow,
+sort); the upstream EOS chain closes c0-c5+c8; assertion 4 (arena
+free) passes; arrays intact. Remaining stall: idxwrite's pending
+chunk send (slot 8, site 2, park conn recorded but status shows 2)
+and file2's drain; a persistent 1-byte [67] stray rides the file-side
+stacks (first seen in file1's rp-c-small flow, propagates to the
+scheduler's global WST, harmless to top-aligned pops but accumulates).
