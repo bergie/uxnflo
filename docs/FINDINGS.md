@@ -1232,3 +1232,31 @@ Next session: dump the mdparse &data → fm-cont → line-body → f-id
 instruction-level stack walk with the corrected hook convention (the
 hook pc = the NEXT instruction's address, so a site X is seen at X+1
 after it executes and at X when the previous instruction lands there).
+
+## Underflow root cause: diagnostic DEO markers (session cont.)
+
+The persistent WST underflows during k1 debugging were CAUSED BY MY OWN
+diagnostic markers: `#0e DEO` pushes the port byte but DEO pops the
+port AND the value — with an empty stack it underflows. Verified in
+isolation: pk-st is stack-balanced (a probe ROM ran it clean). After
+removing all bare `#0e DEO` markers, the k1 flow runs without crashes.
+
+Verified with precise measurement (post-JCI arrival hooks): the afterrun
+arrives with WST depths 0,1,2,3,8,9,16 across successive parks —
+components leak bytes into the shared WST per activation, which
+corrupts later park-code reads. Separately, the sched's dispatch
+JSR2s fire correctly to all component entries (targets verified: the
+PCBs' entry fields match the component labels byte-for-byte).
+
+Remaining two bugs, both now cleanly scoped:
+1. mdparse's parse-phase field stores: the field handlers fire
+   (f-id/f-status/f-due/f-priority/f-title) and task-close fires, but
+   the field slots remain empty — md-copy-until receives corrupted
+   src/dst args. Not yet traced with the corrected hook convention.
+2. per-activation WST leaks: components leave bytes on the shared WST
+   when they return; the accumulations eventually break the sched's
+   park-code reads and cause live-locks.
+
+Next session: trace the mdparse &data → line-body → f-id path with the
+hook convention (a site X is seen at X+1 after executing); audit each
+STH/STH2 pair against the k-s1..s4 clobber warnings in the comments.
