@@ -960,3 +960,23 @@ State: fswalk/file1/mdparse/tsvrow/sort DONE; idxwrite BLOCKED_RECV on
 conn7 (waiting for the file2's RES reply, correct); file2 processing
 the write request chunks. Remaining: the file2 reply sequencing back to
 the idxwrite, then the golden comparison.
+
+## Write round-trip state (session continue-7, end)
+
+Timeline established: the file2's first dispatch found conn6 EMPTY (the
+idxwrite's rebuild sends happen later), parked; the rebuild's k-sends
+woke it; the second activation re-ran the fresh recv and began taking
+the write request. The file2 consumed the open + chunks (recv returns
+show kind=1 takes). conn6 drained to count=0.
+
+Remaining issues at run end (all nodes parked, no freeze):
+- Arena slots 0-7 stuck at owner=254 (in-flight) — the row IP
+  lifecycle doesn't reach owner=0xff after the idxwrite consumes them;
+  either the take's owner set or the &data drop path is off. The
+  arena-free test fails only because slot8 owner=5 (the idxwrite's
+  parked send IP — legal while BLOCKED_SEND).
+- The file2 parked on conn6 (the REQ stays open across rebuilds by
+  design); the idxwrite parked on conn7 (waiting for the RES reply).
+  The file2's reply-phase sends on conn7 are the next thing to trace —
+  whether they happen, and whether the idxwrite's RES drain consumes
+  them, is what stands between here and all-done + golden match.
