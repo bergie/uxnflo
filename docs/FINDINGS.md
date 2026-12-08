@@ -474,3 +474,20 @@ Gotchas catalogued this session (each cost hours):
 Remaining for stock green: fswalk/file1 end-game leak; quickadd, toggle, counter,
 benchdrv conversions; fbpc and graphc component sets; probes (k0-block, sort,
 sendrecv, svc); k2/k3/slice1 suites; bench-e2e green.
+
+## Stock drifblim experiment (tried, not adopted)
+
+Mapped stock drifblim's include/reference semantics empirically:
+- Includes may only reference labels defined BEFORE them (cross-file forward
+  references fail with "Reference invalid"); main-file forward references work.
+- Code or data placed below 0x100 that touches the zero page is refused
+  ("Writing zero-page") and no ROM is emitted.
+- Address rewinds (data at a high address, then code at |0100) work fine.
+
+Adopting stock would require: splitting the kernel zp into an early include,
+moving k-memcpy and every ROM's config/tables/t-main above the kernel code
+region, relocating RAM reserves, and reordering ~15 ROM files — plus the
+include-boundary reference resolution still failed inconsistently (k-pcbs/
+k-conn resolved while k-arrays/k-arena did not, from the same config line).
+The include-resume fork stays; the divergence is documented above. Revisit
+only if upstream gains deferred cross-include resolution.
