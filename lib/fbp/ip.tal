@@ -13,6 +13,13 @@
 ( label* len^ port^ -- done^ ; send an open bracket carrying the label )
 @ip-open ( label* len^ port^ -- done^ )
 	#003b ;pk-st JSR2
+	#003a ;pk-ld JSR2 #00 EQU ?&o-ok
+	( a send is already pending: drop the label and len and return
+	  blocked so the caller's ab parks with the old send intact )
+	POP POP
+	#00
+	JMP2r
+	&o-ok
 	#02 #05
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&o-arena
@@ -55,6 +62,12 @@
 ( src* len^ port^ -- done^ ; send a data IP carrying len bytes copied from src )
 @ip-data ( src* len^ port^ -- done^ )
 	#003b ;pk-st JSR2
+	#003a ;pk-ld JSR2 #00 EQU ?&d-ok
+	( a send is already pending: drop the src and len and return blocked )
+	POP2 POP
+	#00
+	JMP2r
+	&d-ok
 	#01 #04
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&d-arena
@@ -93,6 +106,10 @@
 ( port^ -- done^ ; send a close bracket with an empty label )
 @ip-close ( port^ -- done^ )
 	#003b ;pk-st JSR2
+	#003a ;pk-ld JSR2 #00 EQU ?&c-ok
+	#00
+	JMP2r
+	&c-ok
 	#00 #03 #05
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&c-arena
