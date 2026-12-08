@@ -112,9 +112,8 @@
 		STA
 		!&loop
 	&data
-		#44 #18 DEO
 		POP
-		STH
+		DUP STH ( the ip parked for the drop; ipdata reads the original )
 		.k-jt-ipdata LDZ2 JSR2
 		( bound all scans: payload end = addr + len, kept in k-s4 )
 		#00 SWP OVR2 ADD2 .k-s4 STZ2
@@ -132,7 +131,6 @@
 			.k-jt-drop LDZ2 JSR2
 			!&loop
 	&fm-cont
-		#4d #18 DEO
 		&line
 			( payload end reached ? done with this chunk )
 			DUP2 .k-s4 LDZ2 LTH2 ?&have

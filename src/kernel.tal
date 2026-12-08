@@ -113,9 +113,7 @@
 	#01 .k-t STZ
 	#06 ;k-trace JSR2
 	;k-init JSR2
-	#3e #18 DEO
 	;k-build JSR2
-	#42 #18 DEO
 	;k-sched JSR2
 
 @k-post ( -- )

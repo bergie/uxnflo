@@ -1,6 +1,4 @@
 		&line-body
-		#4c #18 DEO
-		#4c #18 DEO
 			( end of frontmatter at a --- line )
 			DUP2 LDA #2d NEQ ?&parse
 			DUP2 INC2 LDA #2d NEQ ?&parse
@@ -8,8 +6,6 @@
 			POP2
 			!&fm-end
 		&parse
-		#50 #18 DEO
-		#50 #18 DEO
 			( key: copy until the colon )
 			.k-jt-state LDZ2 JSR2 #00c6 ADD2
 			#3a
@@ -36,8 +32,6 @@
 			INC2
 			!&line
 		&f-id
-		#69 #18 DEO
-		#69 #18 DEO
 			INC2
 			&isp LDAk #20 NEQ ?&is2 INC2 !&isp
 			&is2
@@ -49,7 +43,6 @@
 			INC2
 			!&line
 		&f-status
-		#73 #18 DEO
 			INC2
 			&ssp LDAk #20 NEQ ?&ss2 INC2 !&ssp
 			&ss2
@@ -61,7 +54,6 @@
 			INC2
 			!&line
 		&f-due
-		#64 #18 DEO
 			INC2
 			&dsp LDAk #20 NEQ ?&ds2 INC2 !&dsp
 			&ds2
@@ -73,7 +65,6 @@
 			INC2
 			!&line
 		&f-priority
-		#70 #18 DEO
 			INC2
 			&psp LDAk #20 NEQ ?&ps2 INC2 !&psp
 			&ps2
@@ -85,7 +76,6 @@
 			INC2
 			!&line
 		&f-title
-		#74 #18 DEO
 			INC2
 			&tsp LDAk #20 NEQ ?&ts2 INC2 !&tsp
 			&ts2
@@ -114,7 +104,6 @@
 		#00 EQU ?&ab
 		!&loop
 		&task-close
-		#6b #18 DEO
 		( clear the task-open flag )
 		#00
 		.k-jt-state LDZ2 JSR2 #00c4 ADD2
@@ -133,13 +122,11 @@
 			;md-s-cancelled ;s-eq JSR2 ?&st-ok
 			( bad status: fall through to the warning )
 		&warn
-			#77 #18 DEO
-			.k-jt-state LDZ2 JSR2 #00c2 ADD2
+				.k-jt-state LDZ2 JSR2 #00c2 ADD2
 			DUP2 LDA2 INC2 SWP2 STA2
 			!&loop
 		&st-ok
-			#53 #18 DEO
-			( emit the five fields in index order, then a close. Before
+				( emit the five fields in index order, then a close. Before
 			  each send the continuation site goes to sb+0x3c: the next
 			  field (1-5), 6 the close, 7 the loop after the close )
 			#01 #003c pk-st

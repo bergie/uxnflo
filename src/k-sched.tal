@@ -23,8 +23,6 @@
 			  derived at quiescence/block time — writing it here would corrupt
 			  the in-flight sweep, since slot = ( scan + i ) mod 8 )
 			.k-t LDZ .k-cur STZ
-			#2e #18 DEO
-			.k-cur LDZ #30 ADD #18 DEO
 			( dispatch on status; the status byte stays on the stack )
 			.k-cpcb LDZ2 INC2 INC2 LDA
 			DUP #00 EQU ?&isinit
@@ -128,8 +126,7 @@
 				&qdone
 			( truly quiescent: derive the next sweep start from the last
 			  dispatched pid and post )
-			#71 #18 DEO
-			.k-cur LDZ INC #0f AND .k-scan STZ
+				.k-cur LDZ INC #0f AND .k-scan STZ
 			!k-post
 
 ~src/k-abi.tal
