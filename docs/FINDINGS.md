@@ -1675,3 +1675,38 @@ conventions (post-exec, masked opcodes) revealed:
 Next: trace why the slot 6's park (ip-data block) is overwritten by a
 later ip-close park before the retry runs, and whether conn 2's
 undrained items are the result of the mdparse draining late.
+
+## Park-code consumption traced; ip-helper flows verified balanced (session end)
+
+Detailed byte-level tracing of the afterrun and ip helpers with the
+correct hook conventions (post-exec pc, masked opcodes) confirmed:
+
+1. The park-path POPs fire correctly: 14 pops (1 done + 11 recv +
+   2 send + 0 arena) across the run; the arena path is never taken in
+   this workload. 15 id38 writes: 8 recv codes (1), 3 send codes (2),
+   1 done (0), 2 resume ids (5), 1 resume id (3).
+
+2. The ip-open/ip-data flows are balanced: the STH2/STH2r dance saves
+   the len as a SHORT for k-memcpy (src* dst* len*) whose return
+   (src-end* dst-end*) is popped by POP2 POP2 ✓. The helpers return
+   done^ (1 byte) consumed by the callers' #00 EQU ?&ab tests ✓.
+
+3. The ip-close flow is balanced (no memcpy; the close IP has len=0
+   copied nowhere; the send's result consumed by the caller ✓).
+
+4. The remaining freeze: the fswalk's DONE return while owning slot 6
+   (a data IP created but never sent — its park cell was overwritten
+   by a later ip-close park before the retry ran). The conn 2 ends
+   closed with 2 undrained items and conn 3 holds 4 len=0 field IPs
+   with blkS=2.
+
+5. The md-emit-field passes the ip-data result through to the caller
+   (the #00 EQU ?&ab tests) — correctly balanced.
+
+6. The fswalk's flow: the resume-fwd path pops the resume id and
+   forwards the chunk; the ip-open/ip-data results are popped; the
+   chunk loop drops the recv'd IP after the forward.
+
+Next: trace why conn 3's 4 field IPs (len=0) sit undrained with
+blkS=2 while the tsvrow is READY, and why the fswalk's DONE coexists
+with an owned slot.
