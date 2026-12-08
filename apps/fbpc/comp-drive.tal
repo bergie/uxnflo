@@ -21,15 +21,30 @@
 
 ( -- ; the component loop )
 @comp-drive ( -- )
+	( resume ids: 1 the worklist recv, 9 the per-task done wait )
+	#0038 pk-ld
+	DUP #00 EQU ?&fresh
+	DUP #09 EQU ?&resume-dw
+	POP
+	!&wl
+	&fresh
 	( the worklist IIPs: the conn closes after its pre-filled
 	  packets (k-iips), so recv until eos, appending each chunk
 	  to the copy at sb+10 — a worklist longer than one slot's
 	  $100 payload rides as several chunks )
 	&wl
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&wl-park
+		DUP #02 EQU ?&wl-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #01 EQU ?&wlc
-		( eos: the worklist is complete )
-		POP POP
+		POP POP !k-freeze
+	&wl-park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&wl-eos
+		POP ( the flag=2 )
 		!&wld
 		&wlc
 			POP ( kind )
@@ -91,12 +106,21 @@
 			;ip-emit JSR2
 			;c-payload #00 #03 #03 #00 ;ip-emit JSR2
 			( await the done signal on in1: one open bracket )
+			&dw
 			#01 .k-jt-recv LDZ2 JSR2
+			DUP #00 EQU ?&dw-park
 			DUP #02 EQU ?&sig
 			POP POP
 			;d-e-form ;drive-fail JSR2
+			&dw-park
+				POP ( the flag=0: the conn follows )
+				#03f0 pk-st
+				#09 #0038 pk-st
+				#01 JMP2r ( park 1: wait-recv; the resume id 9 dispatches )
+			&resume-dw
+				!&dw
 			&sig
-				POP
+				POP ( the flag=2 )
 				.k-jt-drop LDZ2 JSR2
 				!&task
 	&poison

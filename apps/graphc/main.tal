@@ -33,6 +33,7 @@
 @e-src $2 @e-len $1 @e-kind $1 @e-type $1 @e-port $1
 
 ~src/kernel.tal
+~src/k1/sb-util.tal
 ~lib/fbp/str.tal
 ~apps/graphc/comp-drive.tal
 ~apps/graphc/comp-scan.tal

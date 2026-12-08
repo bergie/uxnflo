@@ -42,8 +42,12 @@
 	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
 	.k-jt-state LDZ2 JSR2 #0302 ADD2 LDA #00 SWP ADD2
 	STA
-	( the send: the slot deeper, the port on top )
+	( the send: the slot deeper, the port on top. The internal streams
+	  run with caps sized to the per-task bursts, so a would-block here
+	  is a graph-design contract violation, not a recoverable wait )
 	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA
 	.k-jt-state LDZ2 JSR2 #0305 ADD2 LDA
 	.k-jt-send LDZ2 JSR2
-	JMP2r
+	POP2
+	POP2r
+	!k-freeze

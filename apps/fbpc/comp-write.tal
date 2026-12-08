@@ -14,27 +14,52 @@
 
 ( -- ; the component loop )
 @comp-write ( -- )
+	( resume: sb+0x38 id 1 = the loop recv, 2 = the path recv — the
+	  internal streams run with burst-sized caps, so the only real
+	  block is the compiler-internal wait )
+	#0038 pk-ld
+	DUP #01 EQU ?&resume
+	DUP #02 EQU ?&resume
+	POP
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
-		DUP #02 EQU ?&s-open
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&s-done
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #03 EQU ?&s-poison
-		DUP #00 EQU ?&s-done
+		DUP #02 EQU ?&s-open
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&resume
+		!&loop
 	&s-done
-		( the setup stream closed: the compiler is done )
-		POP POP
-		JMP2r
+		POP ( the flag=2: the setup stream closed: the compiler is done )
+		#00 JMP2r ( park 0: done, without signalling )
 	&s-poison
-		POP .k-jt-drop LDZ2 JSR2
-		JMP2r
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		#00 JMP2r ( park 0: done, without signalling )
 	&s-open
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
 		( the path: one data token )
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&s-park
+		DUP #02 EQU ?&s-data-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #01 EQU ?&s-data
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&s-park
+		POP ( the flag=0: the conn follows )
+		#02 ;pk-recv-park-id JSR2
+	&s-data-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
 	&s-data
 		POP ( kind )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )

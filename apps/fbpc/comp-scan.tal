@@ -61,24 +61,36 @@
 
 ( -- ; the component loop )
 @comp-scan ( -- )
+	( resume: sb+0x38 id 1 = the command recv (the loop is sb-stateless) )
+	#0038 pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #02 EQU ?&open
 		DUP #03 EQU ?&close
 		DUP #01 EQU ?&data
-		( eos: the command stream closed; close our token stream
-		  (the poison pill for build) and return )
+		POP POP !k-freeze
+	&park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&resume
+		!&loop
+	&eos
+		POP ( the flag=2: the command stream closed; close our token
+		  stream (the poison pill for build) and return )
 		#00 .k-jt-close LDZ2 JSR2
-		POP POP
-		JMP2r
+		#00 JMP2r ( park 0: done )
 	&open
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
 		!&loop
 	&close
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
 		!&loop
 	&data
-		POP ( kind )
+		POP ( the kind=1 )
 		( park the slot in the state block, NOT shared zero-page:
 		  the emit calls inside scan-run block, and other processes
 		  clobber the shared cells while this one is suspended —

@@ -14,27 +14,50 @@
 
 ( -- ; the component loop )
 @comp-write ( -- )
+	( resume: sb+0x38 id 1 = the loop recv, 2 = the path recv )
+	#0038 pk-ld
+	DUP #01 EQU ?&resume
+	DUP #02 EQU ?&resume
+	POP
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
-		DUP #02 EQU ?&s-open
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&s-done
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #03 EQU ?&s-poison
-		DUP #00 EQU ?&s-done
+		DUP #02 EQU ?&s-open
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&resume
+		!&loop
 	&s-done
-		( the setup stream closed: the compiler is done )
-		POP POP
-		JMP2r
+		POP ( the flag=2: the setup stream closed: the compiler is done )
+		#00 JMP2r ( park 0: done, without signalling )
 	&s-poison
-		POP .k-jt-drop LDZ2 JSR2
-		JMP2r
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		#00 JMP2r ( park 0: done, without signalling )
 	&s-open
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
 		( the path: one data token )
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&s-park
+		DUP #02 EQU ?&s-data-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #01 EQU ?&s-data
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&s-park
+		POP ( the flag=0: the conn follows )
+		#02 ;pk-recv-park-id JSR2
+	&s-data-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
 	&s-data
 		POP ( kind )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
@@ -59,11 +82,22 @@
 		#01 .k-jt-state LDZ2 JSR2 STA
 		( the close )
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&s-close-park
+		DUP #02 EQU ?&s-close-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #03 EQU ?&s-close
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&s-close-park
+		POP ( the flag=0: the conn follows )
+		#02 ;pk-recv-park-id JSR2
+	&s-close-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
 	&s-close
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
 		( the setup is complete: drain the text stream for this graph,
 		  write the file and signal done — then the next setup )
 		;comp-write-text JSR2
@@ -73,14 +107,19 @@
 @comp-write-text ( -- )
 	&loop
 		#01 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&t-data
+		DUP #00 EQU ?&t-park
+		DUP #02 EQU ?&t-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #03 EQU ?&t-done
-		( the conn close: the eos returns 00 00 — the stream is done )
-		DUP #00 EQU ?&t-eos
+		DUP #01 EQU ?&t-data
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&t-park
+		POP ( the flag=0: the conn follows )
+		#03 ;pk-recv-park-id JSR2
 	&t-eos
-		POP POP ( the eos result )
+		POP ( the flag=2: the conn close — the stream is done )
 		;write-do JSR2
 		JMP2r
 	&t-done

@@ -79,18 +79,30 @@
 
 ( -- ; the component loop )
 @comp-build ( -- )
+	( resume: sb+0x38 id 1 = the token recv (the parser state is in the sb) )
+	#0038 pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #02 EQU ?&open
 		DUP #03 EQU ?&close
 		DUP #01 EQU ?&data
-		( eos: the token stream closed; close our JSON stream
+		POP POP !k-freeze
+	&park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&resume
+		!&loop
+	&eos
+		POP ( the flag=2: the token stream closed; close our JSON stream
 		  (the poison pill for the writer) and return )
 		#01 .k-jt-close LDZ2 JSR2
-		POP POP
-		JMP2r
+		#00 JMP2r ( park 0: done )
 	&open
-		POP ( kind )
+		POP ( the kind=2 )
 		.c-i STZ ( slot )
 		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
 		INC2 INC2 LDA ( the payload rides the type byte )
@@ -99,7 +111,7 @@
 		.c-j LDZ ;build-open JSR2
 		!&loop
 	&close
-		POP ( kind )
+		POP ( the kind=3 )
 		.c-i STZ ( slot )
 		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
 		INC2 INC2 LDA
@@ -108,16 +120,13 @@
 		.c-j LDZ ;build-close JSR2
 		!&loop
 	&data
-		POP ( kind )
+		POP ( the kind=1 )
 		.c-i STZ ( slot )
 		.c-i LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
 		INC2 INC2 LDA ( the token type )
 		.c-s3 STZ
 		( the payload addr parks in c-s1, the len in c-s2, before
-		  the slot drop; the type is already parked in c-s3. NOTE:
-		  k-ipdata actually leaves the len byte ON TOP of the addr
-		  (its ( ip -- addr len ) comment notwithstanding) — pop it
-		  before parking, and re-read the len from the header +3 )
+		  the slot drop; the type is already parked in c-s3 )
 		.c-i LDZ .k-jt-ipdata LDZ2 JSR2
 		POP
 		.c-s1 STZ2

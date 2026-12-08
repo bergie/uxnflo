@@ -1,114 +1,8 @@
-( SPDX-License-Identifier: EUPL-1.2 )
-( k1/counter.tal — scripted action driver (K2 slice-1).
-  in0: one IIP carrying the scope path (delivered once at start).
-  in1: one open-bracket "done" signal per completed rebuild from the
-  index writer.
-  in2: timestamp replies from the clock service.
-  out0: the rebuild trigger (the scope path) per rebuild.
-  out1: timestamp requests to the clock service.
-  out2: toggle commands — per action, the scope, the path base and the
-  timestamp as three data IPs.
-  out3: quick-add commands — the scope, the title, the due date, the
-  priority and the timestamp as five data IPs.
-  The script adapts to the mapped out-count: with only out0 wired the
-  counter just drives three index rebuilds (the K2 slice graph); with
-  the full action graph (out0..out3) it runs one initial rebuild, then
-  one toggle, then one quick-add, each followed by a full index
-  rebuild; a poison-pill close on every mapped out-port at the end.
-  State: scope sb+0x00, ts sb+0x20, path base sb+0x40. )
-
 ( -- ; send the rebuild trigger: the scope path on out0 )
 @cnt-trigger ( -- )
 	.k-jt-state LDZ2 JSR2 #0000 ADD2
 	#00
 	;cnt-send JSR2
-	JMP2r
-
-( -- ; wait for one rebuild-done open bracket on in1 )
-@cnt-wait-done ( -- )
-	#01 .k-jt-recv LDZ2 JSR2
-	DUP #02 EQU ?&ok
-	POP POP !k-freeze
-	&ok
-		POP .k-jt-drop LDZ2 JSR2
-	JMP2r
-
-( port^ -- ; wait for one action-done open bracket on the given port )
-@cnt-wait-sig ( port^ -- )
-	.k-jt-recv LDZ2 JSR2
-	DUP #02 EQU ?&sok
-	POP POP !k-freeze
-	&sok
-		POP .k-jt-drop LDZ2 JSR2
-	JMP2r
-
-( -- ; fetch the timestamp from the clock service into sb+0x20 )
-@cnt-clock ( -- )
-	( request: one byte on out1 )
-	.k-jt-state LDZ2 JSR2
-	#01
-	#01
-	;ip-data JSR2
-	( reply on in2 )
-	#02 .k-jt-recv LDZ2 JSR2
-	DUP #01 EQU ?&ts
-	POP POP !k-freeze
-	&ts
-		POP
-		DUP STH
-		.k-jt-ipdata LDZ2 JSR2
-		#00 SWP
-		.k-jt-state LDZ2 JSR2 #0020 ADD2
-		SWP2
-		;k-memcpy JSR2
-		POP2 POP2
-		STHr .k-jt-drop LDZ2 JSR2
-	JMP2r
-
-( -- ; toggle action: path base = scope + "/" + id at sb+0x40,
-  then send scope, path base, timestamp on out2 )
-@cnt-toggle1 ( -- )
-	;cnt-clock JSR2
-	.k-jt-state LDZ2 JSR2
-	.k-jt-state LDZ2 JSR2 #0040 ADD2
-	;s-copy JSR2
-	;cnt-s-slash SWP2
-	;s-copy JSR2
-	;cnt-t1 SWP2
-	;s-copy JSR2
-	POP2
-	.k-jt-state LDZ2 JSR2 #0000 ADD2
-	#02
-	;cnt-send JSR2
-	.k-jt-state LDZ2 JSR2 #0040 ADD2
-	#02
-	;cnt-send JSR2
-	.k-jt-state LDZ2 JSR2 #0020 ADD2
-	#14
-	#02
-	;ip-data JSR2
-	JMP2r
-
-( -- ; quick-add action: send scope, title, due, priority, timestamp
-  as five data IPs on out3 )
-@cnt-quickadd ( -- )
-	;cnt-clock JSR2
-	.k-jt-state LDZ2 JSR2 #0000 ADD2
-	#03
-	;cnt-send JSR2
-	;qa-title
-	#03
-	;cnt-send JSR2
-	;qa-due
-	#03
-	;cnt-send JSR2
-	;qa-prio
-	#03
-	;cnt-send JSR2
-	.k-jt-state LDZ2 JSR2 #0020 ADD2
-	#14
-	#03
-	;ip-data JSR2
 	JMP2r
 
 ( src* port^ -- ; send a NUL-terminated string as one data IP )
@@ -121,52 +15,318 @@
 	;ip-data JSR2
 	JMP2r
 
-(  The script adapts to the mapped out-count: the bare rebuild graph
-  wires out0 only, the action graph wires out0..out3. )
-@comp-counter ( -- )
-	( take the scope IIP, copy it to the state block, drop the slot )
+@cnt-s0 ( -- )
 	#00 .k-jt-recv LDZ2 JSR2
-	POP
-	DUP STH
-	.k-jt-ipdata LDZ2 JSR2
-	#00 SWP
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #01 EQU ?&c-s0-take
+	POP POP !k-freeze
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+	&c-s0-take
+		POP ( the kind=1 )
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr
+		.k-jt-drop LDZ2 JSR2
+		!cnt-next
+( s1: the trigger send on out0 )
+@cnt-s1 ( -- )
+	;cnt-trigger JSR2
+	!cnt-next
+( s2: wait for the rebuild-done open bracket on in1 )
+@cnt-s2 ( -- )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #02 EQU ?&c-take-open
+	POP POP !k-freeze
+	&c-take-open
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+		!cnt-next
+( s3: the clock request send on out1 )
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+
+@cnt-s3 ( -- )
 	.k-jt-state LDZ2 JSR2
-	SWP2
-	;k-memcpy JSR2
-	POP2 POP2
-	STHr
-	.k-jt-drop LDZ2 JSR2
-	( fork on out-count: the action script needs all four ports )
-	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
-	#04 LTH ?&bare
-	( script: initial rebuild, toggle + rebuild, quick-add + rebuild )
+	#01
+	#01
+	;ip-data JSR2
+	!cnt-next
+( s4: the clock reply recv on in2: copy to sb+0x20, drop )
+@cnt-s4 ( -- )
+	#02 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #01 EQU ?&c-s4-take
+	POP POP !k-freeze
+	&c-s4-take
+		POP ( the kind=1 )
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0020 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		!cnt-next
+( s5: the toggle path build + the scope send on out2 )
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+
+@cnt-s5 ( -- )
+	.k-jt-state LDZ2 JSR2
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	;s-copy JSR2
+	;cnt-s-slash SWP2
+	;s-copy JSR2
+	;cnt-t1 SWP2
+	;s-copy JSR2
+	POP2
+	.k-jt-state LDZ2 JSR2 #0000 ADD2
+	#02
+	;cnt-send JSR2
+	!cnt-next
+( s6: the path-base send on out2 )
+@cnt-s6 ( -- )
+	.k-jt-state LDZ2 JSR2 #0040 ADD2
+	#02
+	;cnt-send JSR2
+	!cnt-next
+( s7: the timestamp send on out2 )
+@cnt-s7 ( -- )
+	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	#14
+	#02
+	;ip-data JSR2
+	!cnt-next
+( s8: wait for the toggle done on in3 )
+@cnt-s8 ( -- )
+	#03 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #02 EQU ?&c-take-open
+	POP POP !k-freeze
+( s9: the trigger send on out0 )
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+	&c-take-open
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s9 ( -- )
 	;cnt-trigger JSR2
-	;cnt-wait-done JSR2
-	;cnt-toggle1 JSR2
-	#03 ;cnt-wait-sig JSR2
+	!cnt-next
+( s10: wait for the rebuild-done on in1 )
+@cnt-s10 ( -- )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #02 EQU ?&c-take-open
+	POP POP !k-freeze
+( s11: the clock request send on out1 )
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+	&c-take-open
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s11 ( -- )
+	.k-jt-state LDZ2 JSR2
+	#01
+	#01
+	;ip-data JSR2
+	!cnt-next
+( s12: the clock reply recv on in2 )
+@cnt-s12 ( -- )
+	#02 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #01 EQU ?&c-s4-take
+	POP POP !k-freeze
+( s13: the quickadd scope send on out3 )
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+	&c-s4-take
+		POP ( the kind=1 )
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0020 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s13 ( -- )
+	.k-jt-state LDZ2 JSR2 #0000 ADD2
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s14: the title send on out3 )
+@cnt-s14 ( -- )
+	;qa-title
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s15: the due send on out3 )
+@cnt-s15 ( -- )
+	;qa-due
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s16: the priority send on out3 )
+@cnt-s16 ( -- )
+	;qa-prio
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s17: the timestamp send on out3 )
+@cnt-s17 ( -- )
+	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	#14
+	#03
+	;ip-data JSR2
+	!cnt-next
+( s18: wait for the quickadd done on in3 )
+@cnt-s18 ( -- )
+	#03 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #02 EQU ?&c-take-open
+	POP POP !k-freeze
+( s19: the trigger send on out0 )
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+	&c-take-open
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s19 ( -- )
 	;cnt-trigger JSR2
-	;cnt-wait-done JSR2
-	;cnt-quickadd JSR2
-	#04 ;cnt-wait-sig JSR2
-	;cnt-trigger JSR2
-	;cnt-wait-done JSR2
-	( poison pills: close every out-port, ending the pipeline )
+	!cnt-next
+( s20: wait for the rebuild-done on in1 )
+@cnt-s20 ( -- )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #02 EQU ?&c-take-open
+	POP POP !k-freeze
+( s21: the poison pills: close every mapped out-port, done )
+	&c-park
+		POP ( the flag=0: the conn follows )
+		#0039 pk-ld ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		POP2r
+		!k-freeze
+	&c-take-open
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s21 ( -- )
 	#00 .k-jt-close LDZ2 JSR2
 	#01 .k-jt-close LDZ2 JSR2
 	#02 .k-jt-close LDZ2 JSR2
 	#03 .k-jt-close LDZ2 JSR2
-	JMP2r
-	&bare
-		( three rebuilds, then the pipeline teardown: the bare graph
-		  maps only out0, so no further ports exist to close )
-		;cnt-trigger JSR2
-		;cnt-wait-done JSR2
-		;cnt-trigger JSR2
-		;cnt-wait-done JSR2
-		;cnt-trigger JSR2
-		;cnt-wait-done JSR2
-		#00 .k-jt-close LDZ2 JSR2
-	JMP2r
+	#00 JMP2r ( park 0: done )
+( s22: the bare variant's pill: out0 only )
+@cnt-s22 ( -- )
+	#00 .k-jt-close LDZ2 JSR2
+	#00 JMP2r ( park 0: done )
+
+( the step tables: the full action script and the bare rebuild script )
+
+( the step tables: the full action script and the bare rebuild script )
+@cnt-steps-full [
+	=cnt-s0 =cnt-s1 =cnt-s2 =cnt-s3 =cnt-s4 =cnt-s5 =cnt-s6 =cnt-s7
+	=cnt-s8 =cnt-s9 =cnt-s10 =cnt-s11 =cnt-s12 =cnt-s13 =cnt-s14
+	=cnt-s15 =cnt-s16 =cnt-s17 =cnt-s18 =cnt-s19 =cnt-s20 =cnt-s21
+]
+@cnt-steps-bare [
+	=cnt-s0 =cnt-s1 =cnt-s2 =cnt-s1 =cnt-s2 =cnt-s1 =cnt-s2 =cnt-s22
+]
+
+(  The script adapts to the mapped out-count: the bare rebuild graph
+  wires out0 only, the action graph wires out0..out3. )
+@comp-counter ( -- )
+	( the table pick, once: sb+0x3f marks it )
+	#003f pk-ld ?&have
+	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
+	#04 LTH ?&bare-table
+	;cnt-steps-full .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
+	!&have
+	&bare-table
+	;cnt-steps-bare .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
+	&have
+	#01 #003f pk-st
+	( the dispatch: table[step] and a tail-jump into the step )
+!cnt-next
+
+@cnt-next
+	.k-jt-state LDZ2 JSR2 #003d ADD2 LDA2
+	#0039 pk-ld #00 SWP #0002 MUL2
+	ADD2 LDA2
+	JMP2
 
 @cnt-s-slash "/ 00
 @cnt-t1 "f2a3b4c5 00

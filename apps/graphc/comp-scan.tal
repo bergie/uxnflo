@@ -37,11 +37,21 @@
 @comp-scan ( -- )
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&scan-done
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #02 EQU ?&open
 		DUP #01 EQU ?&data
 		DUP #03 EQU ?&close
-		( eos: the command stream closed; the compiler is done )
-		POP POP
+		POP POP !k-freeze
+	&park
+		POP ( the flag=0: the conn follows )
+		#01 ;pk-recv-park-id JSR2
+	&resume
+		!&loop
+	&scan-done
+		POP ( the flag=2: the command stream closed; the compiler is done )
 		JMP2r
 	&open
 		POP .k-jt-drop LDZ2 JSR2

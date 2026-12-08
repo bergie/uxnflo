@@ -50,6 +50,7 @@
 @s-i $1 @s-j $1 @s-k $1 @s-n $2 @s-num $2 @s-type $1
 
 ~src/kernel.tal
+~src/k1/sb-util.tal
 ~lib/fbp/str.tal
 ~apps/fbpc/comp-drive.tal
 ~apps/fbpc/comp-scan.tal
