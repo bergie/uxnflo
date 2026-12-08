@@ -127,6 +127,18 @@ export class Uxn {
     this.rst = new Uint8Array(256);
     this.wstPtr = 0;
     this.rstPtr = 0;
+    /**
+     * The System/wst|rst port view: what `DEI .System/wst`/`rst` reports and
+     * what a rewind `DEO` writes. Stock Varvara 79K freezes this at the
+     * vector-entry value for the whole vector — the core runs stack ops on an
+     * internal copy of the pointers and restores them at BRK, so a rewind DEO
+     * never touches the running stacks and is discarded at the vector boundary.
+     * Refreshed from the entry values on every evalVector call.
+     * @type {number}
+     */
+    this.wstPort = 0;
+    /** @type {number} */
+    this.rstPort = 0;
     /** @type {Map<number, {name: string, dei?: (port: number) => number, deo?: (port: number, val: number) => void, reset?: () => void}>} */
     this.devices = new Map();
     /** @type {Map<number, string> | null} address -> label, for fault symbolication */
@@ -160,6 +172,8 @@ export class Uxn {
     this.dev.fill(0);
     this.wstPtr = 0;
     this.rstPtr = 0;
+    this.wstPort = 0;
+    this.rstPort = 0;
     this.exitRequest = -1;
     this.cycleCount = 0;
     for (const device of this.devices.values()) device.reset?.();
@@ -250,6 +264,11 @@ export class Uxn {
     }
     const entryWst = this.wstPtr;
     const entryRst = this.rstPtr;
+    // Re-arm the System/wst|rst port view at the vector boundary (79K stock:
+    // DEI reads the entry depth for the whole vector; DEO rewinds update only
+    // this view, never the live stacks).
+    this.wstPort = entryWst;
+    this.rstPort = entryRst;
     let pc = addr & MASK16;
     const pendingExit = this.exitRequest;
     this.exitRequest = -1;
@@ -282,6 +301,9 @@ export class Uxn {
               // BRK
               this.wstPtr = entryWst;
               this.rstPtr = entryRst;
+              // Mirror stock: the port-visible pointer is the restored global.
+              this.wstPort = this.wstPtr;
+              this.rstPort = this.rstPtr;
               return {
                 ok: true,
                 cycleCount: this.cycleCount,

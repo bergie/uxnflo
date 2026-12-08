@@ -27,8 +27,9 @@ import { AgentTestDevice } from "./agent-device.js";
  */
 
 /**
- * System device (0x00): expansion ops, stack pointer rewinds, metadata,
- * theme RGB, debug snapshots, halt/state.
+ * System device (0x00): expansion ops, the System/wst|rst port view
+ * (79K stock: frozen at vector entry; rewind DEO never touches the live
+ * stacks), metadata, theme RGB, debug snapshots, halt/state.
  */
 export class SystemDevice {
   /** @param {Uxn} uxn */
@@ -51,8 +52,8 @@ export class SystemDevice {
    */
   dei(port) {
     const uxn = this.uxn;
-    if (port === 0x04) return uxn.wstPtr;
-    if (port === 0x05) return uxn.rstPtr;
+    if (port === 0x04) return uxn.wstPort;
+    if (port === 0x05) return uxn.rstPort;
     return uxn.dev[port];
   }
 
@@ -70,11 +71,12 @@ export class SystemDevice {
         this.runExpansion(exp);
         break;
       }
-      case 0x04: // wst rewind
-        uxn.wstPtr = val;
+      case 0x04: // wst port view: visible to DEI only; the live stacks and
+        // the BRK restore are unaffected (79K stock semantics)
+        uxn.wstPort = val;
         break;
-      case 0x05: // rst rewind
-        uxn.rstPtr = val;
+      case 0x05: // rst port view, same deal
+        uxn.rstPort = val;
         break;
       case 0x06:
         this.metadataAddr = (val << 8) | uxn.dev[0x07];

@@ -1,6 +1,6 @@
 {
   "name": "@meri-imperiumi/pi-uxn",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Pi extension: assemble, lint, headless-test and visually verify Uxn/Varvara ROMs in structured single-turn tool calls",
   "license": "EUPL-1.2",
   "type": "module",
