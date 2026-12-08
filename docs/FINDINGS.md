@@ -855,3 +855,26 @@ Harness divergence found (flagged, not patched — vendor rule): vendored pi-uxn
 Doc corrections applied this session: SPEC.md re-based (79K dependency; §3.9 park/resume; §5.4 try-only ABI with park codes and the sb+0x3f0 park slot; §6 file facts; §7.1 ordering; §4.1 hygiene framing; §11 re-verification status naming the harness divergence), plus Makefile, AGENTS.md and scripts/run-tests.mjs headers. Next step agreed with the user: fix ../pi-uxn to match stock DEI semantics, then re-run the stock sweep.
 
 En passant (HEAD state while writing this entry): the parallel k1 session fixed the afterrun park-code DUP bug (6ec7066, the root park bug behind the k-scanloop/afterrun+0x8 WST_UNDERFLOW) — k1-test no longer faults there and runs to a later exit 1 with 0 assertions (14051 cycles), so the endgame leak investigation continues past the old fault site; k2/k3/slice1 suites are blocked by harness lint gates (MODULE_TOO_LARGE counter.tal at 201 lines and file-svc at 201, MISSING_STACK_SIGNATURE @cnt-next); sort-probe assembles green under the vendored fork but hard-errors under the harness assembler ("Label unknown: pk-st") — the fork's warn-and-emit divergence flagged in the stock-uxn redesign session is producing a false green in `make check` right now.
+
+## file-svc park code collision fixed (session continue-6, fix)
+
+The mystery 0x2986 region was file-svc-cycle/fresh itself. The real
+bug: the cycle's fresh-park/drain-park tails did `#01 JMP2r` — popping
+the CYCLE's JSR2 frame and returning the park code 1 into the
+file1-svc wrapper, where code 1 means "REQ closed" (0=served, 1=closed,
+2=parked). The wrapper's &closed path then marked file1 DONE. Fixed:
+both park paths now return code 2 (parked); the wrapper's &parked does
+the sched tail-return with the real park code 1. Result: file1 parks
+BLOCKED_RECV correctly; the fswalk resumes and takes from the RES.
+
+## New frontier: a second open bracket on the RES mid-stream
+
+The fswalk's &ldata recv now takes an item with kind=2 (an OPEN
+bracket) after &lopen already consumed the first open — &ldata has no
+kind-2 branch, so the fall-through freezes. Capture: recv result
+[kind=2, ip=slot1, flag=1]. Likely cause: file1's reply-phase piece
+machine re-sends the open (the drain's REQ-eos/park interplay
+re-triggering rp-open), or the RES substream is being re-opened per
+piece. Next session: watch file1's file-svc-open sends on the RES conn
+(count them; correlate with the drain's recv states) and determine why
+a second kind-2 arrives before the close.

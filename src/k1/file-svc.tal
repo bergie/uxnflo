@@ -63,7 +63,9 @@
 		POP ( the flag=0: the conn follows )
 		#03f0 pk-st
 		#01 #0038 pk-st
-		#01
+		( parked: return code 2 to the wrapper, which does the sched
+		  tail-return with the real park code 1 )
+		#02
 		JMP2r
 	&req-closed
 		POP ( the flag=2: the REQ stream closed )
@@ -104,7 +106,9 @@
 		POP ( the flag=0: the conn follows )
 		#03f0 pk-st
 		#01 #0038 pk-st
-		#01
+		( parked: return code 2 to the wrapper, which does the sched
+		  tail-return with the real park code 1 )
+		#02
 		JMP2r
 	&drain-eos
 		POP ( the flag=2: the REQ closed mid-drain )
