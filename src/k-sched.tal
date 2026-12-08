@@ -113,6 +113,7 @@
 				.k-t2 LDZ .k-nc LDZ LTH ?&qsb !&qdone
 				&qsb
 					.k-t2 LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 LDA
+					DUP #00 EQU ?&qrun
 					DUP #01 EQU ?&qrun
 					POP
 					.k-t2 LDZ INC .k-t2 STZ

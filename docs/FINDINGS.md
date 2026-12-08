@@ -929,3 +929,34 @@ fix — verify whether those are real or JSI-modeling artifacts.
 
 Suites: k0/kpoll/lib PASS leaks=0; k1 fails at cycles 16220 (was 9229
 garbage crash -> 13402 -> 16220 mid-protocol — monotonic progress).
+
+## Pipeline runs: 5/7 done, write round-trip in flight (session continue-7, cont)
+
+Four fixes this round, each verified by the pipeline advancing:
+
+1. **fswalk resume paths** jumped into post-recv branches (&lopen,
+   &ropen) whose POPs consumed garbage on an empty stack. Added
+   &lopen-recv/&ropen-recv labels; the resumes now re-run the recv.
+   Result: fswalk completes end-to-end (status 5).
+2. **file-svc &open** consumed the ip byte in ipdata then dropped from
+   an empty stack — the label slot was never freed (the sched leak
+   check froze the run at done). Now parks the ip on the RST like
+   &lchunk does. Result: no freeze, arena clean at completion.
+3. **idxwrite &fin-req** was an empty label placed after the pill body,
+   so the rebuild path fell through into &park with a garbage conn.
+   Moved the label into the &eos rebuild flow where it belongs.
+4. **ip helpers' blocked-send paths** (ip-open/ip-data/ip-close) stored
+   the returned conn as the resume id and never parked it at sb+0x3f0,
+   so park-send registered blk-send on a STALE conn (conn5 instead of
+   conn6) and the wake never fired. Now park conn + resume id 2 (the
+   pk-send-resume retry marker).
+
+Also: the sched's quiescence check only looked for READY(1) nodes — an
+INIT(0) node skipped by the mid-pass scan window never counted as
+runnable, so the network stopped with an undispatched service. INIT now
+counts as runnable in the qsc.
+
+State: fswalk/file1/mdparse/tsvrow/sort DONE; idxwrite BLOCKED_RECV on
+conn7 (waiting for the file2's RES reply, correct); file2 processing
+the write request chunks. Remaining: the file2 reply sequencing back to
+the idxwrite, then the golden comparison.

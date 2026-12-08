@@ -32,7 +32,9 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&o-sent
 	POP
-	#00 #0038 pk-st
+	( blocked: park the conn for the sched's wait-send, resume id 2 )
+	#03f0 pk-st
+	#02 #0038 pk-st
 	#00
 	JMP2r
 	&o-sent
@@ -62,7 +64,9 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&d-sent
 	POP
-	#00 #0038 pk-st
+	( blocked: park the conn for the sched's wait-send, resume id 2 )
+	#03f0 pk-st
+	#02 #0038 pk-st
 	#00
 	JMP2r
 	&d-sent
@@ -81,7 +85,9 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&c-sent
 	POP
-	#00 #0038 pk-st
+	( blocked: park the conn for the sched's wait-send, resume id 2 )
+	#03f0 pk-st
+	#02 #0038 pk-st
 	#00
 	JMP2r
 	&c-sent

@@ -36,8 +36,6 @@
 		#00 .k-jt-close LDZ2 JSR2
 		#01 .k-jt-close LDZ2 JSR2
 		#00 JMP2r ( park 0: done )
-	&fin-req
-		( build the request label: 03 + index.tsv at sb+0x390 )
 	&park
 		POP ( the flag=0: the conn follows )
 		#01 ;pk-recv-park-id JSR2
@@ -99,6 +97,7 @@
 	&eos
 		( drop the batch-close IP: kind then slot )
 		POP .k-jt-drop LDZ2 JSR2
+	&fin-req
 		( build the request label: 03 + index.tsv at sb+0x390 )
 		.k-jt-state LDZ2 JSR2 #0390 ADD2 STH2
 		#03 STH2r STA

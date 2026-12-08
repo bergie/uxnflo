@@ -78,12 +78,14 @@
 	&open
 		( [kind, ip] — copy the label: op at sb+0, name at sb+1.. )
 		POP ( the kind )
+		STH ( the ip parked for the tail drop )
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		.k-jt-state LDZ2 JSR2
 		SWP2
 		;k-memcpy JSR2
 		POP2 POP2
+		STHr
 		.k-jt-drop LDZ2 JSR2
 		( drain the rest of the request: data chunks accumulate, close ends )
 		( length = 0 at sb+0x80 ; the flow phase = the drain )
