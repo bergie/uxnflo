@@ -1710,3 +1710,30 @@ correct hook conventions (post-exec pc, masked opcodes) confirmed:
 Next: trace why conn 3's 4 field IPs (len=0) sit undrained with
 blkS=2 while the tsvrow is READY, and why the fswalk's DONE coexists
 with an owned slot.
+
+## Pipeline unfrozen: 5 assertions run, leaks=0, 111308 cycles (session end)
+
+The pipeline no longer freezes — the fswalk's send-cont continuations
+(6 sites stored in sb+0x3c before each ip-helper call) plus the
+recv'd chunk IP relocated from the RST to sb+0x3d (the ip helper's
+blocked path's POP2r was discarding the RST frame holding it) let the
+pipeline process the full REQ/RES chunk exchange:
+
+- the fswalk sends the REQ open+close on conn 0 and the RES open
+  bracket on conn 2 (slot 2, kind=2, len=11 ✓)
+- the file1 opens the file, the fswalk forwards 136 bytes of md
+  content through fswalk-forward's data path
+- the pk-send-resume's done path now pops the would-block's conn
+  byte before clearing the resume markers (id38=0, id39=1)
+
+Remaining failures: not ok 2 (all done), not ok 4 (arena free:
+slot 6, kind=1, len=136 — the fswalk's data IP orphaned), not ok 5
+(golden match). The mdparse sits blocked-recv on conn 2 which holds
+2 undrained items (the open and close brackets) while conn 3 ends
+with blkR=2 (an anomaly: the mdparse's own sb+0x3f0 stale value
+parks it as the conn-3 receiver — the stale park cell needs clearing
+after the resume completes).
+
+Next: clear the park cells (sb+0x3f0 and friends) in the
+pk-send-resume's done path so a stale conn doesn't park the component
+on the wrong connection.

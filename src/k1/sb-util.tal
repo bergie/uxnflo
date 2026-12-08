@@ -56,10 +56,10 @@
 		#02
 		POP2r JMP2r
 		&done
-			POP
+			POP POP ( the f and the conn beneath — both consumed )
 			#00 #0038 ;pk-st JSR2
 			#01 #0039 ;pk-st JSR2
-			JMP2r
+			POP2r JMP2r
 
 ( conn^ id^ -- ; blocked recv: park the conn under a component-defined
   resume id, park code 1 )
