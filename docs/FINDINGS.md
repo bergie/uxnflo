@@ -542,3 +542,42 @@ bit is 0x40, NOT keep; keep is 0x80) show:
 Next session: single-step the first RES take (the &lopen recv) watching
 ram[conn+0] (head) and k-s1 across the advance/store; check whether
 k-s1 gets clobbered by the wake block or the owner/kind reads.
+
+## k1 end-game breakthrough chain (session continue-2, part 2)
+
+Four stacked bugs, each masked by the next, all now found:
+
+1. **File device pages were never reached.** file-svc-cycle parks its
+   page argument at sb+0x87 via `STA`, which takes the value 3 bytes
+   down — the HIGH byte of the pushed page short (0x00). Every DEO
+   went to port 0x00+*; all File reads returned 0. Fix: pass the page
+   as a byte (`#a0 ;file-svc-cycle JSR2`, signature `page^`). SPEC 6
+   pages 0xa0/0xb0 are CORRECT for the uxn-ci 79K toolchain (verified
+   in uxn-src/src/uxncli.c: `case 0xa0: file_deo(0,...)`); my interim
+   0x10 change was wrong and reverted.
+2. **got tests read the length low-byte only.** The dir listing read
+   returns got=204 (0x00cc) but `#0080 pk-ld` reads the low byte (0x00)
+   and widens it — 204 looked like 0. Fix: read the got with
+   `LDA2` (short) in rp-open and rp-chunks.
+3. **The dir listing read now works** (204 bytes for the 12-file
+   corpus; File1 success dev bytes 00 cc observed).
+4. **Remaining blocker: component park codes never reach the
+   afterrun.** Live captures: the afterrun region fires with
+   wstP=2/253/255 instead of 1 — component activations leak stack
+   bytes, so `#00 EQU ?&park-done / #01 EQU ?&park-recv / ...` tests
+   consume garbage and fall through to `!&next`; park-recv NEVER runs;
+   blk-recv stays 0xff; fswalk's second recv re-takes slot0 (head was
+   never advanced for the first take because the first "take" never
+   happened — fswalk parked with flag=0 and was never registered).
+   audit-stack-k1.mjs flags exactly two routines: ip-close (observed
+   -3) and pk-recv-park-id (observed -3 vs declared -2). Both use the
+   tail-return idiom `#01 POP2r JMP2r` (push park code, drop the JSI
+   frame, return straight to the sched). One of these paths adds a
+   byte the afterrun does not expect — the next session's first task
+   is tracing the park-code path from fswalk's &lopen-park to the
+   afterrun with a WST watch on the park-code push.
+
+Instrumentation notes: the execute hook receives masked opcodes
+(STA=0x15, STA2=0x35); capture PRE-execution stack state for store
+watches (post-exec the operands are popped); uxncli here is the 79K
+rework — File devices at 0xa0/0xb0, state struct at dev[page].

@@ -1,6 +1,8 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( k1/file-svc.tal — File device boundary services (SPEC 6).
-  Two instances: file1-svc owns page 0xa0, file2-svc owns page 0xb0.
+  Two instances: file1-svc owns File 1 (0xa0), file2-svc owns File 2
+  (0xb0), per SPEC 6. The page is passed as a byte so the prologue's
+  STA parks the low byte correctly.
   Protocol (bracketed substreams):
     REQ in:   open(label = op ^ name) data* close
     RES out:  open(label = op) data* close
@@ -30,7 +32,7 @@
   4 write data), the next-piece at sb+0x83, the recv conn at sb+0x3f0,
   the resume ids in sb+0x38. The component re-enters this cycle after
   every wake; a retried send advances the reply piece )
-@file-svc-cycle ( page* -- code^ )
+@file-svc-cycle ( page^ -- code^ )
 	( the device page byte parked in the sb: the RST must stay clean
 	  across activations )
 	.k-jt-state LDZ2 JSR2 #0087 ADD2 STA
@@ -164,8 +166,9 @@
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 STA2
 			.k-jt-state LDZ2 JSR2 LDA ;file-svc-open JSR2
 			#00 EQU ?&rp-block
-			( the next piece: got==0 -> close ; else the chunks )
-			#0080 pk-ld #00 SWP
+			( the next piece: got==0 -> close ; else the chunks.
+			  the got is a SHORT: read both bytes )
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 			DUP2 #0000 EQU2 ?&rp-o-none
 			POP2 #01 #0083 pk-st
 			!&rp-sent
@@ -189,8 +192,9 @@
 			!&rp-sent
 		&rp-chunks
 			POP ( the piece )
-			( the got bytes at sb+0x100: one chunk <= 255, else 255 + rest )
-			#0080 pk-ld #00 SWP
+			( the got bytes at sb+0x100: one chunk <= 255, else 255 + rest.
+			  the got is a SHORT: read both bytes )
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 			DUP2 #0000 EQU2 ?&rp-c-none
 			DUP2 #00ff LTH2 ?&rp-c-small
 			POP2
@@ -247,7 +251,7 @@
 	pk-send-resume
 	#0039 pk-ld ?&cont
 	&loop
-		#00a0 ;file-svc-cycle JSR2
+		#a0 ;file-svc-cycle JSR2
 		DUP #02 EQU ?&parked
 		DUP #01 EQU ?&closed
 		POP ( 0 = served )
@@ -266,7 +270,7 @@
 	pk-send-resume
 	#0039 pk-ld ?&cont
 	&loop
-		#00b0 ;file-svc-cycle JSR2
+		#b0 ;file-svc-cycle JSR2
 		DUP #02 EQU ?&parked
 		DUP #01 EQU ?&closed
 		POP ( 0 = served )
