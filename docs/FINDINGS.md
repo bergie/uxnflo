@@ -996,3 +996,20 @@ drain after the piece machine consumed the stack).
 Progress metric: k1 faults moved 9229 (garbage crash) -> 13402 ->
 16220 -> 122655 (strict, symbolized protocol fault). k0/kpoll/lib
 still PASS leaks=0.
+
+## The drain underflow root: file2 cycles leak +2 bytes (continue-7, final)
+
+Drain-entry WST trace for the file2 (cur=6): wstP 9 -> 7 -> 5 -> 3 -> 1
+-> empty (the strict underflow). The file2's cycle leaves TWO junk
+bytes per activation around the write-request reply phase (the drain
+re-entries then consume 2 each until the stack is bare). The file1's
+drain entries are clean (wstP=1), so the leak is specific to the
+WRITE path (rp-w-open) or the reply-send sequence around it — likely
+one more unpopped helper return in the piece machine (the fd-write got
+was already fixed; check file-svc-open's contract ( page^ flag^ --
+done^ ) against its call sites, and the rp-w-open/rp-sent loop's
+byte balance).
+
+Next session: static byte-audit of the rp-w-open -> rp-sent ->
+flow-reply loop plus a live WST-length trace across one file2 write
+cycle. This is the last known defect between here and k1 green.
