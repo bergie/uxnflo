@@ -2,8 +2,10 @@
 	STH
 	.k-jt-state LDZ2 JSR2 #0040 ADD2
 	STHr #00
+	#01 #003c ;pk-st JSR2
 	;ip-open JSR2
 	POP ( done )
+	#02 #003c ;pk-st JSR2
 	#00 ;ip-close JSR2
 	POP ( done )
 	JMP2r
@@ -34,7 +36,9 @@
 	#06 ;pk-recv-park-id JSR2
 	&data
 		POP ( the kind )
-		DUP STH ( the ip parked for the drop )
+		DUP ( the ip saved for the drop; the park's POP2r discards the RST
+		  so it must live in the SB: sb+0x3d )
+		#003d ;pk-st JSR2
 		.k-jt-ipdata LDZ2 JSR2
 			( open the substream on the first chunk )
 			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
@@ -42,16 +46,18 @@
 			.k-jt-state LDZ2 JSR2 #0180 ADD2
 			.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2 NIP
 			#01
+			#03 #003c ;pk-st JSR2
 			;ip-open JSR2
 			POP ( the done^: the send went through or the flow re-runs )
 				.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
 			#01 STH2r STA
 			&skip-open
 			( [addr*, len^] — forward the chunk )
-				#01
-			;ip-data JSR2
-			POP ( the done^: consumed — the drop below owns the recv'd ip )
-				STHr
+				#04 #003c ;pk-st JSR2
+			#01
+					;ip-data JSR2
+					POP ( the done^: consumed — the drop below owns the recv'd ip )
+				#003d ;pk-ld JSR2
 			.k-jt-drop LDZ2 JSR2
 			!&chunks
 		&last
@@ -60,6 +66,7 @@
 			?&fwd-close
 			JMP2r
 			&fwd-close
+							#05 #003c ;pk-st JSR2
 				#01 ;ip-close JSR2
-				JMP2r
+							JMP2r
 

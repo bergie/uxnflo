@@ -13,6 +13,10 @@
 	#11 #0e DEO
 	#41 #18 DEO
 	;pk-send-resume JSR2
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c: 1 the REQ open, 2 the REQ close, 3 the substream open,
+	  4 the chunk send, 5 the substream close, 6 the batch close )
+	#0039 ;pk-ld JSR2 ?&send-cont
 	( resume ids: 1 the IIP wait, 3 the first REQ open reply,
 	  4 the first listing chunks, 5 a per-entry open reply,
 	  6 a per-entry forward chunk )
@@ -28,6 +32,41 @@
 	DUP #0f AND #30 ADD #18 DEO
 	POP
 	!&resume-fwd
+	&send-cont
+		#003c ;pk-ld JSR2
+		DUP #02 EQU ?&sc-req-close
+		DUP #03 EQU ?&sc-sub-open
+		DUP #04 EQU ?&sc-chunk
+		POP
+		!&sc-close
+	&sc-req-close
+		POP
+		( the REQ open succeeded: send the REQ close )
+		#02 #003c ;pk-st JSR2
+		#00 ;ip-close JSR2
+		POP ( done )
+		JMP2r
+	&sc-sub-open
+		POP
+		( the substream open succeeded: store the flag, forward the chunk )
+		.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
+		#01 STH2r STA
+		#04 #003c ;pk-st JSR2
+		#01
+		;ip-data JSR2
+		POP ( done )
+		#003d ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		!fswalk-forward/chunks
+	&sc-chunk
+		POP
+		( the chunk send succeeded: drop the recv'd ip, continue the loop )
+		#003d ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		!fswalk-forward/chunks
+	&sc-close
+		( the ip-close continuations: the flow resumes past the call )
+		JMP2r
 	&fresh
 		POP ( the resume id )
 		!&loop
@@ -134,7 +173,7 @@
 			!k-freeze
 		&lchunk
 				POP ( the kind )
-			DUP STH ( the ip parked for the tail drop )
+			DUP #003d ;pk-st JSR2 ( the ip saved in the SB for the tail drop )
 			.k-jt-ipdata LDZ2 JSR2
 			#00 SWP
 			( dst = the listing write pointer at sb+0x7c )
@@ -144,7 +183,7 @@
 			POP2
 			( store the advanced write pointer )
 			.k-jt-state LDZ2 JSR2 #007c ADD2 STA2
-			STHr
+			#003d ;pk-ld JSR2
 			.k-jt-drop LDZ2 JSR2
 			!&ldata
 		&lclose
@@ -262,6 +301,7 @@
 	&walk-done
 		( batch marker: a close bracket on the file substream — the REQ
 		  stream stays open so the next rebuild can reuse it )
+		#06 #003c ;pk-st JSR2
 		#01 ;ip-close JSR2
 		#00 EQU ?&ab
 		!&loop
