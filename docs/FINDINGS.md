@@ -809,3 +809,32 @@ REQ/RES implicit conns are not wired as SPEC 6 intends. Next session:
 dump ibase/inconn/obase/outconn for nodes 0 and 1 after k-build and
 compare against the expected topology (fswalk.out0 -> file1.in0 REQ;
 file1.out0 -> fswalk.in1 RES).
+
+## Topology verified correct (session continue-6)
+
+The FINDINGS conn-wiring hypothesis was WRONG. Post-build array dump
+(cycle 9000): obase 0,2,3,4,5,6,7; ibase 0,2,3,4,5,6,8;
+outconn: node0.out0=conn0 (REQ), node0.out1=conn2, node1.out0=conn1
+(RES); inconn: node0.in0=conn8 (IIP), node0.in1=conn1 (RES),
+node1.in0=conn0 (REQ). fswalk.out0=file1.in0 and file1.out0=fswalk.in1
+— exactly the SPEC 6 topology. k-build's edge pass 2 works.
+
+At the freeze, conn0 (REQ) held count=1 head=0 — the fswalk's REQ
+open-bracket was delivered. The file1's freeze chain: a recv inside its
+activation returns EOS (k-recv-try eos branch), flows through the
+file-svc drain path, the req-closed branch returns code 1, and the
+afterrun reads wst=[1,0,127] — the code 1 is buried under two junk
+bytes (0 and 127=0x7f), so no park branch matches, the leak check
+finds an owned slot, and k-freeze fires. The two junk bytes' origin
+(pcs 2986-29a9, an unlabeled region executed between a recv-eos and
+the file-svc's pk-st/pk-ld prologue pairs) is the remaining unknown.
+
+Note: file1-svc's loop/parked/closed/cont stack balance verified clean;
+the cont-byte does not leak (the JCI consumes it as the condition).
+
+Next session: label/inspect the routine at 0x2986 in the current k1
+build, log its WST effect, and determine whether it belongs to
+file-svc-cycle's flow-receive prologue (and why it runs twice) or is a
+stray return target. After that, the REQ-eos question: whether the
+drain's recv should see the REQ conn still open (the fswalk's REQ
+bracket may need an explicit close, or the drain should park, not eos).

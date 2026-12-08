@@ -4,13 +4,13 @@ SPDX-License-Identifier: CC0-1.0
 
 To the extent possible under law, the copyright holders of this specification have waived all copyright and related or neighboring rights to this document under the Creative Commons CC0 1.0 Universal public domain dedication.
 
-Version: **90K** (provisional). Status: **draft**, 2026-12-03. Nothing in this document is frozen. Items marked **open** must be decided before freeze; items marked **verify** are assumptions about Varvara or Uxn that have not yet been checked against a running implementation.
+Version: **90K** (provisional). Status: **draft**, 2026-12-08. Nothing in this document is frozen. Items marked **open** must be decided before freeze; items marked **verify** are assumptions about Varvara or Uxn that have not yet been checked against a running implementation.
 
-Kelvin placement: Varvara (80K) supports this specification; this specification supports platforms built on top of it, such as Volvelle (100K). A supporting component is always cooler than what it supports. Degrees are provisional until first release.
+Kelvin placement: Varvara (79K) supports this specification; this specification supports platforms built on top of it, such as Volvelle (100K). A supporting component is always cooler than what it supports. Degrees are provisional until first release.
 
 Depends on:
 
-- **Varvara 80K** — the device layer. Stock, unmodified. This is the only platform this specification's normative parts may assume.
+- **Varvara 79K** — the device layer, as implemented by the current upstream `uxn2`/`uxncli` (2026-12). Stock, unmodified. This is the only platform this specification's normative parts may assume.
 - **FBP Protocol 2.0** (draft) — the control and telemetry protocol. This specification defines a *runtime profile* of it and a Console binding for it.
 
 ## 1. Overview and conformance
@@ -29,7 +29,7 @@ Flow-Based Programming with Uxn defines how to run classical (J. Paul Morrison s
 
 ### 1.2 Design principles
 
-- **Stock first.** Everything normative works on stock Varvara 80K with no host assistance beyond what Varvara itself defines. A host (a bridge, a supervisor, a platform such as Volvelle) may *add* capability — networking, access control, process launching — but a conforming runtime MUST NOT depend on it.
+- **Stock first.** Everything normative works on stock Varvara 79K with no host assistance beyond what Varvara itself defines. A host (a bridge, a supervisor, a platform such as Volvelle) may *add* capability — networking, access control, process launching — but a conforming runtime MUST NOT depend on it.
 - **Host adds, never subtracts.** Any behavior a host provides is layered outside the ROM. The ROM neither knows nor cares whether its Console peer is a local pipe, a socket, or a mesh link.
 - **Classical FBP.** Long-lived processes with blocking receive and send, bounded connections, strict single ownership of IPs, bracketed substreams. Not callback-per-packet event handlers.
 - **Everything bounded.** Memory, queues, trace buffers and frame sizes are all fixed-capacity. Exceeding a bound is reported, never silently absorbed.
@@ -126,6 +126,8 @@ Large payloads do not belong in the IP arena. Bulk data stays out of band (files
 | `drop` | Free an owned IP. |
 | `close` | Close an output port; end-of-stream reaches the receiver after buffered IPs drain. |
 
+The runtime realizes these primitives as non-blocking try-operations plus park-and-resume (§3.9, §5.4): a primitive that would block ends the process's activation with a park code, and the scheduler re-enters it when the condition clears. The blocking semantics above are the programming model; park-and-resume is its implementation.
+
 IIPs are ordinary IPs delivered through `recv` on the target port. A component reads configuration with the same primitive it uses for data.
 
 ### 3.5 Value model
@@ -178,36 +180,21 @@ Execution is cooperative and happens inside Varvara vectors:
 2. The scheduler then runs READY processes (round-robin among them) until quiescence.
 3. The handler returns with `BRK`.
 
-The runtime MUST leave both Uxn stacks empty at `BRK` and MUST NOT rely on either stack persisting between vectors.
+The runtime MUST leave both Uxn stacks empty at `BRK` and MUST NOT rely on either stack persisting between vectors. Stock Varvara 79K enforces this mechanically: the core snapshots both stack pointers at vector entry and restores them at `BRK`, so no stack byte survives a vector (verified against the upstream `uxn2`/`uxncli` sources, 2026-12-08, §11.1).
 
 At quiescence with no process able to run and no external sender possible, the network is *drained*. The runtime reports this as a lifecycle event (§8.2) and idles.
 
 The Screen vector fires 60 times per second whether or not there is work. When idle, its handler MUST return immediately after a dirty-flag test.
 
-### 3.9 Process context switching
+### 3.9 Process activation (park and resume)
 
-A yield saves the process's working and return stack contents above the kernel's base depths into the process control block (PCB); a resume restores them. This is implementable on stock Varvara: `System/wst` and `System/rst` are readable (giving depth), and stack bytes are removed with ordinary pops (return-stack bytes via `STH`) and restored with pushes.
+A process never holds VM-stack state across activations. An *activation* is one call of the process's entry by the scheduler; the entry runs until a primitive of §3.4 would block or the process finishes, and returns a **park code**: `0` done, `1` wait-recv, `2` wait-send, `3` wait-arena. A parked activation leaves its wait connection in the state block's park slot (§5.4). The scheduler marks the process `BLOCKED_*`, registers it on the wait connection, and re-enters the entry when the wait resolves.
 
-- Yield points are the blocking primitives of §3.4 only.
-- Saved stack depth is bounded per process; exceeding the bound is a contract violation.
-- **Headroom rule.** Each stack holds at most 255 bytes (8-bit pointer), and a routine that inspects or saves a stack needs a few bytes of headroom itself (`DEI` results and compare constants; about 4–6 bytes in practice). A component MUST NOT hold a full stack when calling into the kernel. The per-process saved-depth bound MUST leave this headroom.
-- **Return stack.** Save and restore of the return stack MUST be done inline in the yield path, or written to be return-address-aware (saving and restoring everything *below* the routine's own return address). A callee that pops the return stack with `STHr` would otherwise consume its own call's return address, so a general-purpose save routine cannot be an ordinary subroutine for the return stack. The working stack has no such restriction.
-- **No dependence on dead stack content.** Writing a depth above the current one re-exposes previously popped bytes on the VM tested. This could serve as a fast-path restore, but it is not portable across VMs and MUST NOT be relied on.
+- The resume point and all in-flight state live in the process's own state block (§5.4); a re-entered entry dispatches on the resume id it parked there.
+- Both Uxn stacks are empty at every activation boundary: at dispatch, at park, and at `BRK` (§3.8).
+- The cost of a context switch is one entry call (`JSR`); there is no stack copying.
 
-**Verified** (2026-12-03, on the uxn implementation family; see §11): `System/wst` and `System/rst` read the live depth in bytes (a short counts as two); writing rewinds the pointer, with bytes below the new depth staying live; and pop-into-buffer followed by push-back round-trips the stack. At reset-vector entry both depths read 0, so a vector begins with empty stacks and no implicit return address. Other vectors were not probed. Other VMs (browser/WASM, embedded ports) remain **verify**.
-
-**Measured cost** (2026-12-03, paired probe/baseline cycle counts on the uxn family; see §11.1):
-
-| Save/restore form | Per switch | Per byte |
-| --- | --- | --- |
-| working stack, unrolled, depth 8 | 88 cycles | 11.0 |
-| working stack, unrolled, depth 32 | 1120 cycles | 35.0 (quadratic in depth) |
-| **working stack, pointer loop, depth 32** | **21 cycles** | **0.66** |
-| return stack, inline per-byte, depth 8 | 48 cycles | 6.0 |
-
-Save and restore MUST therefore be pointer-loop based, not unrolled, and the return-stack path SHOULD use the same pointer-loop shape rather than per-byte address literals. At about 0.7 cycles per stack byte, a hundred switches per frame is negligible.
-
-The stackless discipline (yield only at empty-stack points, state in PCB memory) is not needed on the uxn family and is dropped from the open questions. It remains a fallback only for a target on which the stack-pointer semantics above turn out not to hold, which would change the component ABI (§5.4).
+**Why not stack save/restore.** An earlier revision of this section specified a coroutine mechanism built on readable stack pointers. Stock Varvara 79K does not provide it. The core runs each vector's stack operations against an internal copy of the stack pointers: `System/wst` and `System/rst` reads return the vector-entry depth for the whole vector, a rewind write affects neither running code nor the value restored at `BRK`, and since every vector enters with empty stacks, these ports never expose a live depth at all (verified against the upstream `uxn2`/`uxncli` sources and a stock `uxncli` run, 2026-12-08, §11.1). A kernel that reads or writes these ports to juggle stacks works only on VMs that diverge from stock; the dispatch path of a conforming runtime MUST NOT touch them. An activation keeps its working depth well below the 256-byte stack limit, which it shares with the kernel's dispatch frame.
 
 ## 4. Memory model
 
@@ -215,12 +202,12 @@ The runtime fits in the 64 KB main address space. It MUST NOT depend on `System/
 
 ### 4.1 Zero page
 
-Some Varvara documentation describes device registers as memory-mapped over the zero page. On the uxn implementation family this is not the case: device registers live in a **separate device space**, reachable only through `DEI`/`DEO`. `STA`/`STZ` never change device state and `DEO` never changes main RAM (verified 2026-12-03 across Console, Screen, Controller, Mouse, File 1, Datetime, the reserved `0x70` page and `System/wst`; see §11). The memory-mapped wording is to be treated as folklore. Other VMs remain **verify**. Write-only ports echo their last written byte on `DEI`, which a runtime MUST NOT rely on.
+Some Varvara documentation describes device registers as memory-mapped over the zero page. In the upstream implementations this is not the case: device registers live in a **separate device space**, reachable only through `DEI`/`DEO` (`ram` and `dev` are separate arrays in both `uxn2` and `uxncli`; probed 2026-12-03 across Console, Screen, Controller, Mouse, File 1, Datetime and the reserved `0x70` page, and confirmed in source 2026-12-08; see §11). The memory-mapped wording is to be treated as folklore. Other VMs remain **verify**. Write-only ports echo their last written byte on `DEI`, which a runtime MUST NOT rely on. Reserved device pages (`0x70`, `0xd0`, `0xe0`, `0xf0`) are regions of device space; a portable ROM never touches them.
 
 Consequences:
 
 - Device ports cannot be used as scratch storage, and the zero page is available to the kernel, subject to the layout limit below.
-- In source layout, zero-page variable blocks must end before `0xd0`, the start of the reserved device pages (a probe finding; keep kernel variables below it).
+- In source layout, the kernel keeps its zero-page variables below `0xd0`. This is a source-hygiene rule, not a VM constraint: `STZ`/`LDZ` reach all 256 zero-page bytes, and the reserved pages (`0xd0`–`0xff`) are device pages in device space, not RAM. The convention keeps variable labels clear of the region where device blocks (including test-harness devices, for example the agent-probe page at `0xd0`) are declared in the shared assembler label space; the repository linter enforces it.
 - The kernel's zero-page use is kernel-private. Whether to give each process a swapped zero-page window (cheaper component code, a copy per switch) or only the state-block base pointer (§5.4) is a design choice. **open**.
 
 The following remains normative:
@@ -282,25 +269,27 @@ header | code | footer
 
 **open** — length and offset fields therefore cannot be computed inside the assembler. Candidates: (a) a packing step after assembly patches lengths and offsets; (b) sentinel-delimited sections; (c) lengths derived from the framed delivery (`0x25` carries the container as a MessagePack binary whose length is explicit). **open** — whether `sig_hash` is precomputed at publish time and stored in the header, or computed by the runtime (SHA-256 in Uxntal).
 
-### 5.4 Component ABI (draft)
+### 5.4 Component ABI
 
-Components call kernel routines by absolute address through a stable jump table at the start of the kernel. Draft stack effects (`( before -- after )`), using byte-sized handles:
+Components call kernel routines by absolute address through a stable jump table at the start of the kernel. All primitives are non-blocking try-operations; stack effects (`( before -- after )`), using byte-sized handles, as implemented in the kernel:
 
 ```
-create  ( len kind type -- ip )      yields if no slot free
-send    ( ip port -- )               yields while connection full
-recv    ( port -- ip kind )          yields while empty; kind = data|open|close|eos
-drop    ( ip -- )
-close   ( port -- )
+create  ( len kind type -- ip|ff )   ff = arena full; caller parks (wait-arena)
+send    ( ip port -- f [conn] )      f = 1: sent, the kernel owns the IP.
+                                     f = 0: would-block, conn on top; the
+                                     caller keeps IP ownership and parks.
+recv    ( port -- f [conn] )         f = 0: empty, conn on top (park recv).
+                                     f = 2: end-of-stream (closed and drained).
+recv    ( port -- kind ip f )        f = 1: take; flag on top, ip beneath it.
+drop    ( ip -- )                    frees the slot; wakes arena-parked processes
+close   ( port -- )                  end-of-stream after buffered IPs drain
 ipdata  ( ip -- addr len )
 state   ( -- addr )                  base address of this process's state block
 ```
 
-At entry a component receives control with empty stacks and calls `state` for its persistent block. Persistent values live there, not in the zero page.
+At entry a component receives control with empty stacks and calls `state` for its persistent block. Persistent values live there, not in the zero page. On a would-block the component parks: it stores its resume point in the state block, leaves the wait connection at the state block's park slot (offset `0x3f0`, the kernel's wake-registration slot), and returns from its entry with the park code (§3.9).
 
-**open** — array ports (`index` in port references) are not supported in this draft; a request using them is refused with `REASON.UNSUPPORTED`. **Address spaces.** Device registers are reachable only through `DEI`/`DEO` (`DEI2`/`DEO2`). `STA`/`STA2` take 16-bit addresses and write main RAM; `STZ`/`STZ2` take byte addresses and write the zero page. Port helpers in the ABI MUST be spelled accordingly, or a component silently targets the wrong space. The headroom rule of §3.9 applies to every routine that touches a stack.
-
-**verify** — the exact stack effects against the first kernel skeleton.
+**open** — array ports (`index` in port references) are not supported; a request using them is refused with `REASON.UNSUPPORTED`. **Address spaces.** Device registers are reachable only through `DEI`/`DEO` (`DEI2`/`DEO2`). `STA`/`STA2` take 16-bit addresses and write main RAM; `STZ`/`STZ2` take byte addresses and write the zero page. Port helpers in the ABI MUST be spelled accordingly, or a component silently targets the wrong space. An activation keeps its working depth modest: both stacks total 256 bytes and are shared with the kernel's dispatch frame.
 
 ### 5.5 Position independence
 
@@ -344,10 +333,10 @@ Graphs touch the world only through **boundary processes**: ordinary processes t
 Notes:
 
 - **Two File devices only.** Writing `name` implicitly closes the previously open file and reads continue from the last position with no seek. Each File boundary is therefore a *service*: a single process serving one request at a time and replying on `RES`. A graph needing more concurrent files MUST arbitrate through these services.
-- **File requests and replies** are bracketed substreams: a request names the file, the operation (read / write / append / delete / stat / list) and the length; reads reply with chunk IPs bracketed by `open`/`close`; failure is a reply carrying `success = 0`. Directory listings use the Varvara 80K line format (four detail characters, a tab, the name).
-- **No mkdir, no rename.** A runtime MUST NOT assume it can create directories or move files. Hosts differ: the test harness creates missing parent directories on write, while stock uxncli fails such writes. The rule is a ROM-side assumption, not a host guarantee.
+- **File requests and replies** are bracketed substreams: a request names the file, the operation (read / write / append / delete / stat / list) and the length; reads reply with chunk IPs bracketed by `open`/`close`; failure is a reply carrying `success = 0`. Directory listings use the current Varvara line format: four detail characters, a tab, the name, and a trailing `/` on directory entries.
+- **No mkdir, no rename.** Varvara has no directory-creation or rename operation, and a runtime MUST NOT assume either. The current stock uxncli and the test harness both create missing parent directories as a side effect of a write (an implementation convenience, not a spec guarantee); older or embedded hosts may not. A ROM writes only into directories that exist or that it has verified with `stat`.
 - **`success = 0` is ambiguous.** It signals both end of data and failure on reads; reading a missing file signals `success = 0` without faulting. A file service that must tell the two apart needs a `stat` first.
-- **Verified behavior** (2026-12-03): reads continue from the last position; `append` concatenates; with `append` clear the first write replaces the whole file; `delete` reports `success = 1` and removes the file; `stat` returns the four detail characters; the `name` write implicitly closes and flushes the previously open file; the two File devices are independently usable.
+- **Verified behavior** (2026-12-03, re-checked against the 79K sources 2026-12-08): reads continue from the last position; `append` concatenates; with `append` clear the first write replaces the whole file; `delete` reports `success = 1` and removes the file; `stat` returns the four detail characters; the `name` write implicitly closes and flushes the previously open file; a read that returns zero bytes (end of file, or a missing file) also closes the handle; the two File devices are independently usable.
 - **Quirk.** Writing to an open directory handle returns `success = 1` without writing anything. A File service MUST NOT treat `success = 1` as proof of persistence for a name it has not checked to be a file.
 - **No input backpressure.** Console, Controller and Mouse deliver whether or not the graph is ready. Each such boundary owns a bounded ingress buffer with a documented drop policy; overflow is an `0x04 ERROR` event.
 - **Time.** Varvara has no timer. Timing graph elements are available only through the Screen vector (60 Hz, absent in headless uxncli), by polling Datetime, or from host-injected wake bytes on Console. A runtime declares its clock source in `runtime_metadata` (§7.4). Verified (2026-12-03): in a headless run no Screen, Console or Controller vector fires without input (registered handlers' counters stay zero through the reset vector), so the idle dirty-flag pattern of §3.8 is safe in uxncli-like environments. Datetime is readable and plausible. Screen width and height are readable without fault but host-dependent, so a runtime MUST derive layout from the read-back values.
@@ -363,11 +352,11 @@ This profile conforms to FBP Protocol 2.0 as a **subset runtime**. It uses the p
 
 FBP Protocol 2.0 is specified over Reticulum Links. This section defines the binding to the Varvara Console byte stream. Everything above the framing layer is identical to the protocol.
 
-**Input** arrives one byte per Console vector. The runtime MUST act on Console bytes whose `type` is `1` (stdin) only. Argument bytes (`type` 2–4) are not protocol traffic. Hosts differ on when they deliver them: stock Varvara delivers them before the reset vector, while the test harness delivers them after it. A runtime MUST NOT assume either ordering. **Output** is one `DEO` per byte.
+**Input** arrives one byte per Console vector. The runtime MUST act on Console bytes whose `type` is `1` (stdin) only. Argument bytes (`type` 2–4) are not protocol traffic. In the current reference implementations (`uxn2` and `uxncli` alike) arguments arrive **after** the reset vector, only if the ROM installed a Console vector during reset, followed by stdin and one final end marker; the test harness follows the same ordering (the uxn2 CLI protocol). At reset the `type` port reads `1` when arguments exist (the boot marker). Older stock builds delivered arguments before the reset vector; a runtime SHOULD tolerate either ordering when it can, and MUST NOT treat argument delivery as a startup guarantee. **Output** is one `DEO` per byte.
 
 **Framing.** Each protocol frame is one MessagePack value, encoded with COBS (Consistent Overhead Byte Stuffing) and followed by one `0x00` delimiter. A receiver discards bytes until the next `0x00` to resynchronize after loss.
 
-**Binary-clean.** The Console path MUST be binary-clean, including `0x00` bytes. **Verified** (2026-12-03, on the uxn implementation family): inbound bytes `0x00`, `0x0a`, `0x7f`, `0x80`, `0xff` and a multi-byte UTF-8 sequence on `type` 1 arrive as exactly the driven (type, byte) sequence, and an echo ROM's output is byte-identical to its input, read from the raw stdout byte buffer. The boot-time Console `type` marker is readable by the ROM, and argument bytes arrive with types 2, 3 and 4 as documented. **verify** — hosts that treat Console as text (some terminals, pipes, browser shims) can mangle `0x00` or high bytes; the binding's usability on each such target must be checked.
+**Binary-clean.** The Console path MUST be binary-clean, including `0x00` bytes. **Verified** (2026-12-03, on the uxn implementation family): inbound bytes `0x00`, `0x0a`, `0x7f`, `0x80`, `0xff` and a multi-byte UTF-8 sequence on `type` 1 arrive as exactly the driven (type, byte) sequence, and an echo ROM's output is byte-identical to its input, read from the raw stdout byte buffer. The boot-time Console `type` marker is readable by the ROM, and argument bytes arrive with types 2, 3 and 4 as documented — in the current stock and harness, after the reset vector (§11.1). **verify** — hosts that treat Console as text (some terminals, pipes, browser shims) can mangle `0x00` or high bytes; the binding's usability on each such target must be checked.
 
 ### 7.2 Frame size
 
@@ -588,7 +577,7 @@ Suggested evaluation: implement one stream-heavy task (for example COBS framing 
 Observed while writing the verification probes (2026-12-03), four bug classes consumed most of the debugging effort:
 
 1. short versus byte literals: `#0041` is a short, and four-digit literals leak one zero byte per store when a byte was intended;
-2. zero-page variable blocks running into the reserved device page;
+2. zero-page variable blocks running past `0xd0` — a source-hygiene limit the linter enforces (§4.1), not a VM constraint;
 3. buffer pads placed inside regions of code that later grew, silently overlapping data;
 4. return-stack juggling around call frames: popping the return stack inside a called routine consumes that routine's own return address.
 
@@ -608,7 +597,7 @@ A platform may add capability around a conforming runtime without altering it. F
 
 Before freeze, check against running implementations:
 
-1. Stack save and restore through `System/wst` / `System/rst` (§3.9).
+1. Stack-pointer visibility: stock 79K freezes `System/wst`/`System/rst` at vector entry; the kernel's dispatch path MUST NOT depend on live reads (§3.9).
 2. Zero-page and device-page overlap (§4.1).
 3. Binary-clean Console, including `0x00`, on each target (§7.1).
 4. Console `type` ordering and argument behavior (§7.1).
@@ -621,21 +610,21 @@ Before freeze, check against running implementations:
 
 ### 11.1 Status (2026-12-03)
 
-Probed with the pi-uxn harness (built-in VM, strict traps), one self-contained `.tal` per item, run with `uxn_test`. The harness follows the same semantics as the reference `uxnasm`/uxnemu family per its own conformance tests. Results describe that family; browser/WASM VMs and embedded ports are not covered.
+Probed with the pi-uxn harness (built-in VM, strict traps), one self-contained `.tal` per item, run with `uxn_test`; re-checked 2026-12-08 against the upstream `uxn2`/`uxncli` 79K sources and a stock `uxncli` binary built from them. Where the harness and stock differ, stock is the authority and the difference is named. Browser/WASM VMs and embedded ports are not covered.
 
 | Item | Result |
 | --- | --- |
-| 1 Stack pointers | **Verified** (27 assertions). Folded into §3.9: depth reads, rewind writes, return-stack save must be return-address-aware, headroom rule, no reliance on dead stack content. |
+| 1 Stack pointers | **Verified**, revised 2026-12-08. Stock 79K: the core snapshots the stack pointers at vector entry and restores them at `BRK`; `System/wst`/`rst` reads return the entry depth and rewind writes are discarded at `BRK`, so the ports never expose a live depth. The original probe results (live depth reads, rewinds, round-trips) describe the vendored harness's semantics, which diverge from stock here — correction flagged for pi-uxn upstream. Folded into §3.9: the suspend-by-exit activation model. |
 | 2 Zero page vs device page | **Verified** (11 assertions). Separate spaces; folded into §4.1. |
-| 6 File device | **Verified** (34 assertions). Folded into §6, including the `success = 0` ambiguity, the directory-handle quirk and the mkdir divergence between hosts. |
+| 6 File device | **Verified** (34 assertions). Folded into §6, including the `success = 0` ambiguity, the directory-handle quirk and end-of-file closing the handle. The 79K rework added parent-directory creation on write — stock uxncli now does what the harness does (verified in source and on a stock run), so the earlier "stock fails such writes" note no longer holds. Directory listings carry a trailing `/` on directory entries. |
 | 3, 4 Console binary-clean, `type` ordering | **Verified** (4 checks). Inbound and outbound byte streams are exact, including `0x00` and `0xff`. Argument delivery order relative to reset differs between stock Varvara (before) and the harness (after); folded into §7.1. |
 | 5 Drifblim | **Verified.** No assembly-time label arithmetic (confirms the §5.3 open question); runtime arithmetic works; forward references within a file resolve; a reference to a label in a later include fails. Folded into §5.3 and §9.2. |
-| 7 Context-switch cost | **Measured** (paired probe and baseline, four forms). Pointer-loop working-stack save/restore is about 21 cycles per switch at depth 32 (0.66 per byte); unrolled forms are quadratic. Folded into §3.9; the stackless fallback is dropped. |
+| 7 Context-switch cost | **Superseded** 2026-12-08. The measured forms (21–1120 cycles per switch) belong to the retired save/restore mechanism; under the §3.9 activation model a context switch is one entry call, with no stack copying. The probe ROMs remain as historical measurements. |
 | 8 MessagePack decoder footprint | **Measured** (27 assertions across three probes). Decode 975 bytes (813 trimmed), write 411, key matcher 124 plus a 97-byte table. Folded into §7.3. |
 | 9 COBS at the 431-byte floor | **Verified** (20 assertions). Frame sizes and the 436-byte buffer confirmed, resync after loss works, framing layer about 410 bytes of code. Folded into §7.2. |
 | 10 Headless timing | **Verified** (6 assertions). No Screen, Console or Controller vector fires headless; Datetime readable; screen size readable but host-dependent. Folded into §6. |
 
-All ten items have now been probed on the uxn family. Not covered: browser/WASM VMs and embedded ports, and stock uxncli itself (the harness's File device creates missing parent directories, and stock uxncli is expected not to). Harness artifact, not a Drifblim or spec limit: the vendored-Drifblim run reads source inside one Console-vector evaluation, and the harness caps each vector at 1M cycles, so sources over about 3.9 KB (entry plus includes) fail silently with "assembly produced no ROM". On native uxncli this does not apply.
+All ten items have now been probed on the uxn family and re-checked against stock 79K (2026-12-08): k0-test (8/8), lib-test (23/23), kpoll-probe (6/6), cobs (20/20), msgpack (12/12), device-page (9/9), headless-timing (6/6) and the slice1 application ROM pass unmodified on a stock `uxncli` built from upstream source; the two suites that fail on stock (`stack-semantics-test`, `k0-block-test`) probe exactly the harness-only live-depth semantics retired in §3.9. Not covered: browser/WASM VMs and embedded ports. Harness artifact, not a Drifblim or spec limit: the vendored-Drifblim run reads source inside one Console-vector evaluation, and the harness caps each vector at 1M cycles, so sources over about 3.9 KB (entry plus includes) fail silently with "assembly produced no ROM". On native uxncli this does not apply.
 
 ## 12. Open questions (consolidated)
 
