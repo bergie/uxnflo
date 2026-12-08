@@ -1587,3 +1587,29 @@ POST state only if the LDZ2 already ran — the correct hook order).
 
 Remaining: the flow's components' WST leaks (+1/+3/+4 per activation)
 and the pipeline's convergence (the mdparse's parse-phase slot stores).
+
+## Activation sequence with entry markers decoded (session end)
+
+With the fswalk's entry/fresh/loop debug dumps, the flow's activation
+sequence is now traceable: the fswalk's entry (WST empty, RST =
+[k-post, afterrun] — the dispatch's return!), then the &fresh (WST
+empty), then the &loop (WST empty) — the first activation's stacks are
+CLEAN. Subsequent activations (the mdparse's 2nd+ and the fswalk's
+resumes) show the growing garbage (WSTs of 5, 9, 10, 12, 18, 19, 21,
+21, 23, 24, 23 bytes) with the RST frames alternating between the
+afterrun ([k-post, afterrun]) and the resume ([k-post, resume]).
+
+The RST frames are CORRECT throughout (the flow's activations park and
+resume properly); only the WST accumulates leaked bytes.
+
+The leak sources: the components' flows leak bytes per activation
+(the pk-* call argument patterns [00 38, 28 50, 00 38, 03 f0, 28 50,
+01 00, 3b 28, 50 01, 00 3a, 28 50, 00 3a, 28 57, 00 3b] = the pk-st/
+pk-ld call offs interleaved with the pk-st/pk-ld addresses — the
+flow's helper calls leave their argument+address patterns on the WST
+somewhere).
+
+Next session: hook each pk-st/pk-ld call's POST-exec and compare the
+WST before/after — the helper's balance should be -3 (val^ + off*
+consumed, nothing returned) for pk-st and -1 (off* consumed, val^
+returned) for pk-ld; find the call site where the balance breaks.
