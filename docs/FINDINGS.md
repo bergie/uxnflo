@@ -1510,3 +1510,33 @@ fswalk/file1/mdparse stay READY. conn2 holds one undrained item
 Next session: trace why the mdparse doesn't drain conn2 (its id38
 state at the quiescence) and where the flow's field values go (the
 parse phase's slot stores).
+
+## Complete send/recv trace; the pipeline's flow shape decoded (session end)
+
+Full send/recv trace with the corrected instrumentation:
+- 22 k-send-try calls: the fswalk's listing REQ (open+len=16, close),
+  the file1's RES replies (open len=1, data len=204, close), the
+  entries' REQs (open len=28, close), the RES replies (data len=205),
+  the fwd sends (open len=11, data len=1, close on port=1!), the
+  RES replies (data len=136), and the final close.
+- 32 k-recv-try calls across all 7 components with the correct ports
+  and cur values.
+
+THE PIPELINE'S FLOW WORKS for ~3 entries end-to-end: the REQ/RES
+brackets flow, the replies carry [open, data, close] with correct
+lengths, the fwd stream delivers [open, data, close] on port 1 to
+conn2, and the mdparse drains conn2 with 5 recvs.
+
+The flow's WST stacks still show the accumulated garbage
+([1xN, c4, c7, ...] patterns growing with each activation — the
++1/+3/+4 leaks persist despite the bare-word fixes; some call sites
+still leak).
+
+The flow's final state: the tsvrow/sort/idxwrite/file2 parked
+BLOCKED_RECV on their (empty) conns; the fswalk/file1/mdparse READY;
+conn2 has 1 undrained item (the fswalk's final close) while closed —
+the pipeline quiesces before processing all 12 entries.
+
+Next session: bisect which component's activation leaks (add the
+distinct #NN #0e DEO entry markers and compare the WST sizes across
+the successive activations); then trace that component's flow.
