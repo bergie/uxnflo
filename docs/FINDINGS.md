@@ -581,3 +581,30 @@ Instrumentation notes: the execute hook receives masked opcodes
 (STA=0x15, STA2=0x35); capture PRE-execution stack state for store
 watches (post-exec the operands are popped); uxncli here is the 79K
 rework — File devices at 0xa0/0xb0, state struct at dev[page].
+
+## Vendored pi-uxn updated 0.3.1 -> 0.6.0
+
+User-directed refresh. New capabilities immediately relevant: strict
+fault capture (the k1 WST_UNDERFLOW was previously a silent garbage
+read), whole-program stack-effect inference (stacklint.js), File-device
+operation trace, `uxn_run` with RAM dumps by @symbol. make check green;
+k0/kpoll/lib suites PASS unchanged (k0: 8 assertions/8775 cycles vs
+previous runs — semantics intact).
+
+## k1 fault, now precisely symbolized (new harness)
+
+`WST_UNDERFLOW at 0x0a01 = k-scanloop/afterrun+0x8` (the `#01 EQU`
+park-recv test), WST=[01], RST=[01, a8]. Byte-decoding the afterrun
+test chain shows it correct (LIT/EQU/JCI sequences to park-done/
+park-recv/park-send/park-arena all resolve to the right labels). The
+k-cpcb at the fault = 0x6000 (correct — earlier "0x0060" was a dump
+misreading: 0x2c holds the HIGH byte).
+
+The stray RST frame returns into **k-post (0x1a8)** — the sched's
+quiescence/post routine, which JSRs the ROM main. Working theory: the
+fault fires during a post-quiescence re-entry (k-post -> main -> ...
+-> afterrun region), not during normal dispatch. Next session: break
+on the fault cycle, unwind how pc reached afterrun+8, and audit
+pk-send-resume's &retry blocked-send path (it may tail-return to the
+sched from inside the component entry via the same `POP2r JMP2r`
+idiom, colliding with the main-path frame when called post-quiescence).

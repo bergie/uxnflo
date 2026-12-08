@@ -72,6 +72,8 @@ const OPS = [
  * @property {number} [romBytes]
  * @property {Map<number, string>} [symbols] - address -> label
  * @property {string[]} notes - e.g. deprecated rune notices
+ * @property {string[]} [warnings] - silent-truncation class warnings
+ * @property {import('./memmap.js').LayoutEntry[]} [layout] - label/pad layout
  * @property {TalError[]} errors
  */
 
@@ -207,6 +209,10 @@ class Assembler {
     this.errors = [];
     /** @type {string[]} */
     this.notes = [];
+    /** @type {string[]} */
+    this.warnings = [];
+    /** @type {Array<import('./memmap.js').LayoutEntry>} */
+    this.layout = [];
   }
 
   /**
@@ -260,6 +266,13 @@ class Assembler {
     if (this.macros.has(full)) return this.fail("Label duplicate");
     if (this.labels.has(full)) return this.fail("Label duplicate");
     this.labels.set(full, { addr: this.ptr, refs: 0 });
+    this.layout.push({
+      kind: "label",
+      name: full,
+      addr: this.ptr,
+      file: this.filePath,
+      line: this.source?.line ?? 0,
+    });
     if (setScope) this.scope = name.split("/")[0];
     return true;
   }
@@ -300,17 +313,29 @@ class Assembler {
    */
   writepad(w) {
     const rel = w[0] === "$" ? this.ptr : 0;
+    const from = this.ptr;
     const body = w.slice(1);
     if (isHex(body)) {
       this.ptr = (shex(body) + rel) & 0xffff;
-      return true;
-    }
-    const l = this.findLabel(body);
-    if (l) {
+    } else {
+      const l = this.findLabel(body);
+      if (!l) return this.fail("Padding invalid");
       this.ptr = (l.addr + rel) & 0xffff;
-      return true;
     }
-    return this.fail("Padding invalid");
+    // layout record: absolute pads always (they mark region starts and
+    // RAM reservations); relative pads only when they advance (fields)
+    if (w[0] === "|" || this.ptr > from) {
+      this.layout.push({
+        kind: "pad",
+        token: w,
+        from,
+        to: this.ptr,
+        file: this.filePath,
+        line: this.source?.line ?? 0,
+        len: this.length,
+      });
+    }
+    return true;
   }
 
   /**
@@ -653,6 +678,11 @@ class Assembler {
         }
         case "-":
         case ".":
+          if (l.addr > 0xff) {
+            this.warnings.push(
+              `${r.rune}${r.name} references 0x${l.addr.toString(16).padStart(4, "0")} at ${r.file}:${r.line}: the ${r.rune} rune emits a one-byte zero-page literal — the address is truncated to 0x${l.addr.toString(16).padStart(2, "0")}; use ;${r.name} for a far address`,
+            );
+          }
           this.data[r.addr] = l.addr & 0xff;
           break;
         case ":":
@@ -744,6 +774,8 @@ function finalize(asm, out) {
     romBytes: rom.length,
     symbols: asm.symbols(),
     notes: asm.notes,
+    warnings: asm.warnings,
+    layout: asm.layout,
     errors: [],
   };
 }

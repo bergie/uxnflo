@@ -40,8 +40,9 @@ export const DEFAULT_TOOL_MAX_CYCLES = 50_000_000;
 export function runCliRom(machine, romBytes, args, options = {}) {
   const maxCycles = options.maxCycles ?? DEFAULT_TOOL_MAX_CYCLES;
   machine.loadRom(romBytes);
-  // Upstream system_boot(): Console/type = has_args before the first eval.
-  machine.uxn.dev[0x17] = 1;
+  // Upstream system_boot(): Console/type = has_args before the first
+  // eval, mirroring uxn2.c's system_boot(argv[i], argc > i + 1).
+  machine.uxn.dev[0x17] = args.length > 0 ? 1 : 0;
   let cycles = 0;
   /** @type {CliRomResult["fault"]} */
   let fault = null;
@@ -51,16 +52,24 @@ export function runCliRom(machine, romBytes, args, options = {}) {
   if (!boot.ok) {
     ok = false;
     fault = /** @type {CliRomResult["fault"]} */ (boot);
-  } else {
+  } else if (machine.console.vector) {
+    // uxn2.c main(): every argument is delivered unconditionally — even
+    // if the tool halts itself (System/state) mid-stream, the remaining
+    // Console vectors still fire; dev[0x0f] is only checked after the
+    // whole argument loop. Each byte sets Console/read and Console/type
+    // before evaluating the vector, exactly like console_input().
     for (let i = 0; i < args.length; i++) {
-      const res = machine.console.sendInput(args[i], 0x2);
-      cycles += res.cycleCount;
-      const delim = machine.console.sendInput(
-        "\n",
-        i === args.length - 1 ? 0x4 : 0x3,
-      );
-      cycles += delim.cycleCount;
-      if (machine.uxn.exitRequest >= 0) break;
+      const text = `${args[i]}\n`;
+      const final = i === args.length - 1;
+      for (let j = 0; j < text.length; j++) {
+        const isDelim = j === text.length - 1;
+        machine.uxn.dev[0x12] = text.charCodeAt(j) & 0xff;
+        machine.uxn.dev[0x17] = isDelim ? (final ? 0x4 : 0x3) : 0x2;
+        const res = machine.uxn.evalVector(machine.console.vector, maxCycles, {
+          ignoreHalt: true,
+        });
+        cycles += res.cycleCount;
+      }
     }
   }
   const { stdout, stderr } = machine.console.drainOutput();
@@ -82,5 +91,5 @@ export function runCliRom(machine, romBytes, args, options = {}) {
  * @returns {ReturnType<typeof createMachine>}
  */
 export function createToolMachine(workDir) {
-  return createMachine({ workDir, strict: false });
+  return createMachine({ workDir, strict: false, agent: false });
 }

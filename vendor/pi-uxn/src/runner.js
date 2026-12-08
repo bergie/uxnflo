@@ -10,6 +10,7 @@ import { lint } from "./linter.js";
 import { createMachine } from "./devices.js";
 import { fnv1a64 } from "./screen.js";
 import { inspectRom } from "./inspector.js";
+import { DEFAULT_TOOL_MAX_CYCLES } from "./clitool.js";
 
 /**
  * @typedef {Object} TestSummary
@@ -135,6 +136,10 @@ export async function runTests(entryPath, options = {}) {
     workDir: options.workDir ?? ".",
     strict: options.strict !== false,
   });
+  // created with the default options, so the AgentTest device is attached
+  const agent = /** @type {NonNullable<typeof machine.agent>} */ (
+    machine.agent
+  );
   machine.uxn.setSymbols(asm.symbols);
   const rom = (await import("node:fs")).readFileSync(asm.romPath);
   machine.loadRom(new Uint8Array(rom));
@@ -149,7 +154,6 @@ export async function runTests(entryPath, options = {}) {
     stderr: stderr || undefined,
   };
 
-  const agent = machine.agent;
   const tapLines = tapFromAgent(agent.events);
   const agentTap = parseTap(tapLines.join("\n"));
   // Console/write (0x18) TAP lines count too: a ROM may emit plain TAP
@@ -248,12 +252,13 @@ function nonZeroZeroPage(uxn) {
  * @property {{name?: string, fields: number, actualWidth: number, actualHeight: number}} [meta]
  * @property {string[]} [metaWarnings] - metadata validation errors and warnings
  * @property {number} [pngBytes]
+ * @property {number} [ppmBytes]
  */
 
 /**
  * Run a screen ROM through scripted events and return a cell grid.
  * @param {string} entryPath
- * @param {{width?: number, height?: number, lockSize?: boolean, events?: UiSimEvent[], fontSymbol?: string, pngOutPath?: string, workDir?: string, maxCycles?: number, uxnasmPath?: string, themeHex?: string, monochrome?: boolean, mode?: 'app' | 'lib'}} options
+ * @param {{width?: number, height?: number, lockSize?: boolean, events?: UiSimEvent[], fontSymbol?: string, pngOutPath?: string, ppmOutPath?: string, workDir?: string, maxCycles?: number, uxnasmPath?: string, themeHex?: string, monochrome?: boolean, mode?: 'app' | 'lib'}} options
  * @returns {Promise<UiSimResult>}
  */
 export async function uiSim(entryPath, options = {}) {
@@ -274,6 +279,10 @@ export async function uiSim(entryPath, options = {}) {
     height: options.height ?? 240,
     lockSize: options.lockSize ?? true,
   });
+  // created with the default options, so the AgentTest device is attached
+  const agent = /** @type {NonNullable<typeof machine.agent>} */ (
+    machine.agent
+  );
   machine.uxn.setSymbols(asm.symbols);
   const rom = (await import("node:fs")).readFileSync(asm.romPath);
   machine.loadRom(new Uint8Array(rom));
@@ -381,6 +390,15 @@ export async function uiSim(entryPath, options = {}) {
     fs.writeFileSync(options.pngOutPath, png);
     out.pngBytes = png.length;
   }
+  if (options.ppmOutPath) {
+    const fs = await import("node:fs");
+    const ppm = machine.screen.toPpmBuffer(
+      options.monochrome ? "monochrome" : "theme",
+      options.themeHex,
+    );
+    fs.writeFileSync(options.ppmOutPath, ppm);
+    out.ppmBytes = ppm.length;
+  }
   return out;
 }
 
@@ -397,6 +415,270 @@ function describeTrap(trap) {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/**
+ * @param {ReturnType<typeof createMachine>} machine
+ * @returns {string}
+ */
+function formatDevicePage(machine) {
+  const names = {
+    0x00: "System",
+    0x10: "Console",
+    0x20: "Screen",
+    0x80: "Controller",
+    0x90: "Mouse",
+    0xa0: "File1",
+    0xb0: "File2",
+    0xc0: "Datetime",
+    0xd0: "AgentTest",
+  };
+  const lines = [];
+  for (let page = 0; page <= 0xf0; page += 0x10) {
+    /** @type {string[]} */
+    const ports = [];
+    for (let p = 0; p < 0x10; p++) {
+      const val = machine.uxn.dev[page + p];
+      if (val !== 0)
+        ports.push(
+          `${p.toString(16).padStart(2, "0")}=${val.toString(16).padStart(2, "0")}`,
+        );
+    }
+    if (ports.length > 0) {
+      const label =
+        names[/** @type {keyof typeof names} */ (page)] ??
+        `page ${page.toString(16).padStart(2, "0")}`;
+      lines.push(
+        `${label} (${page.toString(16).padStart(2, "0")}): ${ports.join(" ")}`,
+      );
+    }
+  }
+  return lines.join("\n") || "(all device ports zero)";
+}
+
+/**
+ * Dump live RAM regions. Entries are `0xADDR[:len]` or `@name[:len]`
+ * (len in bytes, default 16). Symbol names resolve against the loaded
+ * .sym map, exact match first, then sublabel suffix after '/'. This
+ * reads live RAM (memory addresses, not ROM file offsets — the image
+ * loads at 0x0100).
+ * @param {ReturnType<typeof createMachine>} machine
+ * @param {Map<number, string> | null} symbols
+ * @param {string[]} entries
+ * @returns {string[]}
+ */
+function dumpMemoryRegions(machine, symbols, entries) {
+  const ram = machine.uxn.ram;
+  /** @type {string[]} */
+  const out = [];
+  for (const entry of entries) {
+    const match = /^@?([^:]+)(?::(\d+))?$/.exec(entry.trim());
+    if (!match) {
+      out.push(`${entry}: unparseable (use 0xADDR[:len] or @name[:len])`);
+      continue;
+    }
+    const len = match[2] ? Number(match[2]) : 16;
+    let addr = -1;
+    let label = "";
+    if (/^0x[0-9a-f]+$/i.test(match[1])) {
+      addr = parseInt(match[1], 16) & 0xffff;
+      const sym = symbols?.get(addr);
+      label = sym ? ` (${sym})` : "";
+    } else if (symbols) {
+      const name = match[1];
+      for (const [a, n] of symbols) {
+        if (n === name || n.endsWith("/" + name)) {
+          addr = a;
+          label = ` (${n})`;
+          break;
+        }
+      }
+      if (addr < 0) {
+        out.push(`${entry}: symbol not found`);
+        continue;
+      }
+    } else {
+      out.push(`${entry}: no symbol table (assemble from .tal or ship a .sym)`);
+      continue;
+    }
+    /** @type {string[]} */
+    const bytes = [];
+    for (let i = 0; i < len; i++) {
+      bytes.push(ram[(addr + i) & 0xffff].toString(16).padStart(2, "0"));
+    }
+    out.push(
+      `0x${addr.toString(16).padStart(4, "0")}${label}: ${bytes.join(" ")}`,
+    );
+  }
+  return out;
+}
+
+/**
+ * @typedef {Object} RunSummary
+ * @property {boolean} ok - every vector evaluated without a fault
+ * @property {number} exitCode - System/state halt code; 0 = clean halt,
+ *   and `halted: false` distinguishes "never halted"
+ * @property {boolean} halted - the ROM wrote System/state
+ * @property {number} cycles
+ * @property {string} [stdout]
+ * @property {string} [stderr]
+ * @property {string} [failure] - human-readable fault block
+ * @property {string} [lintBlock] - static lint violations, if any
+ * @property {string[]} [stacks]
+ * @property {string} [devices]
+ * @property {string[]} [memory]
+ * @property {string[]} [files]
+ */
+
+/**
+ * Run a .tal (linted + assembled first) or .rom headlessly with scripted
+ * Console input, then dump requested state: stacks, device page, live
+ * RAM regions (by address or symbol), and the File-device operation
+ * trace. Uses stock-emulator semantics (no AgentTest device).
+ * @param {string} entryPath
+ * @param {{
+ *   args?: string[],
+ *   stdin?: string,
+ *   workDir?: string,
+ *   maxCycles?: number,
+ *   dumpStacks?: boolean,
+ *   dumpDevices?: boolean,
+ *   dumpFiles?: boolean,
+ *   dumpMemory?: string[],
+ * }} [options]
+ * @returns {Promise<RunSummary>}
+ */
+export async function runProgram(entryPath, options = {}) {
+  const fs = await import("node:fs");
+  /** @type {Map<number, string> | null} */
+  let symbols = null;
+  /** @type {string | undefined} */
+  let lintBlock;
+  /** @type {Uint8Array} */
+  let rom;
+  if (/\.rom$/i.test(entryPath)) {
+    rom = new Uint8Array(fs.readFileSync(entryPath));
+    const symPath = entryPath.replace(/\.rom$/i, ".sym");
+    if (fs.existsSync(symPath)) {
+      const { parseSym } = await import("./assembler.js");
+      symbols = parseSym(fs.readFileSync(symPath));
+    }
+  } else {
+    const lintResult = await lintPass(entryPath, { mode: "lib" });
+    if (lintResult.violations > 0) lintBlock = lintResult.report;
+    const asm = await assemble(entryPath);
+    if (!asm.ok || !asm.romPath || !asm.symbols) {
+      return {
+        ok: false,
+        halted: false,
+        exitCode: 0,
+        cycles: 0,
+        failure:
+          "assembly failed:\n" +
+          (asm.errors ?? [])
+            .map((e) => `${e.file}:${e.line} ${e.message}`)
+            .join("\n"),
+        lintBlock,
+      };
+    }
+    symbols = asm.symbols;
+    rom = new Uint8Array(fs.readFileSync(asm.romPath));
+  }
+
+  const machine = createMachine({
+    workDir: options.workDir ?? ".",
+    strict: true,
+    agent: false, // stock-emulator semantics: nothing answers the 0xd1 probe
+  });
+  if (symbols) machine.uxn.setSymbols(symbols);
+  machine.loadRom(rom);
+
+  const maxCycles = options.maxCycles ?? DEFAULT_TOOL_MAX_CYCLES;
+  const args = options.args ?? [];
+  const stdin = options.stdin ?? "";
+  let cycles = 0;
+  /** @type {import('./cpu.js').UxnTrap | null} */
+  let trap = null;
+  // boot with the uxn2 CLI convention: Console/type = has_args before
+  // the first eval; stdin (type 1) streams first, then the arguments
+  // (types 2/3/4, delivered unconditionally even past a mid-stream halt)
+  machine.uxn.dev[0x17] = args.length > 0 ? 1 : 0;
+  const boot = machine.uxn.evalVector(0x0100, maxCycles);
+  cycles += boot.cycleCount;
+  if (!boot.ok) trap = /** @type {import('./cpu.js').UxnTrap} */ (boot);
+  if (!trap && stdin && machine.console.vector) {
+    const sent = machine.console.sendInput(stdin, 0x01, maxCycles);
+    cycles += sent.cycleCount;
+  }
+  if (!trap && args.length > 0 && machine.console.vector) {
+    for (let i = 0; i < args.length; i++) {
+      const text = `${args[i]}\n`;
+      const final = i === args.length - 1;
+      for (let j = 0; j < text.length; j++) {
+        const isDelim = j === text.length - 1;
+        machine.uxn.dev[0x12] = text.charCodeAt(j) & 0xff;
+        machine.uxn.dev[0x17] = isDelim ? (final ? 0x4 : 0x3) : 0x2;
+        const res = machine.uxn.evalVector(machine.console.vector, maxCycles, {
+          ignoreHalt: true,
+        });
+        cycles += res.cycleCount;
+      }
+    }
+  }
+
+  const { stdout, stderr } = machine.console.drainOutput();
+  const exitRequest = machine.uxn.exitRequest;
+  const halted = exitRequest >= 0;
+  const exitCode = halted ? exitRequest & 0x7f : 0;
+
+  /** @type {RunSummary} */
+  const summary = {
+    ok: !trap,
+    halted,
+    exitCode,
+    cycles,
+    stdout: stdout || undefined,
+    stderr: stderr || undefined,
+    lintBlock,
+  };
+  if (trap) {
+    summary.failure = describeTrap(trap);
+  }
+  if (options.dumpStacks) {
+    summary.stacks = [
+      `WST: ${dumpStack(machine.uxn.wst, machine.uxn.wstPtr)}`,
+      `RST: ${dumpStack(machine.uxn.rst, machine.uxn.rstPtr)}`,
+      `zero page: ${nonZeroZeroPage(machine.uxn)}`,
+    ];
+  }
+  if (options.dumpDevices) {
+    summary.devices = formatDevicePage(machine);
+  }
+  if (options.dumpMemory && options.dumpMemory.length > 0) {
+    summary.memory = dumpMemoryRegions(machine, symbols, options.dumpMemory);
+  }
+  if (options.dumpFiles) {
+    const ops = [...machine.file1.operations, ...machine.file2.operations];
+    summary.files =
+      ops.length > 0
+        ? ops.map(
+            (o) =>
+              `${o.dev} ${o.op} ${o.ok ? "ok" : "fail"}${o.bytes ? ` ${o.bytes}B` : ""}${o.name ? ` ${o.name}` : ""}`,
+          )
+        : ["(no file operations)"];
+  }
+  return summary;
+}
+
+/**
+ * @param {Uint8Array} stack
+ * @param {number} ptr
+ */
+function dumpStack(stack, ptr) {
+  const parts = [];
+  for (let i = 0; i < ptr; i++)
+    parts.push(stack[i].toString(16).padStart(2, "0"));
+  return parts.join(" ") || "(empty)";
 }
 
 /**

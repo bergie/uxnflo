@@ -228,12 +228,18 @@ export class Uxn {
    * cycle budget runs out. Stack pointers are restored to their entry
    * values on a clean BRK, matching the reference Uxn core, so vectors
    * are stack-balanced by construction.
+   *
+   * Once the ROM has halted itself through System/state, further vectors
+   * are ignored — unless ignoreHalt is set (uxn2 console-input
+   * semantics: vectors keep firing after a tool halts, and the pending
+   * exit code survives until the ROM writes a new one).
    * @param {number} addr
    * @param {number} [maxCycles] - default 1_000_000 per vector call
+   * @param {{ignoreHalt?: boolean}} [options]
    * @returns {UxnRunResult | UxnTrap}
    */
-  evalVector(addr, maxCycles = 1_000_000) {
-    if (!addr || this.exitRequest >= 0) {
+  evalVector(addr, maxCycles = 1_000_000, options = {}) {
+    if (!addr || (this.exitRequest >= 0 && !options.ignoreHalt)) {
       return {
         ok: true,
         cycleCount: this.cycleCount,
@@ -245,6 +251,7 @@ export class Uxn {
     const entryWst = this.wstPtr;
     const entryRst = this.rstPtr;
     let pc = addr & MASK16;
+    const pendingExit = this.exitRequest;
     this.exitRequest = -1;
     try {
       for (;;) {
@@ -357,6 +364,12 @@ export class Uxn {
         return trap;
       }
       throw err;
+    } finally {
+      // A forced vector that does not write System/state leaves the
+      // pending exit code untouched, like uxn2's bare dev[0x0f].
+      if (this.exitRequest < 0 && pendingExit >= 0) {
+        this.exitRequest = pendingExit;
+      }
     }
   }
 

@@ -36,6 +36,28 @@ export class FileDevice {
     this.busy = false;
     /** @type {number | null} open write handle, null when idle */
     this.writeFd = null;
+    /** @type {Array<{dev: string, op: string, name: string | null, ok: boolean, bytes: number}>}
+     * Completed-operation trace (open/stat/read/write/delete), reset()
+     * clears it. Lets a runner answer "what did this ROM do to the
+     * filesystem" without diffing the sandbox. */
+    this.operations = [];
+  }
+
+  /**
+   * Record a completed operation (capped to keep runaway ROMs bounded).
+   * @param {string} op
+   * @param {boolean} ok - operation moved data or succeeded
+   * @param {number} [bytes]
+   */
+  recordOp(op, ok, bytes = 0) {
+    if (this.operations.length >= 512) return;
+    this.operations.push({
+      dev: this.name,
+      op,
+      name: this.filepath ? path.relative(this.workDir, this.filepath) : null,
+      ok,
+      bytes,
+    });
   }
 
   reset() {
@@ -45,6 +67,7 @@ export class FileDevice {
     this.offset = 0;
     this.pendingLength = 0;
     this.busy = false;
+    this.operations = [];
   }
 
   /** @param {number} port */
@@ -86,14 +109,22 @@ export class FileDevice {
       dev[base + p + 1] = v & 0xff;
     };
     switch (port) {
-      case 0x05: // stat* (DEO2 high byte written to 0x04, low to 0x05)
-        poke16(0x02, this.doStat(peek16(0x04), this.pendingLength));
+      case 0x05: {
+        // stat* (DEO2 high byte written to 0x04, low to 0x05)
+        const st = this.doStat(peek16(0x04), this.pendingLength);
+        poke16(0x02, st);
+        this.recordOp("stat", st > 0, this.pendingLength);
         this.fireVector();
         break;
-      case 0x06: // delete
-        poke16(0x02, this.doDelete());
+      }
+      case 0x06: {
+        // delete
+        const del = this.doDelete();
+        poke16(0x02, del);
+        this.recordOp("delete", del === 1);
         this.fireVector();
         break;
+      }
       case 0x09: // name* (DEO2)
         this.doOpen(peek16(0x08));
         poke16(0x02, 0);
@@ -101,17 +132,26 @@ export class FileDevice {
       case 0x0b: // length*
         this.pendingLength = peek16(0x0a);
         break;
-      case 0x0d: // read* (DEO2)
-        poke16(0x02, this.doRead(peek16(0x0c), this.pendingLength));
+      case 0x0d: {
+        // read* (DEO2)
+        const n = this.doRead(peek16(0x0c), this.pendingLength);
+        poke16(0x02, n);
+        this.recordOp("read", n > 0, n);
         this.fireVector();
         break;
-      case 0x0f: // write* (DEO2)
-        poke16(
-          0x02,
-          this.doWrite(peek16(0x0e), this.pendingLength, dev[base + 0x07]),
+      }
+      case 0x0f: {
+        // write* (DEO2)
+        const w = this.doWrite(
+          peek16(0x0e),
+          this.pendingLength,
+          dev[base + 0x07],
         );
+        poke16(0x02, w);
+        this.recordOp("write", w > 0, w);
         this.fireVector();
         break;
+      }
     }
   }
 

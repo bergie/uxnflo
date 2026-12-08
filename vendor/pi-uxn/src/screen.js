@@ -3,7 +3,7 @@
 /**
  * Varvara Screen device (0x20): dual-layer framebuffer, 1bpp/2bpp sprite
  * blender, auto-advance, dirty/draw metrics, 8x8 cell grid extraction
- * via 64-bit FNV-1a glyph hashing, and a zero-dependency PNG encoder.
+ * via 64-bit FNV-1a glyph hashing, and zero-dependency PNG/netpbm encoders.
  *
  * The auto byte and blend model follow the reference implementations
  * (uxnemu/uxn5): count = high nibble, bit 0 advances y by 8, bit 1
@@ -354,26 +354,7 @@ export class ScreenDevice {
    * @returns {Buffer}
    */
   toPngBuffer(mode = "theme", themeHex = undefined) {
-    /** @type {Array<[number, number, number]>} */
-    let palette;
-    if (themeHex && /^[0-9a-fA-F]{12}$/.test(themeHex)) {
-      const nib = (/** @type {number} */ i) => parseInt(themeHex[i], 16) * 17;
-      palette = [
-        [nib(0), nib(2), nib(4)],
-        [nib(1), nib(3), nib(5)],
-        [nib(6), nib(8), nib(10)],
-        [nib(7), nib(9), nib(11)],
-      ];
-    } else if (mode === "monochrome") {
-      palette = [
-        [0, 0, 0],
-        [255, 255, 255],
-        [0, 0, 0],
-        [255, 255, 255],
-      ];
-    } else {
-      palette = this.palette;
-    }
+    const palette = resolvePalette(mode, themeHex, this.palette);
     const pixels = this.composite();
     const { width, height } = this;
     // Raw image data: one filter byte (0) per row + 1 byte per pixel.
@@ -413,6 +394,59 @@ export class ScreenDevice {
       ...chunks,
     ]);
   }
+
+  /**
+   * Encode the composited screen as a full-resolution binary netpbm PPM
+   * (P6, maxval 255): an ASCII header followed by raw RGB bytes, so
+   * agents can decode pixels with a trivial script instead of a
+   * PNG/zlib parser.
+   * @param {'theme' | 'monochrome'} [mode]
+   * @param {string} [themeHex] - 12-char hex overriding the System palette
+   * @returns {Buffer}
+   */
+  toPpmBuffer(mode = "theme", themeHex = undefined) {
+    const palette = resolvePalette(mode, themeHex, this.palette);
+    const pixels = this.composite();
+    const { width, height } = this;
+    const header = Buffer.from(`P6\n${width} ${height}\n255\n`, "ascii");
+    const raster = Buffer.alloc(width * height * 3);
+    for (let i = 0; i < pixels.length; i++) {
+      const [r, g, b] = palette[pixels[i]];
+      raster[i * 3] = r;
+      raster[i * 3 + 1] = g;
+      raster[i * 3 + 2] = b;
+    }
+    return Buffer.concat([header, raster]);
+  }
+}
+
+/**
+ * Export palette: explicit themeHex override, monochrome 2-tone, or the
+ * device palette.
+ * @param {'theme' | 'monochrome'} mode
+ * @param {string | undefined} themeHex - 12-char hex overriding the System palette
+ * @param {Array<[number, number, number]>} fallback
+ * @returns {Array<[number, number, number]>}
+ */
+function resolvePalette(mode, themeHex, fallback) {
+  if (themeHex && /^[0-9a-fA-F]{12}$/.test(themeHex)) {
+    const nib = (/** @type {number} */ i) => parseInt(themeHex[i], 16) * 17;
+    return [
+      [nib(0), nib(2), nib(4)],
+      [nib(1), nib(3), nib(5)],
+      [nib(6), nib(8), nib(10)],
+      [nib(7), nib(9), nib(11)],
+    ];
+  }
+  if (mode === "monochrome") {
+    return [
+      [0, 0, 0],
+      [255, 255, 255],
+      [0, 0, 0],
+      [255, 255, 255],
+    ];
+  }
+  return fallback;
 }
 
 /**

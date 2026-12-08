@@ -21,6 +21,9 @@ import { AgentTestDevice } from "./agent-device.js";
  * @property {boolean} [lockSize=false] - refuse Screen width/height writes
  * @property {number} [fixedTimestamp] - deterministic Datetime (ms since epoch)
  * @property {boolean} [strict=true] - fault on stack underflow/overflow instead of wrapping
+ * @property {boolean} [agent=true] - attach the reserved AgentTest device
+ *   (0xd0); set false for stock-emulator console-protocol parity, where
+ *   nothing answers the 0xd1 probe (machine.agent is then null)
  */
 
 /**
@@ -424,7 +427,9 @@ export function createMachine(options = {}) {
   const file1 = new FileDevice(uxn, workDir, 0xa0);
   const file2 = new FileDevice(uxn, workDir, 0xb0);
   const datetime = new DatetimeDevice(uxn, options.fixedTimestamp);
-  const agent = new AgentTestDevice(uxn);
+  // The reserved AgentTest device is harness-only; stock emulators have
+  // nothing at 0xd0, so console-protocol parity runs can omit it.
+  const agent = options.agent === false ? null : new AgentTestDevice(uxn);
 
   uxn.attachDevice(0x00, system);
   uxn.attachDevice(0x10, consoleDevice);
@@ -434,7 +439,7 @@ export function createMachine(options = {}) {
   uxn.attachDevice(0xa0, file1);
   uxn.attachDevice(0xb0, file2);
   uxn.attachDevice(0xc0, datetime);
-  uxn.attachDevice(0xd0, agent);
+  if (agent) uxn.attachDevice(0xd0, agent);
 
   system.onPalette = (rgb) => screen.setPalette(rgb);
 
