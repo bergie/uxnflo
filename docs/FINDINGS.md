@@ -1171,3 +1171,33 @@ off is a 2-byte push at every call site: '#01 #0038 pk-st' pushes 3
 bytes for a 2-byte ABI — VERIFY this is consistent everywhere).
 (2) the per-activation WST leak: hook one component's whole activation
 (pc range + wstP delta) to find the leaking routine.
+
+## Full RES flow decoded; entry-loop convergence identified (session end)
+
+Complete conn1 (RES) trace: the listing reply arrives [open(2,len=1),
+data(1,len=204), close(3)] and the fswalk consumes all three; subsequent
+entry replies arrive as [data(len=205), close] — the OPEN piece is
+MISSING from entry replies (the file-svc's reply phase skips rp-open
+after the first request). RES consumption by the fswalk is healthy
+(head advances, counts drain) and the drops happen (the k-drop marker
+fires ~30 times).
+
+The flow now processes ~3 entries end-to-end before stalling with:
+- conn2 (fwd) holding one undrained item while closed
+- conn3-6 all empty with receivers parked (tsvrow/sort/idxwrite/file2
+  all BLOCKED_RECV)
+- the fswalk READY with an owned kind=1/len=1 slot (slot6)
+- the freeze firing on the arena leak check
+
+Two distinct issues remain: (1) the file-svc's reply phase does not
+re-enter rp-open for the second and subsequent requests (only the
+listing's reply had the open piece), so downstream consumers see
+[data, close] instead of [open, data, close]; (2) each component
+activation leaks bytes into the shared WST (the afterrun sees growing
+garbage: 0,1,2,3,8,9,16), which eventually breaks the sched's park-code
+reads and spin-locks the afterrun.
+
+Note: the arena pointer is k-p-arena = zp 0x4b (dec 75), NOT 0x75 (dec
+117) — earlier probes that read ram[117..118] as the arena pointer read
+a BSS cell and got garbage-looking "slot headers" that were actually
+kernel zero-page cells and program bytes.

@@ -91,7 +91,6 @@
 		POP2
 		( len = pathlen + 2 — the op byte and the NUL )
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2 INC2 INC2 NIP
-		#52 #18 DEO
 		;fswalk-req JSR2
 	&lopen-recv
 		#01 .k-jt-recv LDZ2 JSR2
@@ -127,7 +126,7 @@
 			POP ( the flag=2 )
 			!k-freeze
 		&lchunk
-			POP ( the kind )
+				POP ( the kind )
 			DUP STH ( the ip parked for the tail drop )
 			.k-jt-ipdata LDZ2 JSR2
 			#00 SWP
@@ -142,7 +141,7 @@
 			.k-jt-drop LDZ2 JSR2
 			!&ldata
 		&lclose
-			POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
+				POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
 			( NUL-terminate the listing )
 			.k-jt-state LDZ2 JSR2 #007c ADD2 LDA2
 			STH2 #00 STH2r STA
@@ -224,10 +223,8 @@
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
 		ADD2 #0003 ADD2 NIP
-		#52 #18 DEO
 		;fswalk-req JSR2
 	&ropen-recv
-		#50 #18 DEO
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&ropen-park
 		DUP #02 EQU ?&ropen-eos
@@ -256,7 +253,6 @@
 			.k-jt-state LDZ2 JSR2 #01e6 ADD2 LDA2
 			!&entry
 	&walk-done
-		#57 #18 DEO
 		( batch marker: a close bracket on the file substream — the REQ
 		  stream stays open so the next rebuild can reuse it )
 		#01 ;ip-close JSR2

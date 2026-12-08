@@ -147,7 +147,6 @@
 	&flow-reply
 		( send the piece at sb+0x82 )
 		#0082 pk-ld
-		DUP #0f AND #61 ADD #18 DEO
 		DUP #00 EQU ?&rp-open
 		DUP #01 EQU ?&rp-chunks
 		DUP #02 EQU ?&rp-chunk2
