@@ -43,13 +43,15 @@
 			.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2 NIP
 			#01
 			;ip-open JSR2
-			.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
+			POP ( the done^: the send went through or the flow re-runs )
+				.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
 			#01 STH2r STA
 			&skip-open
 			( [addr*, len^] — forward the chunk )
-			#01
+				#01
 			;ip-data JSR2
-			STHr
+			POP ( the done^: consumed — the drop below owns the recv'd ip )
+				STHr
 			.k-jt-drop LDZ2 JSR2
 			!&chunks
 		&last
