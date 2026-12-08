@@ -143,7 +143,7 @@
 			  each send the continuation site goes to sb+0x3c: the next
 			  field (1-5), 6 the close, 7 the loop after the close )
 			#01 #003c pk-st
-			#0000 ;md-emit-field JSR2
+			#0100 ;md-emit-field JSR2
 			#00 EQU ?&ab
 		&fcont
 			#003c pk-ld
@@ -159,7 +159,7 @@
 			!&loop
 		&f-emit
 			( site 1-5: the field's slot = (site-1) * 0x20 )
-			DUP #01 SUB #00 SWP #0020 MUL2
+			DUP #01 SUB #0020 MUL2 #0100 ADD2
 			;md-emit-field JSR2
 			#00 EQU ?&ab
 			!&fcont

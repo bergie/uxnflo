@@ -1119,3 +1119,24 @@ offsets. Then re-verify: the fields stored, the status check passing,
 the emission (st-ok) running, conn3 flowing, the tsvrow's rows, the
 sort's emits, the idxwrite's appends, the file2's write, and the
 golden match.
+
+## Field-slot relocation applied; parse flow still corrupted (session end)
+
+Relocated the mdparse's field slots from sb+0x0000-0x0080 (colliding
+with the park cells at sb+0x38-0x3f) to sb+0x0100-0x0180. The status
+slot reads updated. The parse still fails: md-copy-until's entry stack
+at the f-id call carries 21 bytes of garbage (src=0x0002, dst=0x01c7,
+stop=0x02 — none of which are the line pointer, the sb, or the LF) and
+the st-ok never fires; the field slots remain empty.
+
+The corruption accumulates during the parse: the &data and fm-cont run
+(line markers fire), the field handlers fire, but the copy-until calls
+see garbage. Next session: dump the mdparse's &data stack walk
+(ipdata -> the line loop) instruction by instruction, checking the k-s4
+(payload end) setup and the line pointer's flow. Suspects: the &data's
+own stack bookkeeping (the D/STH dance) and whether the fwd's data
+chunk arrives with a valid payload pointer (the arena slot's len was 0
+in an earlier dump for a RES reply chunk — the file-svc's rp-c-small
+fix should have corrected that; re-verify with the correct arena
+pointer, which is k-p-arena = zp 0x4b, NOT 0x75 — earlier probes read
+the wrong cell).
