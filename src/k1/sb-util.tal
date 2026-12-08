@@ -58,6 +58,10 @@
 		&done
 			POP POP ( the f and the conn beneath — both consumed )
 			#00 #0038 ;pk-st JSR2
+			#00 #0039 ;pk-st JSR2
+			#00 #003a ;pk-st JSR2
+			#00 #003b ;pk-st JSR2
+			#00 #03f0 ;pk-st JSR2
 			#01 #0039 ;pk-st JSR2
 			POP2r JMP2r
 
