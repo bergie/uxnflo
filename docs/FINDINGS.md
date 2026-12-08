@@ -1260,3 +1260,23 @@ Remaining two bugs, both now cleanly scoped:
 Next session: trace the mdparse &data → line-body → f-id path with the
 hook convention (a site X is seen at X+1 after executing); audit each
 STH/STH2 pair against the k-s1..s4 clobber warnings in the comments.
+
+## Correct debug-marker form; flow variability noted (session end)
+
+Verified: the correct stack-dump marker form is `#XX #0e DEO` (the
+value pushed FIRST, the port SECOND — DEO pops the port from the top
+and the value from beneath). The bare `#0e DEO` markers I had scattered
+pushed the port with no value, underflowing the WST and corrupting
+everything downstream. After removing them the k1 flow runs without
+crashes (ok 3 no warnings) but still fails arena-free and golden.
+
+Marker-observed flow: ~20 drops fire, one task-close, then the run
+completes. The f-id/mcu debug dumps showed EMPTY stacks (they only
+print when stacks are non-empty) — so at those points both stacks are
+empty, which itself is diagnostic information about the flow's shape.
+
+The k1 flow's remaining issues are the same two scoped bugs (the
+mdparse's parse-phase field stores and the per-activation WST leaks).
+The debugging infrastructure is now correct: use `#XX #0e DEO` markers
+with the stock uxncli's stderr dumps as the ground truth, or hook with
+the established post-JCI pc convention.

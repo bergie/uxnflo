@@ -16,6 +16,8 @@
 ( src* dst* stop^ -- src-end* ; copy until the stop byte (exclusive),
   NUL-terminate dst; the stop byte is not consumed )
 @md-copy-until ( src* dst* stop^ -- src-end* )
+	( dbg: dump stacks at entry )
+	#02 #0e DEO
 	( stop byte on top; store it, then dst/src into the zp scratch )
 	.k-s1 STZ
 	.k-s2 STZ2
