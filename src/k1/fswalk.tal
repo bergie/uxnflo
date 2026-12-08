@@ -21,6 +21,9 @@
 	DUP #04 EQU ?&resume-ldata
 	DUP #05 EQU ?&resume-ropen
 	DUP #07 EQU ?&resume
+	( unknown id: print hex hi and lo for the diag )
+	DUP #04 SFT #30 ADD #18 DEO
+	DUP #0f AND #30 ADD #18 DEO
 	POP
 	!&resume-fwd
 	&fresh

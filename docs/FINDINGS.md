@@ -1374,3 +1374,33 @@ both the create-success and the send-retry cases).
 Remaining: the id38 values at the fswalk's re-entries need pinning
 down; the leak sites are in the components' flows (the afterruns see
 0,1,2,3,8,9,16 bytes accumulating).
+
+## Dispatch instrumentation corrected; k-post stacks measured (session end)
+
+The sched's dispatch flow decoded byte-by-byte: `.k-cpcb LDZ2 / LDA2 /
+JSR2` at 0x9fd-0xa01, then `DUP #00 EQU ?&isinit` etc. The JT cells
+hold the correct kernel function addresses (create=0x0b84, send=0x0beb,
+recv=0x0ce5, drop=0x0dd3, close=0x0e3d, ipdata=0x0ec1, state=0x0ed7,
+poll=0x0edf).
+
+Two hook-convention corrections locked in:
+- the hook's op is the MASKED opcode (LDA/LDA2 both report op=0x14),
+- the hook's pc is the POST-FETCH address (the byte after the opcode).
+
+The k-post's dump at halt: WST = 25 bytes of patterned garbage
+(`00 38 28 00 38 03 f0 28 ...` = pk-st call argument patterns with
+the pk-st address 0x2850 interleaved) and RST = 4 frames
+([k-post, afterrun, mdparse-call-site, ip-close-call-site]). The
+garbage looks like the pk-st call arguments plus the pk-st address
+itself — the flow is leaving call-frame argument bytes on the WST.
+
+The dispatch's target: one trace showed JSR2 -> 0x0000 with
+k-cpcb=0x6000 — i.e. the PCB's entry field read as 0 at one point,
+which contradicts the verified correct entries; this needs re-checking
+with the corrected instrumentation (the LDA2 hook fired with
+addr=0x2df6 which is NOT k-cpcb's value, so the stack-read offsets in
+the hook were wrong).
+
+Remaining work: re-measure the dispatch's LDA2 with the corrected
+pre-exec hook; then trace which component's flow leaves the pk-st
+argument patterns on the WST.

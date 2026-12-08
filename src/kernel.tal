@@ -120,6 +120,7 @@
 	( lifecycle: network stopped — reached both by falling through the
 	  boot sequence and by the scheduler's jump at quiescence; skipped
 	  after a freeze, which records its own event )
+	#01 #0e DEO
 	#00 .System/state DEI
 	#00 EQU ?&lc-stop
 	!&lc-done
