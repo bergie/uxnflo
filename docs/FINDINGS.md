@@ -765,3 +765,35 @@ registration path pushing bytes it never pops); if entry is 0, instrument
 file-svc-cycle's fresh path. (2) The junk byte pattern 9,9,9,9 suggests
 a fixed 4-byte structure being pushed repeatedly — likely a conn cell
 dump (head/count/cap/closed) from the park registration reads.
+
+## THE root scheduler bug found and fixed (session continue-5)
+
+The afterrun's park-code test chain lacked the DUP idiom:
+
+    #00 EQU ?&park-done / #01 EQU ?&park-recv / ...
+
+The first EQU CONSUMED the park code (it compares code against 0 and
+pops both), so every subsequent test popped from an empty stack — the
+WST pointer wrapped negative (255, 254, ...), the whole sched then ran
+on a wrapped pointer, parks "processed" as garbage, park-recv never
+dispatched, wakes never registered, and every component accumulated
+~250 junk bytes. This single bug explains the garbage-park behavior
+chased across multiple sessions.
+
+Fixed with DUP before each test + POP on the fall-through. Result: the
+park/resume machinery works on stock semantics — clean WSTs (1-3
+bytes) at every dispatch, fswalk parks and resumes, the sweep
+dispatches components, mdparse/idxwrite park BLOCKED_RECV waiting for
+their REQs. Also removed: the leftover `POP` after the park
+registrations in the sched's park-recv/park-send (empty-stack pops from
+the old scheme) and 2 more freeze-path POP2r in file-svc.
+
+## Current frontier
+
+file1 freezes at cycle 13402: its REQ recv returns flag=2 (the REQ
+stream appears CLOSED) — trail: file-svc req-closed -> code 1 ->
+file1-svc/cont -> afterrun read wst=[1,0,127] (two junk bytes above the
+code; source unidentified) -> the leak check -> freeze. Who closed the
+REQ conn (fswalk -> file1) or why the recv reports closed is the next
+question. The pipeline architecture itself now demonstrably works
+end-to-end: park, sweep, wake, resume, multi-hop dispatch.

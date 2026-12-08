@@ -44,10 +44,11 @@
 				  still owning arena slots is an IP leak (SPEC 3.6);
 				  parking with an owned IP is legal — the slot retries
 				  on resume )
-				#00 EQU ?&park-done
-				#01 EQU ?&park-recv
-				#02 EQU ?&park-send
-				#03 EQU ?&park-arena
+				DUP #00 EQU ?&park-done
+				DUP #01 EQU ?&park-recv
+				DUP #02 EQU ?&park-send
+				DUP #03 EQU ?&park-arena
+				POP
 				!&next
 				&park-done
 					( the IP-leak check: no arena slot may still be owned )
@@ -75,7 +76,6 @@
 					.k-cpcb LDZ2 INC2 INC2 INC2 LDA
 					#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 #0004 ADD2
 					STH2 .k-cur LDZ STH2r STA
-					POP ( the conn: consumed into wait-conn + the registration )
 					#03 .k-cpcb LDZ2 INC2 INC2 STA
 					( trace: recv park )
 					#32 ;k-trace JSR2
@@ -87,7 +87,6 @@
 					.k-cpcb LDZ2 INC2 INC2 INC2 LDA
 					#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 #0005 ADD2
 					STH2 .k-cur LDZ STH2r STA
-					POP ( the conn )
 					#02 .k-cpcb LDZ2 INC2 INC2 STA
 					#31 ;k-trace JSR2
 					.k-cur LDZ INC #0f AND .k-scan STZ

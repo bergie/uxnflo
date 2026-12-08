@@ -58,7 +58,6 @@
 		DUP #02 EQU ?&open
 		DUP #03 EQU ?&bare-close
 		POP POP
-		POP2r
 		!k-freeze
 	&fresh-park
 		POP ( the flag=0: the conn follows )
@@ -100,7 +99,6 @@
 		DUP #03 EQU ?&drain-close
 		DUP #01 EQU ?&drain-data
 		POP POP
-		POP2r
 		!k-freeze
 	&drain-park
 		POP ( the flag=0: the conn follows )
