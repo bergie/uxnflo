@@ -55,7 +55,6 @@
 		POP POP !k-freeze
 	&reply-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&entry-rpark
 		POP

@@ -608,3 +608,35 @@ on the fault cycle, unwind how pc reached afterrun+8, and audit
 pk-send-resume's &retry blocked-send path (it may tail-return to the
 sched from inside the component entry via the same `POP2r JMP2r`
 idiom, colliding with the main-path frame when called post-quiescence).
+
+## The fault chain cracked (session continue-3)
+
+The k1 WST_UNDERFLOW at the afterrun decomposed into two real bugs:
+
+1. **pk-send-resume called pk-send-park as a bare word** — in uxntal a
+   bare label pushes its ADDRESS as a literal; the call never happened,
+   the address bytes were consumed as data, and no park code reached
+   the sched. Fixed by inlining the park in &retry (conn -> sb+0x3f0,
+   id 2 -> sb+0x38, park code 2, POP2r JMP2r — two frames up: the JSI
+   frame and the sched frame).
+2. **17 eos/abort paths did POP2r before !k-freeze** — popping the
+   sched's component-call frame, so k-freeze's JMP2r returned into
+   garbage (mid-fswalk code), which executed random JSIs until it
+   crashed the afterrun. Removed from: counter x8, fswalk x3,
+   fswalk-walk, file-svc, index-write, both comp-writes, emit.tal.
+   (Sort's &fe POP2r is a legitimate RST-scratch pop; kept.)
+
+Instrumentation correction: the DUP/EQU/JCI flag tests leave the
+ORIGINAL flag byte on the stack, so park-path `POP ( the flag=0 )` is
+CORRECT (earlier analysis wrong — do not "fix" those).
+
+## Open thread: the impossible EOS
+
+With both fixes in, the fault persists identically. Store watches show
+conn1 (fswalk RES) with count=3 (the file1 reply landed: ring slots
+c116-c118) and NO closed-flag write ever (0xc13 never stored), yet the
+lopen recv's k-recv-try returns via the EOS branch. The branch reads
+count at conn+1 and closed at conn+3 via k-s1 = connBase+c*16 — either
+k-c points at a different conn at that moment, or the k-t port byte is
+not 1. Next session's first probe: log k-t, k-c, k-s1 and the four conn
+bytes (head/count/cap/closed) at the eos-branch JCI.

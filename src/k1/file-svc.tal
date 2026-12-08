@@ -110,7 +110,6 @@
 		JMP2r
 	&drain-eos
 		POP ( the flag=2: the REQ closed mid-drain )
-		POP2r
 		!k-freeze
 	&drain-close
 		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2

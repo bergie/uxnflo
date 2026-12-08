@@ -104,7 +104,6 @@
 		#03 ;pk-recv-park-id JSR2
 	&lopen-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&lopen
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
@@ -124,7 +123,6 @@
 			#04 ;pk-recv-park-id JSR2
 		&ldata-eos
 			POP ( the flag=2 )
-			POP2r
 			!k-freeze
 		&lchunk
 			POP ( the kind )
@@ -237,7 +235,6 @@
 			#05 ;pk-recv-park-id JSR2
 		&ropen-eos
 			POP ( the flag=2 )
-			POP2r
 			!k-freeze
 		&ropen
 			POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2

@@ -48,8 +48,13 @@
 		#003b pk-ld
 		.k-jt-send LDZ2 JSR2
 		DUP ?&done
-		POP
-		pk-send-park
+		( blocked: park the conn, resume id 2, end the activation
+		  with park code 2 — two frames up: the JSI call frame and
+		  the sched's component frame )
+		#03f0 pk-st
+		#02 #0038 pk-st
+		#02
+		POP2r JMP2r
 		&done
 			POP
 			#00 #0038 pk-st

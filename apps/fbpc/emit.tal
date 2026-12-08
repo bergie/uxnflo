@@ -49,5 +49,4 @@
 	.k-jt-state LDZ2 JSR2 #0305 ADD2 LDA
 	.k-jt-send LDZ2 JSR2
 	POP2
-	POP2r
 	!k-freeze

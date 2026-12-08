@@ -58,7 +58,6 @@
 		#02 ;pk-recv-park-id JSR2
 	&s-data-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&s-data
 		POP ( kind )

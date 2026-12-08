@@ -28,7 +28,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&c-s0-take
 		POP ( the kind=1 )
@@ -64,7 +63,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 
 @cnt-s3 ( -- )
@@ -99,7 +97,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 
 @cnt-s5 ( -- )
@@ -143,7 +140,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
@@ -167,7 +163,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
@@ -194,7 +189,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&c-s4-take
 		POP ( the kind=1 )
@@ -253,7 +247,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
@@ -277,7 +270,6 @@
 		#0039 pk-ld ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
-		POP2r
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
