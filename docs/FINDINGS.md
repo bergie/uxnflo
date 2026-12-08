@@ -735,3 +735,33 @@ binary-search which resume path (fwd/ropen/ldata) adds bytes. The
 audit-stack tool's per-routine net analysis on fswalk.tal with the
 fixed harness may flag the offending routine directly — run it on the
 current build first.
+
+## Leak localized to the file1's first activation window (session continue-4, end)
+
+Park/resume WST-length trace (post-fixes, current build):
+
+    @9226  PARK cur=0 (fswalk)   wstP=1    <- CLEAN: the contract holds
+    @12398 PARK cur=1 (file1)    wstP=252  <- junk already present
+    @13048 PARK cur=2 (mdparse)  wstP=252
+    @13275 PARK cur=3 (tsvrow)   wstP=249  (-3 per component after)
+    @13516 PARK cur=4 (sort)     wstP=246
+    @13766 PARK cur=5 (idxwrite) wstP=243
+    @14046 PARK cur=6 (file2)    wstP=240
+    @14828 RESUME cur=0          wstP=242
+    @15325 FREEZE                wstP=239
+
+So: fswalk parks clean; by the time file1 parks, ~250 junk bytes exist on
+the WST and every later component inherits them (each subsequent park
+has 3 fewer — components whose paths pop a few bytes). The junk bytes
+recur as [0,9,57,9,9,0,9,9,9,9,...] — 9s and 57 look like flag/kind
+values and a slot index. The leak window is either the file-svc's first
+activation (fresh recv park path) or the sched's sweep between the
+fswalk park and the file1 dispatch.
+
+Next session, in order: (1) log wstP at file1's entry and at its park
+within the first activation — if entry wstP is already ~250, the leak is
+in the sched's post-park sweep (suspect: the park-recv/park-send
+registration path pushing bytes it never pops); if entry is 0, instrument
+file-svc-cycle's fresh path. (2) The junk byte pattern 9,9,9,9 suggests
+a fixed 4-byte structure being pushed repeatedly — likely a conn cell
+dump (head/count/cap/closed) from the park registration reads.
