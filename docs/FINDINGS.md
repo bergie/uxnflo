@@ -1026,3 +1026,16 @@ ip-close) is being consumed as data or the kind tests misread it —
 that branch is the last protocol defect. One probe: capture the drain
 recv result [kind, ip, flag] for cur=6 at each activation and check
 which test the close falls through.
+
+## conn6 carries only kind-1 items (continue-7, final-3)
+
+Live take-trace: the file2 took six items from conn6, ALL kind=1
+(slots 3-8). The open (kind=2) and close (kind=3) brackets from the
+idxwrite's rebuild (ip-open/ip-close) never appear in the ring — so
+the drain never sees them, never routes to drain-close, never starts
+the reply phase, and the idxwrite's RES wait never resolves. That
+bracket-delivery gap is the single remaining defect between here and
+k1 green. Next session: hook k-send-try during the idxwrite's rebuild
+and log each send's slot kind — determine whether the ip-open/ip-close
+slots are created but sent to the wrong conn, or their ring inserts
+are lost, or the create's kind bytes are wrong at creation time.
