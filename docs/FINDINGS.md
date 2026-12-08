@@ -878,3 +878,31 @@ re-triggering rp-open), or the RES substream is being re-opened per
 piece. Next session: watch file1's file-svc-open sends on the RES conn
 (count them; correlate with the drain's recv states) and determine why
 a second kind-2 arrives before the close.
+
+## Second-open theory disproven; real bug isolated (session continue-6, cont)
+
+Verification sweep with corrected instrumentation:
+- file1's sends are CORRECT: slot1 kind=2 (open), slot2 kind=1 (chunk),
+  slot3 kind=3 (close), pieces 0/1/3, all on port 0.
+- conn1 state at the fswalk's take: head=1 count=2 ring=[1,2,3],
+  slot kinds 2/1/3 with correct owners — perfect.
+- The take result at recv-try's return: [kind=2, ip=1, flag=1] = the
+  open — CORRECT (the earlier "second open mid-stream" was a capture
+  artifact: the WST at the &ldata label entry is the PREVIOUS path's
+  leftover, not the recv result).
+
+The real bug: the &ldata TESTS receive only a TWO-byte stack [1,1]
+(captured at the tests' first DUP, @13885) instead of the 3-byte
+[kind, ip, flag]. Either the recv at &ldata returned a 2-byte form
+(park/eos shape) or a byte was consumed between recv-try's JMP2r and
+the tests. The freeze follows 157 cycles later with WST=[1,127] (the
+0x7f junk byte again).
+
+Next session, one probe: hook the &ldata recv's return (recv-try JMP2r
+with cur=0 after cycle 13000) AND the tests' first DUP; log both WSTs.
+If the return is already 2 bytes, trace WHICH recv-try branch fired
+(the take pushes 3; eos/park push fewer) for port 1 on conn1; if the
+return is 3 bytes, the byte is eaten inside &lopen's init region
+between them (pcs 2ec6-2ed9: POP / drop JSR2 / state JSR2 / DUP2 /
+LIT2 0080 / ADD2 / SWP2 / LIT2 007c / ADD2 / STA2 — audit that chain
+against the live WST).
