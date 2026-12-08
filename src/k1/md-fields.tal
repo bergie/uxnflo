@@ -147,7 +147,7 @@
 			!&loop
 		&f-emit
 			( site 1-5: the field's slot = (site-1) * 0x20 )
-			DUP INC SWP DEC #0020 MUL2
+			DUP #01 SUB #0020 MUL2
 			;md-emit-field JSR2
 			#00 EQU ?&ab
 			!&fcont

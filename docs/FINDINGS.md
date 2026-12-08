@@ -1039,3 +1039,30 @@ k1 green. Next session: hook k-send-try during the idxwrite's rebuild
 and log each send's slot kind — determine whether the ip-open/ip-close
 slots are created but sent to the wrong conn, or their ring inserts
 are lost, or the create's kind bytes are wrong at creation time.
+
+## STH-before-ipdata class of bugs + send-retry continuations (session)
+
+A systematic class found: components move the ip to the RST (STH) before
+calling k-ipdata, which pops its argument from the WST — so ipdata read
+garbage. Fixed in sort (&data: STH -> DUP STH), tsv-row, index-write,
+file-svc &open. fswalk &iip already had the correct DUP STH pattern.
+
+Second systematic fix: blocked sends inside loops need a resume
+continuation, since the retry's post-code is caller-specific. Added
+per-site continuation cells (sb+0x3c) to: index-write (1 REQ open /
+2 chunk / 3 REQ close), tsv-row (1 row send), sort-sort (1 row emit /
+2 batch close), md-fields (1-5 next field / 6 close / 7 loop) with the
+entry-level id39 dispatches in each component.
+
+Verified progress on stock uxn (uxn-src/bin/uxncli — the 79K stock
+build; note the .local/bin/uxncli is a divergent build with live wst/rst
+and no 0x0e debug support): the file-svc replies are now correctly
+[open, data, close] (the rp-c-small chunk len bug: #0080 pk-ld read the
+got's high byte 0 instead of the low 204 — fixed with #0081).
+
+Remaining at end of run: ~4 RES replies processed (the listing + ~3
+entry mds), then the flow quiesces with the tsvrow/sort/idxwrite/file2
+parked BLOCKED_RECV and the fswalk READY. The fswalk's entry loop
+processes ~3-4 entries then stops; conn2 (the fwd stream) holds one
+undrained item. Next: trace the fswalk's post-fwd continuation path and
+the idxwrite's row appends (wp still 0).
