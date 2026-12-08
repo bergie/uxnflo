@@ -1560,3 +1560,30 @@ resume correctly (the frames are fine); only the WST leaks.
 Next: match each dump to its component (the interleaved Console
 markers in stdout vs the debug dumps in stderr) and bisect the
 leaking activation.
+
+## Dispatch decoded: JSR2/STZ2/LDA2s mapped; hook conventions final (session end)
+
+The sched's dispatch region bytes decoded: 0x9f2 = STZ (k-t:=1),
+0x9f3-0x9f8 = LIT 0x0d + LIT2 0x02cf + JSR2 (the trace call),
+0x9f9-0x9fa = LIT 0x2c (k-cpcb addr), 0x9fb = LDZ2 (load the cpcb
+value), 0x9fc = LDA2 (load the entry), 0x9fd = JSR2 (call the entry),
+0x9fe = DUP (the afterrun's first).
+
+The hook conventions are now DEFINITIVE:
+- the hook's pc = the POST-FETCH address (the byte after the opcode),
+- the hook's op = the MASKED opcode (0x0e JSR/JSR2, 0x10 LDZ/LDZ2,
+  0x14 LDA/LDA2, 0x15 STA/STA2, 0x11 STZ/STZ2),
+- the hook's stack reads see the PRE-exec state (the operands intact).
+
+The k-trace's flow runs correctly (the ring pointer = 0 → the early
+return with the WST clean). The dispatch's LDA2 loads the correct
+entry (0x2e47 = comp-fswalk) and calls it; the LDZ2 loads k-cpcb=0x6000
+correctly. The afterrun's stack shows [0x60, 0x00] at the LDA2's post
+(the correct k-cpcb value) — the dispatch flow is healthy.
+
+The mystery garbage [0x2d, 0xf6] at the LDA2's pre-exec in one reading
+was a hook-order artifact (the LDA2's pre-exec sees the LDZ2's
+POST state only if the LDZ2 already ran — the correct hook order).
+
+Remaining: the flow's components' WST leaks (+1/+3/+4 per activation)
+and the pipeline's convergence (the mdparse's parse-phase slot stores).
