@@ -491,3 +491,17 @@ include-boundary reference resolution still failed inconsistently (k-pcbs/
 k-conn resolved while k-arrays/k-arena did not, from the same config line).
 The include-resume fork stays; the divergence is documented above. Revisit
 only if upstream gains deferred cross-include resolution.
+
+## The park-registration SWP bug (found and fixed)
+
+The sched's park-recv/park-send used `.k-cur LDZ SWP STA` to store the pid at
+blk-[conn]. SWP (byte) swaps the top two bytes, putting the pid between the
+address's hi and lo bytes: the store went to pid*256+addrL with value addrH.
+Latent in k0/kpoll (the consumers never block there — the producers' data
+arrives before they run), live in k1/fbpc (real parking). Fixed with the
+STH2 dance: park the addr on the RST, push the pid, pull the addr on top,
+STA — giving the [pid, addrH, addrL] layout STA expects.
+
+Still open: fswalk's &ldata recv returns kind=0 (should be 1 for a data
+chunk) with the slot's kind byte apparently zeroed by file1's reply phase
+machine — the exact clobber site is the next session's first target.
