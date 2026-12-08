@@ -1482,3 +1482,31 @@ Next session: audit the sched's afterrun/park handlers' stack balance
 stack effects (the pk-st call patterns left in the WST at the k-post's
 halt). Once the stack leaks are fixed, the arena-full path should be
 exercised less and the pipeline should flow.
+
+## 18-file pk-st/pk-ld JSR2 sweep; mdparse activation trace (session end)
+
+Added the JSR2 call form to all pk-st/pk-ld calls across 18 files
+(the previous sweeps only fixed the pk-send-resume/pk-recv-park-id
+families). With the corrected instrumentation (the post-fetch pc,
+the masked opcodes), the helper calls are now properly balanced: the
+trace shows the pk-st calls arriving with (val, off) arguments intact,
+the park calls arriving with (conn, id) correct (conn=1 id=3, conn=2,
+conn=5 id=1, conn=1 id=5, conn=3, conn=4, conn=2 — the correct conns
+for the pipeline's topology!).
+
+The mdparse's first activation: the entry runs (0x3219), the C marker
+fires, the pk-send-resume JSR2 lands (the correct RST frames
+k-post/afterrun), the pk-ld runs — but the activation then goes
+straight to the afterrun with wstP=3 (the park code on top ✓).
+The flow's stacks are clean for the first few activations.
+
+The remaining stalls: the pipeline processes ~3 entries (the
+listing + the first entries' REQ/RES/parse cycles work correctly:
+the RES replies are [open, data, close] with the correct lengths!)
+then the tsvrow/sort/idxwrite/file2 park BLOCKED_RECV and the
+fswalk/file1/mdparse stay READY. conn2 holds one undrained item
+(the fswalk's final close bracket) while closed.
+
+Next session: trace why the mdparse doesn't drain conn2 (its id38
+state at the quiescence) and where the flow's field values go (the
+parse phase's slot stores).
