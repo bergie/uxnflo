@@ -1425,3 +1425,30 @@ arguments on the WST. The next session's target: trace WHERE those
 argument patterns come from — likely a pk-st/pk-ld call sequence
 whose stack balance is broken (perhaps the ';'-prefix conversion
 changed the byte counts and the surrounding code needs re-auditing).
+
+## Park-handler and round-to-round stack traces (session end)
+
+Precise measurements: the park-recv handler's flow (0xa72-0xa8c) enters
+with WST=3 in round 2 and WST=4 in round 3 (+1 per round — the leak
+carries through the park handlers). The afterrun's round-to-round
+arrivals show the same pattern. One pk-recv-park-id call observed (from
+fswalk-forward/chunks-park) with the conn byte reading 0x38 at the call
+— the parked conn should be 1 (the RES conn), not 0x38.
+
+The garbage stack at the park call: [0x28, 0x82, 0x00, 0x38, 0x01, 0x00,
+0x06, ...] — 0x2882 is the pk-send-resume address, 0x0038 is a pk-st
+call offset, and 0x01/0x00 look like conn/flag bytes. The flow is
+leaving pk-* call argument bytes on the WST.
+
+Fixed this turn: the fswalk-forward/chunks-park's double-POP (the flag
+already consumed by the test — the conn must survive); one remaining
+bare pk-st in sb-util.tal; 18 files' worth of pk-st/pk-ld calls given
+the JSR2 call form.
+
+The debugging toolchain is now correct and documented:
+- `#NN #0e DEO` markers print the live WST/RST to stderr (the value
+  pushed FIRST, then the port — DEO pops both)
+- the execute hook's op is the masked opcode (LDA/LDA2 = 0x14), bs is
+  the short flag; the hook's pc is the POST-FETCH address
+- the stock uxncli's debug dumps print `<wst> ... <rst> ...` when the
+  stacks are non-empty

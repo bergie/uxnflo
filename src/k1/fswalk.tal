@@ -31,6 +31,7 @@
 		POP ( the resume id )
 		!&loop
 	&loop
+		#22 #0e DEO
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
 		DUP #02 EQU ?&pill

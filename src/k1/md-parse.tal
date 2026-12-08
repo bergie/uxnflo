@@ -56,6 +56,8 @@
 	JMP2r
 
 @comp-mdparse ( -- )
+	#43 #18 DEO
+	#12 #0e DEO
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1-5 the next field, 6 the close, 7 the loop )
