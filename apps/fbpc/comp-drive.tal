@@ -41,8 +41,8 @@
 		DUP #01 EQU ?&wlc
 		POP POP !k-freeze
 	&wl-park
-		POP ( the flag=0: the conn follows )
-		#01 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#01 ;pk-recv-park-id JSR2
 	&wl-eos
 		POP ( the flag=2 )
 		!&wld
@@ -116,7 +116,6 @@
 			POP POP
 			;d-e-form ;drive-fail JSR2
 			&dw-park
-				POP ( the flag=0: the conn follows )
 				#03f0 pk-st
 				#09 #0038 pk-st
 				#01 JMP2r ( park 1: wait-recv; the resume id 9 dispatches )

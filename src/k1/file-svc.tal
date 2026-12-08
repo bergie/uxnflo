@@ -60,8 +60,8 @@
 		POP POP
 		!k-freeze
 	&fresh-park
-		POP ( the flag=0: the conn follows )
-		#03f0 pk-st
+			POP ( the flag=0: the conn follows )
+			#03f0 pk-st
 		#01 #0038 pk-st
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
@@ -78,7 +78,7 @@
 	&open
 		( [kind, ip] — copy the label: op at sb+0, name at sb+1.. )
 		POP ( the kind )
-		STH ( the ip parked for the tail drop )
+		DUP STH ( the ip parked for the tail drop; ipdata reads the original )
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		.k-jt-state LDZ2 JSR2
@@ -92,9 +92,10 @@
 		#01 #0086 pk-st
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 STH2
 		#0000 STH2r STA2
-		!&flow-drain
+		!&drain-body
 	&flow-drain
 		POP ( the flow phase )
+	&drain-body
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&drain-park
 		DUP #02 EQU ?&drain-eos
@@ -105,8 +106,8 @@
 		POP POP
 		!k-freeze
 	&drain-park
-		POP ( the flag=0: the conn follows )
-		#03f0 pk-st
+			POP ( the flag=0: the conn follows )
+			#03f0 pk-st
 		#01 #0038 pk-st
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
@@ -142,10 +143,11 @@
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 STA2
 		STHr
 		.k-jt-drop LDZ2 JSR2
-		!&flow-drain
+		!&drain-body
 	&flow-reply
 		( send the piece at sb+0x82 )
 		#0082 pk-ld
+		DUP #0f AND #61 ADD #18 DEO
 		DUP #00 EQU ?&rp-open
 		DUP #01 EQU ?&rp-chunks
 		DUP #02 EQU ?&rp-chunk2
@@ -157,7 +159,7 @@
 			#0083 pk-ld #0082 pk-st
 			!&flow-reply
 		&rp-open
-			POP ( the piece )
+				POP ( the piece )
 			( the op determines the reply shape: 01/02 read, 03 write )
 			.k-jt-state LDZ2 JSR2 LDA
 			DUP #03 EQU ?&rp-w-open
@@ -179,7 +181,7 @@
 				POP2 #03 #0083 pk-st
 				!&rp-sent
 		&rp-w-open
-			POP ( the op )
+				POP ( the op )
 			( clear append so the first write replaces the file )
 			#0087 pk-ld #07 ADD #00 SWP DEO
 			#0087 pk-ld #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
@@ -195,7 +197,7 @@
 			#00 EQU ?&rp-block
 			!&rp-sent
 		&rp-chunks
-			POP ( the piece )
+				POP ( the piece )
 			( the got bytes at sb+0x100: one chunk <= 255, else 255 + rest.
 			  the got is a SHORT: read both bytes )
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
@@ -214,7 +216,8 @@
 			&rp-c-small
 				POP2
 				.k-jt-state LDZ2 JSR2 #0100 ADD2
-				#0080 pk-ld
+				( the got is a short; the chunk len is its low byte )
+				#0081 pk-ld
 				#00
 				;ip-data JSR2
 				#00 EQU ?&rp-block
@@ -231,7 +234,7 @@
 			#03 #0083 pk-st
 			!&rp-sent
 		&rp-wdata
-			POP ( the piece )
+				POP ( the piece )
 			.k-jt-state LDZ2 JSR2 INC2
 			#01 #00
 			;ip-data JSR2
@@ -239,7 +242,7 @@
 			#03 #0083 pk-st
 			!&rp-sent
 		&rp-close
-			;file-svc-close JSR2
+				;file-svc-close JSR2
 			#00 EQU ?&rp-block
 			( the reply done: the flow idle )
 			#00 #0086 pk-st

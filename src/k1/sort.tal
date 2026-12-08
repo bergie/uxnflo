@@ -109,6 +109,9 @@
 
 @comp-sort ( -- )
 	pk-send-resume
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c: 1 a row send, 2 the batch close )
+	#0039 pk-ld ?&send-cont
 	#0038 pk-ld #01 EQU ?&resume
 	( tail = sb + 1 )
 	.k-jt-state LDZ2 JSR2
@@ -126,10 +129,15 @@
 		POP ( the flag=2 )
 		!&teardown
 	&park
-		POP ( the flag=0: the conn follows )
+			POP ( the flag=0: the conn follows )
 		pk-recv-park
 	&resume
 		!&loop
+	&send-cont
+		#003c pk-ld
+		DUP #01 EQU ?&emit-cont
+		POP
+		!&close-cont
 	&close
 		( batch boundary: drop the close slot, rebuild + emit )
 		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
@@ -141,7 +149,7 @@
 	&data
 		( [ip, kind] — append [len* data..] at the tail )
 		POP
-		STH                      ( RS [ip^] )
+		DUP STH                  ( RS [ip^] ; W keeps the ip for k-ipdata )
 		( on the first row, the tail starts at the row table: sb+1 )
 		.k-jt-state LDZ2 JSR2 LDA ?&notfirst
 		.k-jt-state LDZ2 JSR2 INC2

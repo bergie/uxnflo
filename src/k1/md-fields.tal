@@ -126,19 +126,30 @@
 			DUP2 LDA2 INC2 SWP2 STA2
 			!&loop
 		&st-ok
-			( emit the five fields in index order, then a close )
+			#53 #18 DEO
+			( emit the five fields in index order, then a close. Before
+			  each send the continuation site goes to sb+0x3c: the next
+			  field (1-5), 6 the close, 7 the loop after the close )
+			#01 #003c pk-st
 			#0000 ;md-emit-field JSR2
 			#00 EQU ?&ab
-			#0020 ;md-emit-field JSR2
-			#00 EQU ?&ab
-			#0040 ;md-emit-field JSR2
-			#00 EQU ?&ab
-			#0060 ;md-emit-field JSR2
-			#00 EQU ?&ab
-			#0080 ;md-emit-field JSR2
-			#00 EQU ?&ab
+		&fcont
+			#003c pk-ld
+			DUP #06 GTH ?&f-loop
+			DUP #05 LTH ?&f-emit
+			( site 6: the close )
+			POP #06 #003c pk-st
 			#00 ;ip-close JSR2
 			#00 EQU ?&ab
+		&close-cont
 			!&loop
+		&f-loop
+			!&loop
+		&f-emit
+			( site 1-5: the field's slot = (site-1) * 0x20 )
+			DUP INC SWP DEC #0020 MUL2
+			;md-emit-field JSR2
+			#00 EQU ?&ab
+			!&fcont
 		&ab
 			#02 JMP2r

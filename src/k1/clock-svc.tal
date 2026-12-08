@@ -22,7 +22,7 @@
 		#00 .k-jt-close LDZ2 JSR2
 		#00 JMP2r ( park 0: done )
 	&park
-		POP ( the flag=0: the conn follows )
+			POP ( the flag=0: the conn follows )
 		pk-recv-park
 	&resume
 		!&loop

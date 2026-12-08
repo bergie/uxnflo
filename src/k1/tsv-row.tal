@@ -29,6 +29,9 @@
 
 @comp-tsvrow ( -- )
 	pk-send-resume
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c holds the send site: 1 the row send )
+	#0039 pk-ld ?&send-cont
 	#0038 pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
@@ -45,13 +48,17 @@
 		.k-jt-close LDZ2 JSR2
 		#00 JMP2r ( park 0: done )
 	&park
-		POP ( the flag=0: the conn follows )
+			POP ( the flag=0: the conn follows )
 		pk-recv-park
 	&resume
 		!&loop
+	&send-cont
+		#003c pk-ld
+		POP
+		!&row-cont
 	&data
 		POP
-		STH
+		DUP STH
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		( dst = sb + counter * 0x28 )
@@ -96,8 +103,10 @@
 		SUB2
 		.k-jt-state LDZ2 JSR2 #0160 ADD2
 		SWP2 NIP #00
+		#01 #003c pk-st
 		;ip-data JSR2
 		#00 EQU ?&ab
+	&row-cont
 		( reset the field counter )
 		.k-jt-state LDZ2 JSR2 #0140 ADD2 STH2
 		#00 STH2r STA

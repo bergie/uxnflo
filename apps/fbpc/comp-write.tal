@@ -32,8 +32,8 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&park
-		POP ( the flag=0: the conn follows )
-		#01 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#01 ;pk-recv-park-id JSR2
 	&resume
 		!&loop
 	&s-done
@@ -54,8 +54,8 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&s-park
-		POP ( the flag=0: the conn follows )
-		#02 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#02 ;pk-recv-park-id JSR2
 	&s-data-eos
 		POP ( the flag=2 )
 		!k-freeze

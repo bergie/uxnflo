@@ -78,16 +78,20 @@
 			.k-jt-state LDZ2 JSR2 #03e8 ADD2 STA
 			!&inner
 		&sorted
-			( emit idx[n] for n = 0..count-1 in sorted order )
-			#00
+			( emit idx[n] for n = 0..count-1 in sorted order;
+			  the emit counter lives in the cell sb+0x3f4 so a send
+			  park survives the activation boundary )
+			#00 #03f4 pk-st
 			&emit
-				( [n^] )
+				#03f4 pk-ld
 				DUP .k-jt-state LDZ2 JSR2 LDA LTH ?&emitb
 				POP !&edone
+			&emit-cont
+				#03f4 pk-ld INC #03f4 pk-st
+				!&emit
 			&emitb
-				( stash n for the increment; idx[n] as a short )
-				DUP STH
-				#00 SWP
+				( idx[n] as a short; get row ptr )
+				#03f4 pk-ld #00 SWP
 				.k-jt-state LDZ2 JSR2 #03d0 ADD2
 				ADD2 LDA
 				( row idx as a short; get row ptr )
@@ -99,11 +103,10 @@
 				INC2 INC2
 				STH2r
 				SWP
+				#01 #003c pk-st
 				;ip-data JSR2
 				#00 EQU ?&ab
-				( n++ and continue )
-				STHr INC
-				!&emit
+				!&emit-cont
 			&edone
 				( reset for the next rebuild batch: the first row re-inits
 				  the tail, so only the count needs zeroing )
@@ -112,8 +115,11 @@
 				STA
 				( batch marker: close bracket on the index stream,
 				  same port the data rows go out )
+				#02 #003c pk-st
 				#00 ;ip-close JSR2
 				#00 EQU ?&ab
+				!&close-cont
+			&close-cont
 				!&loop
 		&ab
 			#02 JMP2r

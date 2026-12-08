@@ -18,6 +18,7 @@
 	.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
 	#00 STH2r STA
 	&chunks
+		#3e #18 DEO
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&chunks-park
 		DUP #02 EQU ?&chunks-eos
@@ -31,7 +32,8 @@
 		!k-freeze
 	&chunks-park
 		POP
-		#06 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#06 ;pk-recv-park-id JSR2
 	&data
 		POP ( the kind )
 		DUP STH ( the ip parked for the drop )
@@ -53,7 +55,7 @@
 			.k-jt-drop LDZ2 JSR2
 			!&chunks
 		&last
-			POP .k-jt-drop LDZ2 JSR2
+				POP .k-jt-drop LDZ2 JSR2
 			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
 			?&fwd-close
 			JMP2r

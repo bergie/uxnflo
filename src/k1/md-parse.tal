@@ -56,6 +56,9 @@
 
 @comp-mdparse ( -- )
 	pk-send-resume
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c: 1-5 the next field, 6 the close, 7 the loop )
+	#0039 pk-ld ?&send-cont
 	#0038 pk-ld #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
@@ -73,10 +76,16 @@
 		.k-jt-close LDZ2 JSR2
 		#00 JMP2r ( park 0: done )
 	&park
-		POP ( the flag=0: the conn follows )
+			POP ( the flag=0: the conn follows )
 		pk-recv-park
 	&resume
 		!&loop
+	&send-cont
+		#003c pk-ld
+		DUP #07 GTH ?&f-loop
+		DUP #06 GTH ?&f-emit
+		POP
+		!&close-cont
 	&open
 		POP .k-jt-drop LDZ2 JSR2
 		( clear the field slots: tasks may omit fields (e.g. due), and a

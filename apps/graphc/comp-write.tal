@@ -30,8 +30,8 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&park
-		POP ( the flag=0: the conn follows )
-		#01 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#01 ;pk-recv-park-id JSR2
 	&resume
 		!&loop
 	&s-done
@@ -52,8 +52,8 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&s-park
-		POP ( the flag=0: the conn follows )
-		#02 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#02 ;pk-recv-park-id JSR2
 	&s-data-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -89,8 +89,8 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&s-close-park
-		POP ( the flag=0: the conn follows )
-		#02 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#02 ;pk-recv-park-id JSR2
 	&s-close-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -114,8 +114,8 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&t-park
-		POP ( the flag=0: the conn follows )
-		#03 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#03 ;pk-recv-park-id JSR2
 	&t-eos
 		POP ( the flag=2: the conn close — the stream is done )
 		;write-do JSR2

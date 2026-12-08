@@ -39,8 +39,8 @@
 		#01 .k-jt-close LDZ2 JSR2
 		#00 JMP2r ( park 0: done )
 	&park
-		POP ( the flag=0: the conn follows )
-		#01 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#01 ;pk-recv-park-id JSR2
 	&resume
 		POP ( the resume id )
 		!&loop
@@ -91,6 +91,7 @@
 		POP2
 		( len = pathlen + 2 — the op byte and the NUL )
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2 INC2 INC2 NIP
+		#52 #18 DEO
 		;fswalk-req JSR2
 	&lopen-recv
 		#01 .k-jt-recv LDZ2 JSR2
@@ -101,8 +102,8 @@
 		DUP #02 EQU ?&lopen
 		POP POP !k-freeze
 	&lopen-park
-		POP ( the flag=0: the conn follows )
-		#03 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#03 ;pk-recv-park-id JSR2
 	&lopen-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -120,8 +121,8 @@
 			DUP #01 EQU ?&lchunk
 			POP POP !k-freeze
 		&ldata-park
-			POP ( the flag=0: the conn follows )
-			#04 ;pk-recv-park-id JSR2
+				POP ( the flag=0: the conn follows )
+	#04 ;pk-recv-park-id JSR2
 		&ldata-eos
 			POP ( the flag=2 )
 			!k-freeze
@@ -223,8 +224,10 @@
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
 		ADD2 #0003 ADD2 NIP
+		#52 #18 DEO
 		;fswalk-req JSR2
 	&ropen-recv
+		#50 #18 DEO
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&ropen-park
 		DUP #02 EQU ?&ropen-eos
@@ -233,14 +236,14 @@
 		DUP #02 EQU ?&ropen
 		POP POP !k-freeze
 		&ropen-park
-			POP ( the flag=0: the conn follows )
-			#05 ;pk-recv-park-id JSR2
+				POP ( the flag=0: the conn follows )
+	#05 ;pk-recv-park-id JSR2
 		&ropen-eos
 			POP ( the flag=2 )
 			!k-freeze
 		&ropen
 			POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
-			;fswalk-forward JSR2
+				;fswalk-forward JSR2
 			#00 EQU ?&ab
 			!&skip-entry
 		&skip-entry
@@ -253,6 +256,7 @@
 			.k-jt-state LDZ2 JSR2 #01e6 ADD2 LDA2
 			!&entry
 	&walk-done
+		#57 #18 DEO
 		( batch marker: a close bracket on the file substream — the REQ
 		  stream stays open so the next rebuild can reuse it )
 		#01 ;ip-close JSR2

@@ -275,8 +275,8 @@
 		DUP #03 EQU ?&close
 		POP POP !k-freeze
 	&park
-		POP ( the flag=0: the conn follows )
-		#01 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#01 ;pk-recv-park-id JSR2
 	&resume
 		!&loop
 	&build-done
