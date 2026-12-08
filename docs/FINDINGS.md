@@ -797,3 +797,15 @@ code; source unidentified) -> the leak check -> freeze. Who closed the
 REQ conn (fswalk -> file1) or why the recv reports closed is the next
 question. The pipeline architecture itself now demonstrably works
 end-to-end: park, sweep, wake, resume, multi-hop dispatch.
+
+## file1 freeze narrowed to conn wiring (session continue-5, end)
+
+Closed-flag watch across all conns: only conn8 (the IIP conn) is ever
+written closed (twice, from the k-build IIP injection). The REQ conn
+(fswalk -> file1) is NEVER closed, yet file1's fresh recv returns
+flag=2 (eos). Hypothesis: the file1's in-port 0 maps to the wrong conn
+in k-build (possibly the IIP conn itself), or the file-boundary
+REQ/RES implicit conns are not wired as SPEC 6 intends. Next session:
+dump ibase/inconn/obase/outconn for nodes 0 and 1 after k-build and
+compare against the expected topology (fswalk.out0 -> file1.in0 REQ;
+file1.out0 -> fswalk.in1 RES).
