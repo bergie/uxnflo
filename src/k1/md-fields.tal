@@ -89,7 +89,7 @@
 		&fm-end
 		( the line pointer was already popped by line-body )
 		&data-done
-			STHr
+			#003d ;pk-ld JSR2
 			.k-jt-drop LDZ2 JSR2
 			!&loop
 	&close
@@ -126,29 +126,35 @@
 			DUP2 LDA2 INC2 SWP2 STA2
 			!&loop
 		&st-ok
-				( emit the five fields in index order, then a close. Before
-			  each send the continuation site goes to sb+0x3c: the next
-			  field (1-5), 6 the close, 7 the loop after the close )
+				( emit the five fields in index order, then a close. sb+0x3c =
+			  the site of the NEXT send: 1-5 the fields, 6 the close,
+			  7 all sent; &f-emit advances it after each send goes
+			  through, so a blocked send resumes with its site intact )
 			#01 #003c ;pk-st JSR2
-			#0100 ;md-emit-field JSR2
-			#00 EQU ?&ab
-		&fcont
-			#003c ;pk-ld JSR2
-			DUP #06 GTH ?&f-loop
-			DUP #05 LTH ?&f-emit
-			( site 6: the close )
-			POP #06 #003c ;pk-st JSR2
-			#00 ;ip-close JSR2
-			#00 EQU ?&ab
-		&close-cont
-			!&loop
-		&f-loop
-			!&loop
+			!&f-emit
 		&f-emit
+			#003c ;pk-ld JSR2
+			DUP #06 LTH ?&emit-body
+			DUP #06 EQU ?&f-close
+			( site 7+: everything sent — back to the main loop )
+			POP !&f-loop
+		&emit-body
 			( site 1-5: the field's slot = (site-1) * 0x20 )
 			DUP #01 SUB #0020 MUL2 #0100 ADD2
 			;md-emit-field JSR2
 			#00 EQU ?&ab
-			!&fcont
+			( sent: advance to the next site )
+			INC #003c ;pk-st JSR2
+			!&f-emit
+		&f-close
+			POP
+			#00 ;ip-close JSR2
+			#00 EQU ?&ab
+			( the close went through: the task is fully emitted )
+			#07 #003c ;pk-st JSR2
+			!&f-loop
+		&f-loop
+			#00 #0039 ;pk-st JSR2
+			!&loop
 		&ab
 			#02 JMP2r

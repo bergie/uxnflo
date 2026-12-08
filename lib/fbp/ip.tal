@@ -16,7 +16,7 @@
 	#003a ;pk-ld JSR2 #00 EQU ?&o-ok
 	( a send is already pending: drop the label and len and return
 	  blocked so the caller's ab parks with the old send intact )
-	POP POP
+	POP2 POP
 	#00
 	JMP2r
 	&o-ok
@@ -47,6 +47,9 @@
 	JMP2r
 	&o-sent
 		POP
+		( the send went through: clear the pending markers )
+		#00 #003a ;pk-st JSR2
+		#00 #003b ;pk-st JSR2
 		#01
 		JMP2r
 	&o-arena
@@ -95,6 +98,9 @@
 	JMP2r
 	&d-sent
 		POP
+		( the send went through: clear the pending markers )
+		#00 #003a ;pk-st JSR2
+		#00 #003b ;pk-st JSR2
 		#01
 		JMP2r
 	&d-arena
@@ -126,6 +132,9 @@
 	JMP2r
 	&c-sent
 		POP
+		( the send went through: clear the pending markers )
+		#00 #003a ;pk-st JSR2
+		#00 #003b ;pk-st JSR2
 		#01
 		JMP2r
 	&c-arena

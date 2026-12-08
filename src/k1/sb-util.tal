@@ -48,21 +48,21 @@
 		#003b ;pk-ld JSR2
 		.k-jt-send LDZ2 JSR2
 		DUP ?&done
-		( blocked: park the conn, resume id 2, end the activation
-		  with park code 2 — two frames up: the JSI call frame and
-		  the sched's component frame )
+		( blocked: park the conn for the sched's wait-send, resume id 2 )
 		#03f0 ;pk-st JSR2
 		#02 #0038 ;pk-st JSR2
 		#02
 		POP2r JMP2r
 		&done
-			POP POP ( the f and the conn beneath — both consumed )
+			POP ( the f=1 — k-send-try pushes only the sent flag )
 			#00 #0038 ;pk-st JSR2
 			#00 #0039 ;pk-st JSR2
 			#00 #003a ;pk-st JSR2
 			#00 #003b ;pk-st JSR2
 			#00 #03f0 ;pk-st JSR2
 			#01 #0039 ;pk-st JSR2
+			#04 ( park code 4: completed retry — leave the process runnable,
+			  the entry dispatches on sb+0x39 and resumes the flow )
 			POP2r JMP2r
 
 ( conn^ id^ -- ; blocked recv: park the conn under a component-defined

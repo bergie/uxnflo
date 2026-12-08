@@ -108,7 +108,6 @@
 ~src/k1/sortcmp.tal
 
 @comp-sort ( -- )
-	#15 #0e DEO
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 a row send, 2 the batch close )
@@ -153,35 +152,38 @@
 	&data
 		( [ip, kind] — append [len* data..] at the tail )
 		POP
-		DUP STH                  ( RS [ip^] ; W keeps the ip for k-ipdata )
+		#003d ;pk-st JSR2 ( stash the ip; the stack stays short-aligned )
 		( on the first row, the tail starts at the row table: sb+1 )
 		.k-jt-state LDZ2 JSR2 LDA ?&notfirst
 		.k-jt-state LDZ2 JSR2 INC2
 		.k-jt-state LDZ2 JSR2 #03f8 ADD2
 		STA2
 		&notfirst
-		.k-jt-ipdata LDZ2 JSR2       ( consumes one ip; W [addr*, len^] )
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2       ( W [addr*, len^] )
 		#00 SWP                      ( W [addr*, len*] )
-		SWP2                         ( W [len*, addr*] — addr stashed first )
-		STH2                         ( RS [ip, addr] ; W [len] )
-		STH2                         ( RS [ip, addr, len] ; W [] )
+		#03f2 ;pk-st JSR2            ( stash the len at sb+0x3f2 )
+		.k-jt-state LDZ2 JSR2 #03f4 ADD2 STA2   ( stash the addr at sb+0x3f4 )
+		( len at the tail; the row body follows at tail+2 )
 		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
-		STH2kr                       ( peek len: [tail, len] )
-		SWP2                         ( [len, tail] )
-		STA2                         ( len at tail )
-		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2 #0002 ADD2
-		STH2r                        ( pull len: [dst, len] )
-		STH2r                        ( pull addr: [dst, len, addr] )
-		ROT2 ROT2                    ( [addr, dst, len] )
+		#03f2 ;pk-ld JSR2
+		#00 SWP
+		STA2
+		( dst = tail + 2 )
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
+		#0002 ADD2
+		.k-jt-state LDZ2 JSR2 #03f4 ADD2 LDA2
+		#03f2 ;pk-ld JSR2
+		#00 SWP
 		;k-memcpy JSR2
-		POP2                         ( [dst-end] )
+		POP2                         ( the src-end )
 		( store the advanced tail )
 		.k-jt-state LDZ2 JSR2 #03f8 ADD2
 		STA2                         ( tail = dst-end )
 		( row count++ )
 		.k-jt-state LDZ2 JSR2 LDA INC
 		.k-jt-state LDZ2 JSR2 STA
-		STHr                         ( pull ip^ )
+		#003d ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 

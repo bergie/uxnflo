@@ -103,6 +103,7 @@
 					#04 .k-cpcb LDZ2 INC2 INC2 STA
 					!&next
 			&resume
+				POP ( consume the status byte — the DUP test leaves it )
 				( re-enter: trace, then call the entry )
 				.k-tick LDZ2 INC2 .k-tick STZ2
 				#01 .k-t STZ

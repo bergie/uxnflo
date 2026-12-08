@@ -46,21 +46,16 @@
 		.k-s3 LDZ2 INC2 .k-s3 STZ2
 		!&cp
 
-( slot-offset* -- ; emit one data IP from a state slot )
-@md-emit-field ( slot* -- )
+( slot-offset* -- done^ ; emit one data IP from a state slot )
+@md-emit-field ( slot* -- done^ )
 	.k-jt-state LDZ2 JSR2 ADD2
 	DUP2 ;s-len JSR2
-	NIP
 	#00
 	;ip-data JSR2
 	JMP2r
 
 @comp-mdparse ( -- )
-	#13 #0e DEO
-	#43 #18 DEO
-	#12 #0e DEO
 	;pk-send-resume JSR2
-	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1-5 the next field, 6 the close, 7 the loop )
 	#0039 ;pk-ld JSR2 ?&send-cont
 	#0038 ;pk-ld JSR2 #01 EQU ?&resume
@@ -85,11 +80,13 @@
 	&resume
 		!&loop
 	&send-cont
+		#00 #0039 ;pk-st JSR2 ( consume the completion marker )
 		#003c ;pk-ld JSR2
+		( the completed site: 1-5 a field, 6 the close, 7 the loop )
 		DUP #07 GTH ?&f-loop
-		DUP #06 GTH ?&f-emit
-		POP
-		!&close-cont
+		INC
+		#003c ;pk-st JSR2
+		!&f-emit
 	&open
 		POP .k-jt-drop LDZ2 JSR2
 		( clear the field slots: tasks may omit fields (e.g. due), and a
@@ -117,7 +114,8 @@
 		!&loop
 	&data
 		POP
-		DUP STH ( the ip parked for the drop; ipdata reads the original )
+		#003d ;pk-st JSR2 ( the ip stash: the stack stays short-aligned )
+		#003d ;pk-ld JSR2
 		.k-jt-ipdata LDZ2 JSR2
 		( bound all scans: payload end = addr + len, kept in k-s4 )
 		#00 SWP OVR2 ADD2 .k-s4 STZ2
@@ -131,7 +129,7 @@
 		!&fm-cont
 		&fm-bad
 			POP2
-			STHr
+			#003d ;pk-ld JSR2
 			.k-jt-drop LDZ2 JSR2
 			!&loop
 	&fm-cont

@@ -11,7 +11,6 @@
   stack immediately; the working stack stays short-aligned. )
 
 @comp-idxwrite ( -- )
-	#16 #0e DEO
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the REQ open, 2 a data chunk,
@@ -47,6 +46,7 @@
 		POP ( the resume id )
 		!&loop
 &send-cont
+	#00 #0039 ;pk-st JSR2 ( consume the completion marker )
 	#003c ;pk-ld JSR2
 	DUP #01 EQU ?&open-done
 	DUP #02 EQU ?&chunk-cont
@@ -73,7 +73,7 @@
 		!&rdata
 	&data
 		POP
-		DUP STH
+		#003d ;pk-st JSR2
 		( header on the first row; wp starts absolute at sb )
 		.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA
 		?&nohdr
@@ -92,9 +92,8 @@
 		.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2
 		#01 STH2r STA
 		&nohdr
-		( append the row: stashed ip, widen it for k-ipdata )
-		STHr
-		DUP
+		( append the row: the stashed ip, fetched back for k-ipdata )
+		#003d ;pk-ld JSR2
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
@@ -103,6 +102,7 @@
 		POP2
 		( store the advanced write pointer )
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
+		#003d ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 	&eos

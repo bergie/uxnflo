@@ -4,10 +4,15 @@
 	STHr #00
 	#01 #003c ;pk-st JSR2
 	;ip-open JSR2
-	POP ( done )
+	#00 EQU ?&fswalk-req-blocked
+	( the open went through: send the REQ close )
 	#02 #003c ;pk-st JSR2
 	#00 ;ip-close JSR2
-	POP ( done )
+	#00 EQU ?&fswalk-req-blocked
+	JMP2r
+	&fswalk-req-blocked
+	( the pending send is recorded in the sb (site 1 or 2); the flow
+	  resumes at &sc-req-close or &sc-req-done )
 	JMP2r
 
 ( -- done^ ; receive one read reply on in1 and forward it downstream as
@@ -15,10 +20,9 @@
   reply carried no data. done = 0 when a downstream send blocked (the
   pending park is recorded in the sb); the caller aborts with park 2 )
 @fswalk-forward ( -- )
-	( the RES open reply was already consumed by the REQ recv; clear
-	  the substream open flag and receive the data/close tail )
-	.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
-	#00 STH2r STA
+	( receive the data/close tail of the current RES reply. The
+	  substream open flag at sb+0x1e0 stays as the caller left it: the
+	  fresh path clears it in &ropen, the resumed continuations keep it )
 	&chunks
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&chunks-park
@@ -32,7 +36,6 @@
 		POP ( the flag=2 )
 		!k-freeze
 	&chunks-park
-	#03 #0e DEO
 	#06 ;pk-recv-park-id JSR2
 	&data
 		POP ( the kind )
@@ -40,6 +43,11 @@
 		  so it must live in the SB: sb+0x3d )
 		#003d ;pk-st JSR2
 		.k-jt-ipdata LDZ2 JSR2
+		( [addr*, len^] — stash both in the sb: addr at sb+0x1e8,
+		  len at sb+0x1ea; the stack stays short-aligned across the
+		  substream open )
+		#01ea ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 #01e8 ADD2 STA2
 			( open the substream on the first chunk )
 			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA
 			?&skip-open
@@ -48,18 +56,27 @@
 			#01
 			#03 #003c ;pk-st JSR2
 			;ip-open JSR2
-			POP ( the done^: the send went through or the flow re-runs )
+			#00 EQU ?&fwd-block
+			( the open went through: set the flag )
 				.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
 			#01 STH2r STA
 			&skip-open
-			( [addr*, len^] — forward the chunk )
+			( forward the chunk from the sb stash )
 				#04 #003c ;pk-st JSR2
-			#01
-					;ip-data JSR2
-					POP ( the done^: consumed — the drop below owns the recv'd ip )
-				#003d ;pk-ld JSR2
-			.k-jt-drop LDZ2 JSR2
-			!&chunks
+				.k-jt-state LDZ2 JSR2 #01e8 ADD2 LDA2
+				#01ea ;pk-ld JSR2
+				#01
+						;ip-data JSR2
+						#00 EQU ?&fwd-block
+					( the chunk went through: drop the recv'd ip )
+					#003d ;pk-ld JSR2
+					.k-jt-drop LDZ2 JSR2
+					!&chunks
+		&fwd-block
+			( the pending send is recorded in the sb; the recv'd ip stays
+			  in the sb+0x3d stash for the resumed flow )
+			#00
+			JMP2r
 		&last
 				POP .k-jt-drop LDZ2 JSR2
 			.k-jt-state LDZ2 JSR2 #01e0 ADD2 LDA

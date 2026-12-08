@@ -9,11 +9,7 @@
 
 ~src/k1/fswalk-walk.tal
 @comp-fswalk ( -- )
-	#11 #0e DEO
-	#11 #0e DEO
-	#41 #18 DEO
 	;pk-send-resume JSR2
-	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 the REQ open, 2 the REQ close, 3 the substream open,
 	  4 the chunk send, 5 the substream close, 6 the batch close )
 	#0039 ;pk-ld JSR2 ?&send-cont
@@ -33,40 +29,58 @@
 	POP
 	!&resume-fwd
 	&send-cont
+		#00 #0039 ;pk-st JSR2 ( consume the completion marker )
 		#003c ;pk-ld JSR2
-		DUP #02 EQU ?&sc-req-close
+		DUP #01 EQU ?&sc-req-close
+		DUP #02 EQU ?&sc-req-done
 		DUP #03 EQU ?&sc-sub-open
 		DUP #04 EQU ?&sc-chunk
+		DUP #05 EQU ?&sc-sub-done
 		POP
-		!&sc-close
+		( the batch close succeeded: back to the main loop )
+		!&loop
 	&sc-req-close
 		POP
-		( the REQ open succeeded: send the REQ close )
+		( the REQ open succeeded: send the REQ close, then await the RES )
 		#02 #003c ;pk-st JSR2
 		#00 ;ip-close JSR2
-		POP ( done )
-		JMP2r
+		#00 EQU ?&ab
+		!&lopen-recv
+	&sc-req-done
+		POP
+		( the REQ close succeeded: await the RES open reply )
+		!&lopen-recv
 	&sc-sub-open
 		POP
-		( the substream open succeeded: store the flag, forward the chunk )
+		( the substream open succeeded: store the flag, forward the
+		  chunk from the sb+0x3d stash )
 		.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
 		#01 STH2r STA
 		#04 #003c ;pk-st JSR2
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
 		#01
 		;ip-data JSR2
-		POP ( done )
+		#00 EQU ?&ab
 		#003d ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
-		!fswalk-forward/chunks
+		( continue the chunks loop with a call, so the forward's tail
+		  keeps a return frame )
+		;fswalk-forward JSR2
+		#00 EQU ?&ab
+		!&skip-entry
 	&sc-chunk
 		POP
 		( the chunk send succeeded: drop the recv'd ip, continue the loop )
 		#003d ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
-		!fswalk-forward/chunks
-	&sc-close
-		( the ip-close continuations: the flow resumes past the call )
-		JMP2r
+		;fswalk-forward JSR2
+		#00 EQU ?&ab
+		!&skip-entry
+	&sc-sub-done
+		POP
+		( the substream close succeeded: advance to the next entry )
+		!&skip-entry
 	&fresh
 		POP ( the resume id )
 		!&loop
@@ -286,7 +300,10 @@
 			!k-freeze
 		&ropen
 			POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
-				;fswalk-forward JSR2
+			( a fresh file: clear the substream open flag )
+			.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
+			#00 STH2r STA
+			;fswalk-forward JSR2
 			#00 EQU ?&ab
 			!&skip-entry
 		&skip-entry
