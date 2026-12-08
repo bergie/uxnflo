@@ -640,3 +640,28 @@ count at conn+1 and closed at conn+3 via k-s1 = connBase+c*16 — either
 k-c points at a different conn at that moment, or the k-t port byte is
 not 1. Next session's first probe: log k-t, k-c, k-s1 and the four conn
 bytes (head/count/cap/closed) at the eos-branch JCI.
+
+## The impossible EOS, explained (session continue-3, cont.)
+
+Live capture at the eos branch: cur=0 port=0 conn8 (the IIP conn),
+count=1 cap=1 closed=1. The IIP conns are boot-closed after injection
+by design. Full causal chain:
+
+1. fswalk activation 1: loop recv takes the IIP, config copy, listing
+   REQ send, lopen recv parks (id 3) — correct.
+2. Some later wake resumes fswalk with resume id 1 -> `&resume -> &loop`
+   re-waits on port 0 -> the conn8 EOS (flag=2) arrives.
+3. The &loop dispatches flag=2 to the POISON PILL handler, which
+   k-closes ports 0 AND 1 — including the RES conn.
+4. Every subsequent RES recv (lopen/ropen/ldata) EOSes; pre-fix the
+   lopen-eos POP2r crashed the sched (now fixed, but the EOS cascade
+   remains).
+
+Design bug: the &loop's flag=2 branch conflates two things — the
+boot-closed IIP conn's normal EOS and the explicit poison pill. The
+pill must only fire on an explicit kind-2 IP (currently that case falls
+to `POP POP !k-freeze`). Fix direction for next session: the &loop EOS
+should be a quiet no-more-IIPs continuation (proceed without re-waiting;
+the IIP phase is once-only), and the explicit kind-2 IP should run the
+pill's close+done sequence. Also identify which path produced the
+resume-id-1 wake (candidate: a wake registered on conn8 at boot).
