@@ -18,6 +18,7 @@
 	#0039 ;pk-ld ?&send-cont
 	#0038 ;pk-ld
 	DUP #03 EQU ?&resume-ropen
+	DUP #07 EQU ?&resume
 	DUP #04 EQU ?&resume-rd
 	#01 EQU ?&resume
 &loop

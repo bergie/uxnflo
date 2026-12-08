@@ -1354,3 +1354,23 @@ the arena-full path exercised.
 Remaining: the wait-arena resume path (the sched's park-arena + the
 component's id38=3 resume), and the flow's convergence through the
 listing's 12 entries.
+
+## Fall-through markers decoded; wait-arena resume id 7 added (session end)
+
+Corrected marker semantics: a marker placed between `DUP #NN EQU ?&label`
+and the NEXT test is a FALL-THROUGH indicator (it fires when the test
+does NOT branch). With that understanding the fswalk's entry trace
+(Af r l c o F E B) reads: the entry ran once; the id38 test chain
+fell through the fresh/resume/lopen/ldata/ropen tests (they didn't
+branch!) and landed in the resume-fwd path, then the entry loop and the
+entry-body — meaning the id38 was something unexpected (the fall-
+throughs firing = the values don't match any test).
+
+Added: the wait-arena resume id 7 (was 3, which collides with the
+fswalk's lopen resume id); the components' entries now dispatch id38=7
+to &resume (re-run the flow from the current sb state, which handles
+both the create-success and the send-retry cases).
+
+Remaining: the id38 values at the fswalk's re-entries need pinning
+down; the leak sites are in the components' flows (the afterruns see
+0,1,2,3,8,9,16 bytes accumulating).

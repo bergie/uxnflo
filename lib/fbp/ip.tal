@@ -43,9 +43,12 @@
 		#01
 		JMP2r
 	&o-arena
-		( the arena full: park code 3, resume id 3 )
+		( the arena full: park code 3, resume id 7 — the component's
+		  entry dispatches on the id38 and re-runs the flow from the
+		  current sb state, which is exactly what the fresh path does
+		  when the create now succeeds )
 		POP
-		#03 #0038 ;pk-st
+		#07 #0038 ;pk-st
 		#03
 		POP2r JMP2r
 
@@ -83,7 +86,7 @@
 		JMP2r
 	&d-arena
 		POP
-		#03 #0038 ;pk-st
+		#07 #0038 ;pk-st
 		#03
 		POP2r JMP2r
 
@@ -110,6 +113,6 @@
 		JMP2r
 	&c-arena
 		POP
-		#03 #0038 ;pk-st
+		#07 #0038 ;pk-st
 		#03
 		POP2r JMP2r
