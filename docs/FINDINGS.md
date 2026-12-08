@@ -1088,3 +1088,34 @@ identify call targets — identify calls pre-exec only.
 Next session: trace the mdparse's line-body/f-id path (the field
 slots' build), then the field emission. After that: the idxwrite's row
 appends, the file2's write round-trip, and the golden comparison.
+
+## mdparse parse-phase findings (session end)
+
+The mdparse reaches &data (D) and fm-cont (M) — the md chunk arrives
+via the fwd stream correctly (conn2's items flow in and drain; the RES
+replies are [open, data, close] with correct lengths). The field
+handlers run (f-id/f-status/f-due/f-priority/f-title all fire), the
+batch close (task-close) fires, but the field slots are EMPTY at
+task-close time (dumped: f0..f4 all empty, mask=0). The warn branch
+fires on 3 of 5 entries (invalid status) because the status slot is
+empty. So the field values are being copied somewhere other than the
+slots — md-copy-until's dst at one observed call was 0xc9bd (not an
+sb-relative slot) with src=0 and the payload-end (k-s4) 0, i.e. the
+args are coming through corrupted. The parse's stack at the mcu call
+carried 21 bytes of garbage.
+
+Two candidate causes to test next: (a) the &data ipdata path's stack
+balance (the D/STH bookkeeping between the recv result and the parse),
+(b) the md-parse state-cell usage colliding with the park cells
+(sb+0x38-0x3f). The park cells are at sb+0x38-0x3f and the field slot
+0 = sb+0x0000 — md-emit-field slot 0 IS the park area, so any store
+there clobbers id38/id39/parked-conn. THIS COLLISION IS ALMOST
+CERTAINLY THE BUG: the mdparse's field slot 0x0000 (the id field) is
+the same memory as the park cells sb+0x38-0x3f!
+
+Fix for next session: relocate the mdparse's field slots above the
+park cells (e.g. slot 0 = sb+0x0100) or remap md-emit-field's slot
+offsets. Then re-verify: the fields stored, the status check passing,
+the emission (st-ok) running, conn3 flowing, the tsvrow's rows, the
+sort's emits, the idxwrite's appends, the file2's write, and the
+golden match.
