@@ -1140,3 +1140,34 @@ in an earlier dump for a RES reply chunk — the file-svc's rp-c-small
 fix should have corrected that; re-verify with the correct arena
 pointer, which is k-p-arena = zp 0x4b, NOT 0x75 — earlier probes read
 the wrong cell).
+
+## Entry-loop progress and the RES close-bracket gap (session cont.)
+
+After fixing the mdparse &data's STH-ipdata bug (same class as the
+others), the pipeline now processes ENTRIES: the marker trace showed
+R(abd)R P abd R P abd — the listing request, then per-entry REQs with
+RES replies and parses. The fswalk's flow: entries' REQs fire, parses
+run, field handlers fire.
+
+Current blocker: the RES replies are [open, data] WITHOUT the close
+bracket. The file-svc's rp-close never executes. The close-bracket slot
+(kind=3) is created (slot4, owner=254 in-flight) but never lands in a
+conn. The flow-reply's piece dispatch trace shows the reply cycling
+through the piece tests repeatedly without reaching the close handler,
+and the run ends in the arena leak-check freeze (the fswalk holds a
+kind=1/len=1 slot undropped, plus the in-flight kind=3).
+
+Also observed: the fswalk's activation stack grows (the afterrun sees
+0/1/2/3/8/9/16 bytes across successive parks) — each component
+activation leaks bytes into the shared WST, which then corrupts the
+park-code reads and spins the sched's afterrun into a live-lock
+(the park-recv dispatching repeatedly).
+
+Next session's two targets: (1) the file-svc flow-reply's piece
+dispatch — why the piece cell never reaches 3 (the close) after the
+data chunk sends; suspect the rp-sent path's next-piece store or the
+pk-st ABI mismatch flagged by stacklint (val^ off^ declared but the
+off is a 2-byte push at every call site: '#01 #0038 pk-st' pushes 3
+bytes for a 2-byte ABI — VERIFY this is consistent everywhere).
+(2) the per-activation WST leak: hook one component's whole activation
+(pc range + wstP delta) to find the leaking routine.

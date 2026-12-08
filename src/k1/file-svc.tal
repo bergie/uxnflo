@@ -156,7 +156,7 @@
 		!&rp-close
 		( after a piece sends, the next piece comes from sb+0x83 )
 		&rp-sent
-			#0083 pk-ld #0082 pk-st
+				#0083 pk-ld #0082 pk-st
 			!&flow-reply
 		&rp-open
 				POP ( the piece )
