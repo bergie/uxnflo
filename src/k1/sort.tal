@@ -108,11 +108,11 @@
 ~src/k1/sortcmp.tal
 
 @comp-sort ( -- )
-	;pk-send-resume
+	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 a row send, 2 the batch close )
-	#0039 ;pk-ld ?&send-cont
-	#0038 ;pk-ld
+	#0039 ;pk-ld JSR2 ?&send-cont
+	#0038 ;pk-ld JSR2
 	DUP #01 EQU ?&resume
 	DUP #07 EQU ?&resume
 	POP
@@ -133,11 +133,11 @@
 		!&teardown
 	&park
 			POP ( the flag=0: the conn follows )
-		;pk-recv-park
+		;pk-recv-park JSR2
 	&resume
 		!&loop
 	&send-cont
-		#003c ;pk-ld
+		#003c ;pk-ld JSR2
 		DUP #01 EQU ?&emit-cont
 		POP
 		!&close-cont

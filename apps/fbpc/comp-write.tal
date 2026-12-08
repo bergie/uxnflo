@@ -17,7 +17,7 @@
 	( resume: sb+0x38 id 1 = the loop recv, 2 = the path recv — the
 	  internal streams run with burst-sized caps, so the only real
 	  block is the compiler-internal wait )
-	#0038 ;pk-ld
+	#0038 ;pk-ld JSR2
 	DUP #01 EQU ?&resume
 	DUP #02 EQU ?&resume
 	POP

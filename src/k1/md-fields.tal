@@ -129,15 +129,15 @@
 				( emit the five fields in index order, then a close. Before
 			  each send the continuation site goes to sb+0x3c: the next
 			  field (1-5), 6 the close, 7 the loop after the close )
-			#01 #003c ;pk-st
+			#01 #003c ;pk-st JSR2
 			#0100 ;md-emit-field JSR2
 			#00 EQU ?&ab
 		&fcont
-			#003c ;pk-ld
+			#003c ;pk-ld JSR2
 			DUP #06 GTH ?&f-loop
 			DUP #05 LTH ?&f-emit
 			( site 6: the close )
-			POP #06 #003c ;pk-st
+			POP #06 #003c ;pk-st JSR2
 			#00 ;ip-close JSR2
 			#00 EQU ?&ab
 		&close-cont

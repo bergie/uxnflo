@@ -81,17 +81,17 @@
 			( emit idx[n] for n = 0..count-1 in sorted order;
 			  the emit counter lives in the cell sb+0x3f4 so a send
 			  park survives the activation boundary )
-			#00 #03f4 ;pk-st
+			#00 #03f4 ;pk-st JSR2
 			&emit
-				#03f4 ;pk-ld
+				#03f4 ;pk-ld JSR2
 				DUP .k-jt-state LDZ2 JSR2 LDA LTH ?&emitb
 				POP !&edone
 			&emit-cont
-				#03f4 ;pk-ld INC #03f4 ;pk-st
+				#03f4 ;pk-ld JSR2 INC #03f4 ;pk-st JSR2
 				!&emit
 			&emitb
 				( idx[n] as a short; get row ptr )
-				#03f4 ;pk-ld #00 SWP
+				#03f4 ;pk-ld JSR2 #00 SWP
 				.k-jt-state LDZ2 JSR2 #03d0 ADD2
 				ADD2 LDA
 				( row idx as a short; get row ptr )
@@ -103,7 +103,7 @@
 				INC2 INC2
 				STH2r
 				SWP
-				#01 #003c ;pk-st
+				#01 #003c ;pk-st JSR2
 				;ip-data JSR2
 				#00 EQU ?&ab
 				!&emit-cont
@@ -115,7 +115,7 @@
 				STA
 				( batch marker: close bracket on the index stream,
 				  same port the data rows go out )
-				#02 #003c ;pk-st
+				#02 #003c ;pk-st JSR2
 				#00 ;ip-close JSR2
 				#00 EQU ?&ab
 				!&close-cont

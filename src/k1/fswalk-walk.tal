@@ -30,8 +30,7 @@
 		POP ( the flag=2 )
 		!k-freeze
 	&chunks-park
-		POP
-			POP ( the flag=0: the conn follows )
+	#03 #0e DEO
 	#06 ;pk-recv-park-id JSR2
 	&data
 		POP ( the kind )

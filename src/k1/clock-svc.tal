@@ -7,8 +7,8 @@
   sb+0x90..0x95. )
 
 @comp-clock ( -- )
-	;pk-send-resume
-	#0038 ;pk-ld #01 EQU ?&resume
+	;pk-send-resume JSR2
+	#0038 ;pk-ld JSR2 #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
@@ -23,7 +23,7 @@
 		#00 JMP2r ( park 0: done )
 	&park
 			POP ( the flag=0: the conn follows )
-		;pk-recv-park
+		;pk-recv-park JSR2
 	&resume
 		!&loop
 	&req

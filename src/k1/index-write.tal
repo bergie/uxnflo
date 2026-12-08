@@ -11,12 +11,12 @@
   stack immediately; the working stack stays short-aligned. )
 
 @comp-idxwrite ( -- )
-	;pk-send-resume
+	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the REQ open, 2 a data chunk,
 	  3 the REQ close )
-	#0039 ;pk-ld ?&send-cont
-	#0038 ;pk-ld
+	#0039 ;pk-ld JSR2 ?&send-cont
+	#0038 ;pk-ld JSR2
 	DUP #03 EQU ?&resume-ropen
 	DUP #07 EQU ?&resume
 	DUP #04 EQU ?&resume-rd
@@ -46,7 +46,7 @@
 		POP ( the resume id )
 		!&loop
 &send-cont
-	#003c ;pk-ld
+	#003c ;pk-ld JSR2
 	DUP #01 EQU ?&open-done
 	DUP #02 EQU ?&chunk-cont
 	POP
@@ -118,7 +118,7 @@
 		;s-copy JSR2
 		POP2
 		( open the REQ on out0: label = 03 NUL index.tsv NUL, len = 12 )
-		#01 #003c ;pk-st
+		#01 #003c ;pk-st JSR2
 		.k-jt-state LDZ2 JSR2 #0390 ADD2
 		#0c
 		#00
@@ -143,7 +143,7 @@
 		&small
 		&havenn
 			( [n*] )
-			#02 #003c ;pk-st
+			#02 #003c ;pk-st JSR2
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 STA2
 			( src = sb + off )
 			.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
@@ -162,7 +162,7 @@
 			SUB2 SWP2 STA2
 			!&chunks
 		&chunks-done
-			#03 #003c ;pk-st
+			#03 #003c ;pk-st JSR2
 			#00 ;ip-close JSR2
 			#00 EQU ?&ab
 			( the REQ stream stays open across rebuilds; drain the reply )

@@ -38,15 +38,15 @@
 	.k-jt-state LDZ2 JSR2 #0087 ADD2 STA
 	( the continuation: a retried send just completed — the reply
 	  piece advances to the stored next piece )
-	#0039 ;pk-ld ?&phase-adv
-	#0086 ;pk-ld
+	#0039 ;pk-ld JSR2 ?&phase-adv
+	#0086 ;pk-ld JSR2
 	DUP #00 EQU ?&fresh
 	DUP #01 EQU ?&flow-drain
 	POP
 	!&flow-reply
 	&phase-adv
-		#0083 ;pk-ld #0082 ;pk-st
-		#00 #0039 ;pk-st
+		#0083 ;pk-ld JSR2 #0082 ;pk-st JSR2
+		#00 #0039 ;pk-st JSR2
 		!&flow-reply
 	&fresh
 		POP ( the flow phase )
@@ -61,8 +61,8 @@
 		!k-freeze
 	&fresh-park
 			POP ( the flag=0: the conn follows )
-			#03f0 ;pk-st
-		#01 #0038 ;pk-st
+			#03f0 ;pk-st JSR2
+		#01 #0038 ;pk-st JSR2
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
 		#02
@@ -89,7 +89,7 @@
 		.k-jt-drop LDZ2 JSR2
 		( drain the rest of the request: data chunks accumulate, close ends )
 		( length = 0 at sb+0x80 ; the flow phase = the drain )
-		#01 #0086 ;pk-st
+		#01 #0086 ;pk-st JSR2
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 STH2
 		#0000 STH2r STA2
 		!&drain-body
@@ -107,8 +107,8 @@
 		!k-freeze
 	&drain-park
 			POP ( the flag=0: the conn follows )
-			#03f0 ;pk-st
-		#01 #0038 ;pk-st
+			#03f0 ;pk-st JSR2
+		#01 #0038 ;pk-st JSR2
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
 		#02
@@ -119,9 +119,9 @@
 	&drain-close
 		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
 		( the flow phase = the reply ; the first piece = the open )
-		#02 #0086 ;pk-st
-		#00 #0082 ;pk-st
-		#00 #0083 ;pk-st
+		#02 #0086 ;pk-st JSR2
+		#00 #0082 ;pk-st JSR2
+		#00 #0083 ;pk-st JSR2
 		!&flow-reply
 	&drain-data
 		POP ( the kind )
@@ -146,7 +146,7 @@
 		!&drain-body
 	&flow-reply
 		( send the piece at sb+0x82 )
-		#0082 ;pk-ld
+		#0082 ;pk-ld JSR2
 		DUP #00 EQU ?&rp-open
 		DUP #01 EQU ?&rp-chunks
 		DUP #02 EQU ?&rp-chunk2
@@ -155,7 +155,7 @@
 		!&rp-close
 		( after a piece sends, the next piece comes from sb+0x83 )
 		&rp-sent
-				#0083 ;pk-ld #0082 ;pk-st
+				#0083 ;pk-ld JSR2 #0082 ;pk-st JSR2
 			!&flow-reply
 		&rp-open
 				POP ( the piece )
@@ -164,8 +164,8 @@
 			DUP #03 EQU ?&rp-w-open
 			POP
 			( the read reply: the fd read + the open bracket )
-			#0087 ;pk-ld #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
-			#0087 ;pk-ld #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2 #0180 ;fd-read JSR2
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2 #0180 ;fd-read JSR2
 			( store the got short at sb+0x80 )
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 STA2
 			.k-jt-state LDZ2 JSR2 LDA ;file-svc-open JSR2
@@ -174,24 +174,24 @@
 			  the got is a SHORT: read both bytes )
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 			DUP2 #0000 EQU2 ?&rp-o-none
-			POP2 #01 #0083 ;pk-st
+			POP2 #01 #0083 ;pk-st JSR2
 			!&rp-sent
 			&rp-o-none
-				POP2 #03 #0083 ;pk-st
+				POP2 #03 #0083 ;pk-st JSR2
 				!&rp-sent
 		&rp-w-open
 				POP ( the op )
 			( clear append so the first write replaces the file )
-			#0087 ;pk-ld #07 ADD #00 SWP DEO
-			#0087 ;pk-ld #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
-			#0087 ;pk-ld #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2
+			#0087 ;pk-ld JSR2 #07 ADD #00 SWP DEO
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 			;fd-write JSR2
 			POP2 ( the got: the flush below reports the real success )
 			( flush: re-write the name, which closes and flushes )
-			#0087 ;pk-ld #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
 			( the next piece = the write data )
-			#04 #0083 ;pk-st
+			#04 #0083 ;pk-st JSR2
 			#03 ;file-svc-open JSR2
 			#00 EQU ?&rp-block
 			!&rp-sent
@@ -207,20 +207,20 @@
 			.k-jt-state LDZ2 JSR2 #0100 ADD2 #00ff #00 ;ip-data JSR2
 			#00 EQU ?&rp-block
 			( the next piece = the rest chunk )
-			#02 #0083 ;pk-st
+			#02 #0083 ;pk-st JSR2
 			!&rp-sent
 			&rp-c-none
-				POP2 #03 #0083 ;pk-st
+				POP2 #03 #0083 ;pk-st JSR2
 				!&rp-sent
 			&rp-c-small
 				POP2
 				.k-jt-state LDZ2 JSR2 #0100 ADD2
 				( the got is a short; the chunk len is its low byte )
-				#0081 ;pk-ld
+				#0081 ;pk-ld JSR2
 				#00
 				;ip-data JSR2
 				#00 EQU ?&rp-block
-				#03 #0083 ;pk-st
+				#03 #0083 ;pk-st JSR2
 				!&rp-sent
 		&rp-chunk2
 			POP ( the piece )
@@ -230,7 +230,7 @@
 			#00
 			;ip-data JSR2
 			#00 EQU ?&rp-block
-			#03 #0083 ;pk-st
+			#03 #0083 ;pk-st JSR2
 			!&rp-sent
 		&rp-wdata
 				POP ( the piece )
@@ -238,14 +238,14 @@
 			#01 #00
 			;ip-data JSR2
 			#00 EQU ?&rp-block
-			#03 #0083 ;pk-st
+			#03 #0083 ;pk-st JSR2
 			!&rp-sent
 		&rp-close
 				;file-svc-close JSR2
 			#00 EQU ?&rp-block
 			( the reply done: the flow idle )
-			#00 #0086 ;pk-st
-			#00 #0082 ;pk-st
+			#00 #0086 ;pk-st JSR2
+			#00 #0082 ;pk-st JSR2
 			#00
 			JMP2r
 		&rp-block
@@ -254,8 +254,8 @@
 
 ( -- ; File 1 boundary: serve requests until the REQ stream closes )
 @file1-svc ( -- )
-	;pk-send-resume
-	#0039 ;pk-ld ?&cont
+	;pk-send-resume JSR2
+	#0039 ;pk-ld JSR2 ?&cont
 	&loop
 		#a0 ;file-svc-cycle JSR2
 		DUP #02 EQU ?&parked
@@ -273,8 +273,8 @@
 
 ( -- ; File 2 boundary: serve requests until the REQ stream closes )
 @file2-svc ( -- )
-	;pk-send-resume
-	#0039 ;pk-ld ?&cont
+	;pk-send-resume JSR2
+	#0039 ;pk-ld JSR2 ?&cont
 	&loop
 		#b0 ;file-svc-cycle JSR2
 		DUP #02 EQU ?&parked

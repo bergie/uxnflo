@@ -25,7 +25,7 @@
 	POP POP !k-freeze
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -60,7 +60,7 @@
 ( s3: the clock request send on out1 )
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -94,7 +94,7 @@
 ( s5: the toggle path build + the scope send on out2 )
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -137,7 +137,7 @@
 ( s9: the trigger send on out0 )
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -160,7 +160,7 @@
 ( s11: the clock request send on out1 )
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -186,7 +186,7 @@
 ( s13: the quickadd scope send on out3 )
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -244,7 +244,7 @@
 ( s19: the trigger send on out0 )
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -267,7 +267,7 @@
 ( s21: the poison pills: close every mapped out-port, done )
 	&c-park
 			POP ( the flag=0: the conn follows )
-			#0039 ;pk-ld ;pk-recv-park-id JSR2
+			#0039 ;pk-ld JSR2 ;pk-recv-park-id JSR2
 	&c-eos
 		POP ( the flag=2 )
 		!k-freeze
@@ -302,7 +302,7 @@
   wires out0 only, the action graph wires out0..out3. )
 @comp-counter ( -- )
 	( the table pick, once: sb+0x3f marks it )
-	#003f ;pk-ld ?&have
+	#003f ;pk-ld JSR2 ?&have
 	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
 	#04 LTH ?&bare-table
 	;cnt-steps-full .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
@@ -310,13 +310,13 @@
 	&bare-table
 	;cnt-steps-bare .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
 	&have
-	#01 #003f ;pk-st
+	#01 #003f ;pk-st JSR2
 	( the dispatch: table[step] and a tail-jump into the step )
 !cnt-next
 
 @cnt-next
 	.k-jt-state LDZ2 JSR2 #003d ADD2 LDA2
-	#0039 ;pk-ld #00 SWP #0002 MUL2
+	#0039 ;pk-ld JSR2 #00 SWP #0002 MUL2
 	ADD2 LDA2
 	JMP2
 

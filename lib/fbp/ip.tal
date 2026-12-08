@@ -12,12 +12,12 @@
 
 ( label* len^ port^ -- done^ ; send an open bracket carrying the label )
 @ip-open ( label* len^ port^ -- done^ )
-	#003b ;pk-st
+	#003b ;pk-st JSR2
 	#02 #05
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&o-arena
-	#003a ;pk-st
-	#003a ;pk-ld
+	#003a ;pk-st JSR2
+	#003a ;pk-ld JSR2
 	#00 SWP
 	#0104 MUL2
 	.k-p-arena LDZ2 ADD2
@@ -28,14 +28,14 @@
 	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	#003a ;pk-ld
-	#003b ;pk-ld
+	#003a ;pk-ld JSR2
+	#003b ;pk-ld JSR2
 	.k-jt-send LDZ2 JSR2
 	DUP ?&o-sent
 	POP
 	( blocked: park the conn for the sched's wait-send, resume id 2 )
-	#03f0 ;pk-st
-	#02 #0038 ;pk-st
+	#03f0 ;pk-st JSR2
+	#02 #0038 ;pk-st JSR2
 	#00
 	JMP2r
 	&o-sent
@@ -48,18 +48,18 @@
 		  current sb state, which is exactly what the fresh path does
 		  when the create now succeeds )
 		POP
-		#07 #0038 ;pk-st
+		#07 #0038 ;pk-st JSR2
 		#03
 		POP2r JMP2r
 
 ( src* len^ port^ -- done^ ; send a data IP carrying len bytes copied from src )
 @ip-data ( src* len^ port^ -- done^ )
-	#003b ;pk-st
+	#003b ;pk-st JSR2
 	#01 #04
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&d-arena
-	#003a ;pk-st
-	#003a ;pk-ld
+	#003a ;pk-st JSR2
+	#003a ;pk-ld JSR2
 	#00 SWP
 	#0104 MUL2
 	.k-p-arena LDZ2 ADD2
@@ -70,14 +70,14 @@
 	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	#003a ;pk-ld
-	#003b ;pk-ld
+	#003a ;pk-ld JSR2
+	#003b ;pk-ld JSR2
 	.k-jt-send LDZ2 JSR2
 	DUP ?&d-sent
 	POP
 	( blocked: park the conn for the sched's wait-send, resume id 2 )
-	#03f0 ;pk-st
-	#02 #0038 ;pk-st
+	#03f0 ;pk-st JSR2
+	#02 #0038 ;pk-st JSR2
 	#00
 	JMP2r
 	&d-sent
@@ -86,25 +86,25 @@
 		JMP2r
 	&d-arena
 		POP
-		#07 #0038 ;pk-st
+		#07 #0038 ;pk-st JSR2
 		#03
 		POP2r JMP2r
 
 ( port^ -- done^ ; send a close bracket with an empty label )
 @ip-close ( port^ -- done^ )
-	#003b ;pk-st
+	#003b ;pk-st JSR2
 	#00 #03 #05
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&c-arena
-	#003a ;pk-st
-	#003a ;pk-ld
-	#003b ;pk-ld
+	#003a ;pk-st JSR2
+	#003a ;pk-ld JSR2
+	#003b ;pk-ld JSR2
 	.k-jt-send LDZ2 JSR2
 	DUP ?&c-sent
 	POP
 	( blocked: park the conn for the sched's wait-send, resume id 2 )
-	#03f0 ;pk-st
-	#02 #0038 ;pk-st
+	#03f0 ;pk-st JSR2
+	#02 #0038 ;pk-st JSR2
 	#00
 	JMP2r
 	&c-sent
@@ -113,6 +113,6 @@
 		JMP2r
 	&c-arena
 		POP
-		#07 #0038 ;pk-st
+		#07 #0038 ;pk-st JSR2
 		#03
 		POP2r JMP2r
