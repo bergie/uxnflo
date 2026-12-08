@@ -1328,3 +1328,29 @@ the park/freeze cascade begins.
 
 Next session: trace the ip-close's create call's return handling —
 the create returning 0xff (full) is not being checked before use.
+
+## Bare-word calls fixed; arena-full parking added (session end)
+
+THE major bug found and fixed this session: components calling the
+pk-* helpers as bare words (e.g. `pk-send-resume` without the JSI call
+prefix). In uxntal a bare label pushes its ADDRESS as a 2-byte literal
+— the call never happens and the address bytes leak onto the stack.
+This explains the per-activation WST leaks (+1/+3/+4 across the
+components) that corrupted the sched's park-code reads and live-locked
+the afterrun. Fixed across 18 files with the `;` prefix.
+
+Second fix: the ip helpers (ip-open/ip-data/ip-close) never checked the
+create's full return (0xff) — the arena-full case now parks with
+wait-arena (resume id 3, park code 3) instead of treating 0xff as a
+slot index and cascading into a freeze.
+
+Verified with stock uxncli's stderr stack dumps (the correct marker
+form `#NN #0e DEO` prints the live WST/RST): the dispatch JSR2s fire to
+the correct component entries, the park helper's RST frames show
+k-post/afterrun/park-call correctly, and the flow reaches the first
+fswalk activation. The flow now halts cleanly after ~1 dispatch with
+the arena-full path exercised.
+
+Remaining: the wait-arena resume path (the sched's park-arena + the
+component's id38=3 resume), and the flow's convergence through the
+listing's 12 entries.

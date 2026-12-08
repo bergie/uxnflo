@@ -15,6 +15,7 @@
 	#003b ;pk-st
 	#02 #05
 	.k-jt-create LDZ2 JSR2
+	DUP #ff EQU ?&o-arena
 	#003a ;pk-st
 	#003a ;pk-ld
 	#00 SWP
@@ -41,12 +42,19 @@
 		POP
 		#01
 		JMP2r
+	&o-arena
+		( the arena full: park code 3, resume id 3 )
+		POP
+		#03 #0038 ;pk-st
+		#03
+		POP2r JMP2r
 
 ( src* len^ port^ -- done^ ; send a data IP carrying len bytes copied from src )
 @ip-data ( src* len^ port^ -- done^ )
 	#003b ;pk-st
 	#01 #04
 	.k-jt-create LDZ2 JSR2
+	DUP #ff EQU ?&d-arena
 	#003a ;pk-st
 	#003a ;pk-ld
 	#00 SWP
@@ -73,12 +81,18 @@
 		POP
 		#01
 		JMP2r
+	&d-arena
+		POP
+		#03 #0038 ;pk-st
+		#03
+		POP2r JMP2r
 
 ( port^ -- done^ ; send a close bracket with an empty label )
 @ip-close ( port^ -- done^ )
 	#003b ;pk-st
 	#00 #03 #05
 	.k-jt-create LDZ2 JSR2
+	DUP #ff EQU ?&c-arena
 	#003a ;pk-st
 	#003a ;pk-ld
 	#003b ;pk-ld
@@ -94,3 +108,8 @@
 		POP
 		#01
 		JMP2r
+	&c-arena
+		POP
+		#03 #0038 ;pk-st
+		#03
+		POP2r JMP2r
