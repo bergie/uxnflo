@@ -980,3 +980,19 @@ Remaining issues at run end (all nodes parked, no freeze):
   The file2's reply-phase sends on conn7 are the next thing to trace —
   whether they happen, and whether the idxwrite's RES drain consumes
   them, is what stands between here and all-done + golden match.
+
+## rp-w-open got leak fixed; drain POP underflow is the frontier (continue-7 end)
+
+Fixed: rp-w-open's fd-write got-short was never popped (+2 junk bytes
+per write activation). The run now faults STRICTLY: WST_UNDERFLOW at
+file-svc-cycle/flow-drain's first `POP ( the flow phase )` (0x2a0a) —
+someone enters the drain with an EMPTY stack. The cycle's own dispatch
+chain is balanced on paper ([flow] -> tests -> POP), so the empty-stack
+entry comes from another path. Next session: hook the flow-drain entry
+and walk back to find which jump landed there with wstP=0 (suspects:
+phase-adv fall-through shapes, or the rp-sent loop re-entering the
+drain after the piece machine consumed the stack).
+
+Progress metric: k1 faults moved 9229 (garbage crash) -> 13402 ->
+16220 -> 122655 (strict, symbolized protocol fault). k0/kpoll/lib
+still PASS leaks=0.

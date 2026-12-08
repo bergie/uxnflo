@@ -186,6 +186,7 @@
 			#0087 pk-ld #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2
 			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 			;fd-write JSR2
+			POP2 ( the got: the flush below reports the real success )
 			( flush: re-write the name, which closes and flushes )
 			#0087 pk-ld #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
 			( the next piece = the write data )
