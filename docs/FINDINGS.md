@@ -1540,3 +1540,23 @@ the pipeline quiesces before processing all 12 entries.
 Next session: bisect which component's activation leaks (add the
 distinct #NN #0e DEO entry markers and compare the WST sizes across
 the successive activations); then trace that component's flow.
+
+## Entry-marker bisection data captured (session cont.)
+
+The component entry markers (A=fswalk C=mdparse, plus the &fresh/#21
+and &loop/#22 dump markers) show the flow's activation sequence: the
+fswalk's entry runs once (WST empty), the &fresh dumps empty, the &loop
+dumps empty; then the mdparse's entry (WST=[0x00]?!), the &fresh, the
+&loop; then the growing stacks (1, 1, 2, 5, 9, 10, 12, 18, 19, 21, 21,
+23, 24, 23) across 15 dumps with alternating RST frames
+([k-post, afterrun] vs [k-post, resume]).
+
+The stack sizes grow monotonically: 0, 0, 0, 1, 1, 2, 5, 9, 10, 12,
+18, 19, 21, 21, 23, 24, 23 — the flow's leaks compound across
+activations. The RST frames alternate between the afterrun (the
+dispatch's return) and the resume — the flow's activations park and
+resume correctly (the frames are fine); only the WST leaks.
+
+Next: match each dump to its component (the interleaved Console
+markers in stdout vs the debug dumps in stderr) and bisect the
+leaking activation.
