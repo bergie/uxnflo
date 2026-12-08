@@ -74,7 +74,7 @@
 					( blk-recv[conn] = pid )
 					.k-cpcb LDZ2 INC2 INC2 INC2 LDA
 					#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 #0004 ADD2
-					.k-cur LDZ SWP STA
+					STH2 .k-cur LDZ STH2r STA
 					POP ( the conn: consumed into wait-conn + the registration )
 					#03 .k-cpcb LDZ2 INC2 INC2 STA
 					( trace: recv park )
@@ -86,7 +86,7 @@
 					.k-cpcb LDZ2 INC2 INC2 INC2 STA
 					.k-cpcb LDZ2 INC2 INC2 INC2 LDA
 					#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 #0005 ADD2
-					.k-cur LDZ SWP STA
+					STH2 .k-cur LDZ STH2r STA
 					POP ( the conn )
 					#02 .k-cpcb LDZ2 INC2 INC2 STA
 					#31 ;k-trace JSR2
