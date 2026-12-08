@@ -113,6 +113,9 @@
 			&dw
 			#01 .k-jt-recv LDZ2 JSR2
 			DUP #00 EQU ?&dw-park
+			DUP #02 EQU ?&dw-eos
+			POP ( the flag=1: [kind, ip] )
+			SWP
 			DUP #02 EQU ?&sig
 			POP POP
 			;d-e-form ;drive-fail JSR2
@@ -121,6 +124,9 @@
 				#03f0 pk-st
 				#09 #0038 pk-st
 				#01 JMP2r ( park 1: wait-recv; the resume id 9 dispatches )
+			&dw-eos
+				POP ( the flag=2: the done conn closed — unexpected )
+				;d-e-form ;drive-fail JSR2
 			&resume-dw
 				!&dw
 			&sig
