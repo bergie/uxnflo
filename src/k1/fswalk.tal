@@ -10,6 +10,7 @@
 ~src/k1/fswalk-walk.tal
 @comp-fswalk ( -- )
 	;pk-send-resume JSR2
+	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 the REQ open, 2 the REQ close, 3 the substream open,
 	  4 the chunk send, 5 the substream close, 6 the batch close )
 	#0039 ;pk-ld JSR2 ?&send-cont

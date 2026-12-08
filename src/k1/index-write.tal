@@ -50,8 +50,9 @@
 	#003c ;pk-ld JSR2
 	DUP #01 EQU ?&open-done
 	DUP #02 EQU ?&chunk-cont
+	( completed site 3: the REQ close went out — await the RES data )
 	POP
-	!&resume-rd
+	!&rdata
 	&resume-ropen
 		POP ( the resume id )
 		#00 .k-jt-recv LDZ2 JSR2
