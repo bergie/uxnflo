@@ -30,38 +30,53 @@
 		;k-memcpy JSR2
 		POP2 POP2
 		STHr .k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 
 @cnt-s13 ( -- )
 	.k-jt-state LDZ2 JSR2 #0000 ADD2
 	#03
 	;cnt-send JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s14: the title send on out3 )
 @cnt-s14 ( -- )
 	;qa-title
 	#03
 	;cnt-send JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s15: the due send on out3 )
 @cnt-s15 ( -- )
 	;qa-due
 	#03
 	;cnt-send JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s16: the priority send on out3 )
 @cnt-s16 ( -- )
 	;qa-prio
 	#03
 	;cnt-send JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s17: the timestamp send on out3 )
 @cnt-s17 ( -- )
 	.k-jt-state LDZ2 JSR2 #0020 ADD2
 	#14
 	#03
 	;ip-data JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s18: wait for the quickadd done on in3 )
 @cnt-s18 ( -- )
 	#03 .k-jt-recv LDZ2 JSR2
@@ -80,11 +95,11 @@
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 
 @cnt-s19 ( -- )
 	;cnt-trigger JSR2
-	!cnt-next
+	!cnt-adv
 ( s20: wait for the rebuild-done on in1 )
 @cnt-s20 ( -- )
 	#01 .k-jt-recv LDZ2 JSR2
@@ -103,7 +118,7 @@
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 
 @cnt-s21 ( -- )
 	#00 .k-jt-close LDZ2 JSR2

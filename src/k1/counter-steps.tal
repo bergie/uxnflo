@@ -31,11 +31,11 @@
 		POP2 POP2
 		STHr
 		.k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 ( s1: the trigger send on out0 )
 @cnt-s1 ( -- )
 	;cnt-trigger JSR2
-	!cnt-next
+	!cnt-adv
 ( s2: wait for the rebuild-done open bracket on in1 )
 @cnt-s2 ( -- )
 	#01 .k-jt-recv LDZ2 JSR2
@@ -47,7 +47,7 @@
 	POP POP !k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 ( s3: the clock request send on out1 )
 	&c-park
 			POP ( the flag=0: the conn follows )
@@ -61,7 +61,10 @@
 	#01
 	#01
 	;ip-data JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s4: the clock reply recv on in2: copy to sb+0x20, drop )
 @cnt-s4 ( -- )
 	#02 .k-jt-recv LDZ2 JSR2
@@ -81,7 +84,7 @@
 		;k-memcpy JSR2
 		POP2 POP2
 		STHr .k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 ( s5: the toggle path build + the scope send on out2 )
 	&c-park
 			POP ( the flag=0: the conn follows )
@@ -102,20 +105,29 @@
 	.k-jt-state LDZ2 JSR2 #0000 ADD2
 	#02
 	;cnt-send JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s6: the path-base send on out2 )
 @cnt-s6 ( -- )
 	.k-jt-state LDZ2 JSR2 #0040 ADD2
 	#02
 	;cnt-send JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s7: the timestamp send on out2 )
 @cnt-s7 ( -- )
 	.k-jt-state LDZ2 JSR2 #0020 ADD2
 	#14
 	#02
 	;ip-data JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ( s8: wait for the toggle done on in3 )
 @cnt-s8 ( -- )
 	#03 .k-jt-recv LDZ2 JSR2
@@ -134,11 +146,11 @@
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 
 @cnt-s9 ( -- )
 	;cnt-trigger JSR2
-	!cnt-next
+	!cnt-adv
 ( s10: wait for the rebuild-done on in1 )
 @cnt-s10 ( -- )
 	#01 .k-jt-recv LDZ2 JSR2
@@ -157,12 +169,15 @@
 		!k-freeze
 	&c-take-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
-		!cnt-next
+		!cnt-adv
 
 @cnt-s11 ( -- )
 	.k-jt-state LDZ2 JSR2
 	#01
 	#01
 	;ip-data JSR2
-	!cnt-next
+	?&ok
+	#02 JMP2r
+	&ok
+	!cnt-adv
 ~src/k1/counter-steps2.tal

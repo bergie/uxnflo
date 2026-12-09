@@ -27,22 +27,51 @@
 (  The script adapts to the mapped out-count: the bare rebuild graph
   wires out0 only, the action graph wires out0..out3. )
 @comp-counter ( -- )
-	( the table pick, once: sb+0x3f marks it )
-	#003f ;pk-ld JSR2 ?&have
-	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
-	#04 LTH ?&bare-table
-	;cnt-steps-full .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
-	!&have
-	&bare-table
-	;cnt-steps-bare .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
-	&have
-	#01 #003f ;pk-st JSR2
-	( the dispatch: table[step] and a tail-jump into the step )
-!cnt-next
+	( retry a parked send first: the retry completes the flow and the
+	  3fb marker advances the step )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP POP
+	!k-freeze
+	&fresh
+		POP
+		( the table pick, once: sb+0x3f marks it )
+		#003f ;pk-ld JSR2 ?&have
+		.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
+		#04 LTH ?&bare-table
+		;cnt-steps-full .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
+		!&have
+		&bare-table
+		;cnt-steps-bare .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
+		&have
+		#01 #003f ;pk-st JSR2
+		!cnt-next
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!cnt-next
+	&cont
+		POP
+		( the parked send completed: clear the markers, advance )
+		#00 #03fb ;pk-st JSR2
+		#00 #03fa ;pk-st JSR2
+		!cnt-adv
+
+( -- ; advance the step index, then tail-jump into table[step] )
+@cnt-adv ( -- )
+	#0039 ;pk-ld JSR2 INC
+	#0039 ;pk-st JSR2
+	!cnt-next
 
 @cnt-next
 	.k-jt-state LDZ2 JSR2 #003d ADD2 LDA2
-	#03fb ;pk-ld JSR2 #00 SWP #0002 MUL2
+	#0039 ;pk-ld JSR2 #00 SWP #0002 MUL2
 	ADD2 LDA2
 	JMP2
 
