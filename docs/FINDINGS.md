@@ -1968,3 +1968,50 @@ instrument the idxwrite loop's recv dispatch on upstream and find why
 return frames accumulate (candidates: a take-path tail that jumps
 instead of returning, or the loop re-entering through the entry call
 rather than the resume path).
+
+## Session: latest upstream clone verified good; stock k1 fails via systematic per-activation WST leaks
+
+Maintainer cloned the latest uxncli to ~/projects/uxncli (8cfc77a,
+"Removed unused", after "Static buffers in file device" and "Fix stat
+when using large buffer sizes"). Built for Android (PIE). Verification:
+
+- File device on the latest clone: classic ABI end to end. FILE reads
+  deliver data with a correct success short (32 for a 32-byte read).
+  Directory reads deliver the listing AND success=204. The listing
+  format matches the 79K flavor the harness implements: 4 detail chars,
+  TAB, name, trailing "/" on directories (put_fdir in src/uxncli.c).
+  Earlier "latest upstream dir read broken" readings were probe bugs;
+  retracted.
+- The 80K vs 79K question resolves as: the 2023-02 uxn-src snapshot
+  emits the old space-separated listing; the current uxncli emits the
+  TAB+slash format the harness and fswalk already expect. The fswalk
+  entry parser (5-byte prefix skip, LF scan) is compatible with both.
+
+k1-test on the latest upstream: FAILS — RST overflow. Instrumented
+build (trace ring + k-trace console markers) reproduces on the
+harness identically, which made it mechanically bisectable with new
+tooling (build/probe/zp-watch.mjs — watches the kernel jump table,
+cpcb and arena base for post-boot corruption, reports the first
+offending instruction with pc, symbol, stacks):
+
+- comp-sort/notfirst's stash STA2 (0x3dbc) writes over the kernel jump
+  table (ZP 0x33: the jt-send low byte 0x87 becomes 0xc0; the jt-recv
+  short becomes 0x4081 = inside comp-idxwrite). The working stack at
+  the store holds seven bytes where five are expected: two leaked
+  bytes (05 04) ride along and shift every operand by two.
+- With the jt-recv pointing into comp-idxwrite, the sort's recv calls
+  execute the wrong routine; the scheduler's entry call site appears in
+  the return stack 124 times as 0x403e and the RST overflows.
+- Per-activation leak analysis over the park tracer's event log shows
+  every process leaking: p0 fswalk -1 x12, p1 file-svc -2/-1, p2
+  mdparse -1, p3 tsvrow -1 x6, p4 sort -1/+1, p5 idxwrite -1, p6
+  file-svc -2/-1. The leaks are per-activation deltas between the
+  component entry and its afterrun land, on the same ROM that the
+  vendored harness reports as leak-free — confirming again that the
+  harness masks these.
+
+The leaks predate the marker builds (they show in the instrumented
+ROMs only because there they tip the already-fragile balance into
+faults; the clean build hangs silently on stock instead). Root-cause
+hunt for the per-activation leaks is the next session's mechanical
+work: the delta script and zp-watch are committed and ready.
