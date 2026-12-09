@@ -102,26 +102,24 @@
 	#02cf EQU2
 	STH
 	;t-got ;ix-golden
-	#02cf STH2
+	#0000
 	&cmp
-		STH2kr #0000 EQU2 ?&cmpe
-		( W [got*, gold*]; read both bytes, keeping both pointers )
-		LDAk STH LDAk STHr EQU ?&cmpn
-		POP2 POP2
-		POP2r
-		#00 !&cmpd
+		DUP2 #02cf EQU2 ?&cmpe
+		( W [k*]; R [flag1]. The gold byte goes to the return stack
+		  first, then the got byte, so the EQU compares both fresh )
+		DUP2 ;ix-golden ADD2 LDA STH
+		DUP2 ;t-got ADD2 LDA STHr EQU ?&cmpn
+		POP2 POP2 #00 !&cmpd
 	&cmpn
-		SWP2 INC2 SWP2 INC2
-		STH2r #0001 SUB2 STH2
-		!&cmp
+		INC2 !&cmp
 	&cmpe
-		POP2 POP2
-		POP2r
+		POP2
 		#01
 	&cmpd
 		( flag2 on the working stack, flag1 on the return stack )
 		STHr AND
 		;t-msg-golden tap-ok
+	#0e DEO
 	tap-done
 	JMP2r
 
@@ -189,4 +187,4 @@
 |d400 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
 	=k-pcbs =k-conn =k-arrays =k-arena
-	0000 0000 00 ( no snapshot hook, no trace ring, tracing off )
+	0000 =k-trace-ring 00 ( no snapshot hook; trace ring on, all classes )
