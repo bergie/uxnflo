@@ -373,6 +373,30 @@
           }
         ]
       }
+    },
+    {
+      "name": "uxnflo/add",
+      "path": "lib/fbp/math.tal#comp-add",
+      "type": "elementary",
+      "description": "Adder: sums the trigger number with the latched b number (default 0 when never latched), emitting the wrapping 16-bit sum on out. Emits on each a trigger; closes out when both in-streams have ended.",
+      "signature": {
+        "inports": [
+          {
+            "name": "b",
+            "datatype": "int"
+          },
+          {
+            "name": "a",
+            "datatype": "int"
+          }
+        ],
+        "outports": [
+          {
+            "name": "out",
+            "datatype": "int"
+          }
+        ]
+      }
     }
   ]
 }

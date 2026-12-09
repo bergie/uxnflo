@@ -1,14 +1,20 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( lib/fbp/ip.tal — IP construction helpers for uxnflo components.
   Each helper creates, fills and sends one IP on the given port.
-  The length argument is a BYTE (payloads are at most 255 bytes).
-  Try/park discipline (SPEC 3.9 stock-uxn revision): the helpers return
-  done^ (1 sent, 0 would-block). On a block the created slot byte is
-  parked at sb+0x3a, the port at sb+0x3b, the conn at sb+0x3f0 and the
-  resume id 2 at sb+0x38; the caller propagates the block to its top
-  level, where #02 POP2r JMP2r ends the activation with park code 2.
-  The component entry calls ;pk-send-resume, which re-sends the parked
-  (already-filled) slot on the parked port. )
+  The length argument is a BYTE: payloads are at most 255 bytes.
+  Try/park discipline, SPEC 3.9 stock-uxn revision: the helpers return
+  done^ — 1 sent, 0 would-block. On a block the created slot byte is
+  parked at sb+0x3fc, the port at sb+0x3fd, the conn at sb+0x3f0 and
+  the resume id 2 at sb+0x3fa; the caller propagates the block to its
+  top level, where #02 POP2r JMP2r ends the activation with park code
+  2. The component entry calls ;pk-send-resume, which re-sends the
+  already-filled parked slot on the parked port and sets the
+  continuation marker at sb+0x3fb for the entry's dispatch.
+  An arena-full park ends the activation with park code 3 and resume
+  id 7; the entry re-runs the send flow from the current sb state.
+
+  Number convention, doc 3 the layer-0 library: a number is a fixed
+  2-byte big-endian payload sent with IP type 02 — see ip-num. )
 
 ( label* len^ port^ -- done^ ; send an open bracket carrying the label )
 @ip-open ( label* len^ port^ -- done^ )
@@ -138,6 +144,53 @@
 		#01
 		JMP2r
 	&c-arena
+		POP
+		#07 #03fa ;pk-st JSR2
+		#03
+		POP2r JMP2r
+
+( src* port^ -- done^ ; send a 2-byte big-endian number IP:
+  len 2, kind 1, type 02 (int) — the library's number convention )
+@ip-num ( src* port^ -- done^ )
+	#03fd ;pk-st JSR2
+	#03fc ;pk-ld JSR2 #00 EQU ?&n-ok
+	( a send is already pending: drop the src and return blocked )
+	POP2
+	#00
+	JMP2r
+	&n-ok
+	#02 #01 #02
+	.k-jt-create LDZ2 JSR2
+	DUP #ff EQU ?&n-arena
+	#03fc ;pk-st JSR2
+	#03fc ;pk-ld JSR2
+	#00 SWP
+	#0104 MUL2
+	.k-p-arena LDZ2 ADD2
+	#0004 ADD2
+	STH2
+	STH2r
+	#0002
+	;k-memcpy JSR2
+	POP2 POP2
+	#03fc ;pk-ld JSR2
+	#03fd ;pk-ld JSR2
+	.k-jt-send LDZ2 JSR2
+	DUP ?&n-sent
+	POP
+	( blocked: park the conn for the sched's wait-send, resume id 2 )
+	#03f0 ;pk-st JSR2
+	#02 #03fa ;pk-st JSR2
+	#00
+	JMP2r
+	&n-sent
+		POP
+		( the send went through: clear the pending markers )
+		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
+		#01
+		JMP2r
+	&n-arena
 		POP
 		#07 #03fa ;pk-st JSR2
 		#03

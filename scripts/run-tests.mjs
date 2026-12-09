@@ -25,6 +25,7 @@ const suites = [
   ['test/kpoll-probe.tal', null],
   ['test/sort-probe.tal', null],
   ['test/k1-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k1-test']],
+  ['test/math-add-test.tal', null],
   ['test/k2-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k2-test']],
   ['test/k3-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k3-test']],
   ['apps/slice1/slice1-test.tal', ['apps/slice1/fixtures-reset.sh', 'tmp/ci/slice1-test']],
