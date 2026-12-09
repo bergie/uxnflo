@@ -173,8 +173,8 @@
 	&close-ok
 	.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
 	#01 .k-s1 LDZ2 INC2 INC2 INC2 STA
-	( wake a parked receiver only if nothing is buffered )
-	.k-s1 LDZ2 INC2 LDA ?&done
+	( wake a parked receiver: it resumes with recv-try, drains any
+	  queued IPs, and takes the EOS once the ring runs empty )
 	.k-s1 LDZ2 #0004 ADD2 LDA
 	DUP #ff EQU ?&done
 	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
