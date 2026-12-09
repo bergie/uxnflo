@@ -2055,3 +2055,66 @@ out as the trigger (the harness with unsorted listings still passes).
 Device-semantics audit so far: console, File read/write/list, and
 System/wst|rst DEI all match the harness; the flow divergence point
 on stock is still unidentified.
+
+## Session: stale-golden phantom, golden-compare bug, state-cell overlaps (2026-12-09)
+
+**The stale index.tsv phantom.** `test/fixtures-reset.sh` only removed
+`tasks/`, never the flow's own output `index.tsv`. Every recent k1-test
+"pass" read the stale file left by an earlier (pre-regression) session
+run. The golden-match assertion was therefore never actually exercising
+the flow. Fix: the reset now removes `index.tsv`.
+
+**The golden-compare loop compared the gold byte with itself.** The
+assertion-5 loop used `LDAk STH LDAk STHr EQU`; both LDAk reads only
+touch the top of the pair, so both read the gold pointer's byte. The
+result was always true — the assertion could never fail. Two rewrites
+failed before landing the correct form: an OVR2-based version underflowed
+(the base is pushed fresh each iteration, so OVR2 has only one short) and
+an earlier LDAk/SWP dance left a spare byte per iteration. The working
+form keeps one counter short on the working stack and re-pushes both base
+addresses per iteration, moving the gold byte to the return stack first:
+`DUP2 ;ix-golden ADD2 LDA STH` / `DUP2 ;t-got ADD2 LDA STHr EQU ?&cmpn`.
+Verified in isolation (match→1, mismatch→0) on both VMs before use.
+
+**The fd-read/fd-write "stock DEI2 echo" edit was a misdiagnosis.** The
+working theory said stock 79K's DEI2 high byte bypasses dei handlers and
+returns raw dev[] echo garbage. Empirically disproved with an isolated
+probe (`tmp/fdread-probe.tal`): DEI2 on File/success returns the correct
+short on both VMs (dir listing got=205, file got=204). The `POP #00` edit
+removed the DEI2's low byte, making every read's got 0. The got=0 then
+made file-svc's rp-o-none path fire (empty listing replies) and collapsed
+the pipeline to EOS-only. Reverted in full (lib/fbp/filedev.tal and the
+file-svc read cap back to #0180).
+
+**Systemic: component scratch cells living inside growing buffers.** Each
+component's site/resume scratch cells sat at sb+0x38..0x3c while its data
+buffers grow from sb+1 (sort rows) or sb (index buffer) — the cells were
+*inside* the buffer region. Writes of the site byte (1/2/3) landed in row
+and index text ("imp\x01eller", "C\x02ulk stanchion bases"). Fix: the
+sort's and idxwrite's site cell moved to sb+0x3fe (inside the reserved
+sb tail, outside every buffer). Park cells were already at 0x3fa-0x3fd
+from the previous session; the sort's IP stash at 0x3f6 and the len/addr
+cells at 0x3f2/0x3f4 remain.
+
+**Empty-corpus stalls.** uxn_run/uxn_test invocations on workdirs that
+had not been fixtures-reset produce a flow that reaches quiescence with
+pids parked wait-send/wait-recv on an empty conn (assertions 2/4 fail).
+Not a kernel bug — just a stale/missing fixture tree. Always reset
+before running.
+
+**Instrumentation used:** build/probe/conn-watch.mjs (watches the 8 conn
+cap bytes and the kernel ZP pointers, exits on first violation with the
+writer pc), got-watch.mjs / md-watch.mjs / row-watch.mjs (field-write
+logs with writer pc and src/dst scratch), and dump-ring.mjs fixed to read
+the live trace-ring base. The conn-watch caught the file2 drain-data
+memcpy wiping the conn array (cap bytes zeroed sequentially) — that was
+the send/recv deadlock's proximate cause, downstream of the got=0 bug
+and the site-cell overlap.
+
+**Result: k1-test passes 5/5, 0 stack leaks, 1,088,855 cycles on the
+harness, and 5/5 on the latest-upstream stock uxncli with both stacks
+empty at halt (#0e dump), writing a byte-exact index.tsv (719 bytes,
+0 diffs vs the ROM golden).** Remaining suite failures: k0-block (by
+design), sort-probe (older test design, t-main wired as class 0 and
+main; 0 assertions, exit 1 — not a k1 acceptance), k2/k3/slice1 (rot,
+undefined assertions).
