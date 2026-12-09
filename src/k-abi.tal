@@ -193,8 +193,10 @@
 	DUP #ff EQU ?&done
 	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
 	#ff .k-s1 LDZ2 #0004 ADD2 STA
-	&done
 	JMP2r
+	&done
+		POP
+		JMP2r
 
 @k-ipdata ( ip -- addr len )
 	#00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2

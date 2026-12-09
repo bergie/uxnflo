@@ -16,7 +16,7 @@
 ~src/kernel.tal
 ~src/k1/sb-util.tal
 ~lib/fbp/ip.tal
-~lib/fbp/math.tal
+~lib/fbp/add.tal
 ~test/tap.tal
 ~test/fx/math-add-graph.tal
 

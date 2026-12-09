@@ -22,13 +22,17 @@
 			#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 .k-s1 STZ2
 			.k-s1 LDZ2 INC2 LDA ?&got
 			.k-s1 LDZ2 INC2 INC2 INC2 LDA ?&got
-			!&adv
+			!&advs
 			&got
 				.k-i LDZ #01
 				JMP2r
 			&unm
 				POP
+				!&advs
 			&adv
+				( the masked path still holds the conn byte )
+				POP
+			&advs
 				.k-t3 LDZ DUP ADD .k-t3 STZ
 				.k-i LDZ INC .k-i STZ
 				!&scan
@@ -104,6 +108,7 @@
 				.k-t3 LDZ .k-t2 LDZ AND ?&radv
 				#00 SWP #0010 MUL2 .k-p-conn LDZ2 ADD2 .k-s2 STZ2
 				.k-cur LDZ .k-s2 LDZ2 #0004 ADD2 STA
+				!&radv
 				&runm
 					POP
 				&radv
