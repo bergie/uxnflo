@@ -1919,3 +1919,52 @@ files on both VMs, but without directory listings the pipeline has no
 input to process. Decision needed from the maintainer: fix the stock
 build's File device (dir read + success port), or point uxnflo at a
 stock build whose File device follows the classic Varvara ABI.
+
+## Session: binary audit — the custom uxn2 build is not stock; upstream is and it exposes a real leak
+
+Maintainer prompt: check that the uxn2/uxncli binaries really are stock
+upstream, and note the folder-listing change between Varvara 80K and
+79K. Both confirmed decisive:
+
+Binaries found on this machine:
+- ~/.local/bin/uxncli (38.5 KB, banner "uxncli-uxn2 - headless Varvara
+  console VM") — a CUSTOM build, not upstream. Its File device has a
+  real defect: directory reads report a success count (204 for the
+  fixture listing) but write no data into the ROM buffer; file reads
+  work. Earlier "success port is dead" readings in the previous entry
+  were artifacts of probes run with a wiped working directory plus
+  broken dump loops — retracted.
+- ~/projects/uxn-src (git.sr.ht/~rabbits/uxn @ 53a7d63, 2023-02-13)
+  with bin/uxncli — the true upstream stock. Its File device follows
+  the classic ABI exactly: file reads AND directory listings deliver
+  data and a correct success short (212 for the fixture dir).
+
+80K vs 79K directory listing (the change the maintainer flagged):
+- upstream 80K: get_entry emits "%04x %s\n" — space separator, no
+  trailing slash on directories, ".." included (readdir order, the
+  sandbox rule only hides it at the top level), unsorted.
+- vendored harness (79K flavor): detailChars + TAB + name + "/" for
+  dirs, sorted, no "."/"..".
+- src/k1/fswalk.tal's entry parser is prefix-width agnostic (skips 5
+  bytes, scans to LF) so entries parse on both; but the directory
+  skip test reads the trailing "/" — on 80K a real subdirectory entry
+  would NOT be skipped. The fixture corpus has no subdirs, so this
+  did not fire; flagging for the 80K port.
+
+Upstream stock k1-test result: NOT green. The pipeline starts and
+flows (parks, file ops all observable), then dies with a working-
+stack overflow at comp-idxwrite/loop. Instrumented run (trace-ring +
+console markers): the halt-path stack inspect shows the return stack
+holding 124 consecutive copies of return address 0x403e — the idxwrite
+main loop's k-recv-try call site. The loop re-enters its recv without
+consuming return frames until the WST overflows by 0x2e. The clean
+build hangs silently on upstream (timeout, no output).
+
+Why the harness never saw this: the vendored VM's BRK-rewind semantics
+(AGENTS.md: "one remaining harness-vs-stock divergence") mask it — the
+same ROM completes with "0 stack leaks" under the harness. The leak is
+real per the stock VM and must be fixed in uxnflo; next step is to
+instrument the idxwrite loop's recv dispatch on upstream and find why
+return frames accumulate (candidates: a take-path tail that jumps
+instead of returning, or the loop re-entering through the entry call
+rather than the resume path).
