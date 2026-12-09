@@ -2221,3 +2221,46 @@ components' send flows still leave +1 byte per send-flow activation
 (comp-pairs [00 00 00 07 00], comp-or's &send entry at wp=2). The
 checker makes every one of these findable in one run; the cleanup is
 mechanical, one flow at a time.
+
+## Session: the stock-killer is dead — k-poll's block path rewritten for stock VMs
+
+Chasing the +1-per-activation residue with the dispatch checker led
+through three false leads (an ip-helper "dead code" that turned out
+live, a POP2r count that was one short, a JMP2r that unwound past the
+scheduler's own boot frame) to the real finding:
+
+**k-poll's block path was unrunnable on stock by construction.** Its
+stack save/restore used System/wst|rst DEI loops — on stock those
+return the frozen entry depth (0), so nothing was ever saved, and the
+trailing #00 DEOs rewound live stacks mid-flow. Every poll-using
+component (add/sub/mul/div/compare/not/and/or/xor) would break the
+moment it blocked on a recv.
+
+**The fix removes the save machinery entirely.** The suspend-by-exit
+design never needed it: on wake the entry re-runs from the top and
+re-polls with the component's own sb mask. The block path now: parks
+the mask at PCB+4, sets status/waitconn, registers on the unmasked
+conns, unwinds the poll's and the caller's frames (POP2r POP2r), and
+transfers control to the scheduler's afterrun with the park code
+(#01 + JMI to k-scanloop/afterrun). No DEI, no DEO, pure suspend-by-exit.
+
+Two subtleties uncovered on the way:
+- the block path's `;k-poll/retry STH2` pushed a retry pointer that the
+  resume never uses (the entry re-runs from the top), stranding 2 bytes
+  of RST per block — removed;
+- a plain JMP2r after unwinding two frames lands on the boot's return
+  address, not the scheduler's afterrun — the scheduler itself is called
+  via JSR2 from k-reset, so there is a frame below the dispatch frames.
+  The transfer must be an explicit far jump (JMI) to the afterrun.
+
+**Result: every poll-using suite now passes on stock uxncli** — the
+first time any of them has. kpoll-probe 6/6 on stock too. The stock
+File-device gaps (lib-test's dir reads and success port) remain the
+only stock failures, as documented.
+
+Remaining sharp-scoped work: the resume dispatch itself carries ~3
+bytes of WST residue (visible at comp-pairs' act2 entry), so the
+dispatch checker still reports single-digit violations per suite. The
+suspend-by-exit design tolerates them (the entry re-runs from the top),
+but they are SPEC 3.9 violations and the checker will pin them the same
+way it pinned these.
