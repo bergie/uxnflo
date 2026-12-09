@@ -1785,3 +1785,53 @@ chunk send (slot 8, site 2, park conn recorded but status shows 2)
 and file2's drain; a persistent 1-byte [67] stray rides the file-side
 stacks (first seen in file1's rp-c-small flow, propagates to the
 scheduler's global WST, harmless to top-aligned pops but accumulates).
+
+## Session: k1-test pipeline GREEN — root-cause chain closed
+
+The last 3 failing assertions traced to a single causal chain, found by
+extending the mechanical tooling (build/trace-push67.mjs push-watcher,
+commit 96d5cb5) and per-component send/recv counters over the park
+tracer's event log:
+
+1. md-fields emit-body computed the field slot with mixed byte/short
+   arithmetic (DUP #01 SUB then #0020 MUL2): the SUB leaves bytes, the
+   MUL2 consumes a short — slot = garbage (0x2100), site register
+   corrupted to 0x8e > 6, so each mdparse batch emitted ONE field and
+   ended. Fix: byte-mul with an explicit widening (DUP #01 SUB #20 MUL
+   #00 SWP) and drop the spurious #0100.
+2. md-emit-field passed s-len's SHORT length to ip-data's byte len^:
+   the high byte stayed on the stack and shifted the src operand.
+   One leaked byte per emitted field poisoned every downstream stack
+   (the "[67]/[01] strays" hunted for sessions were these leaks plus
+   legitimate payload bytes — 0x67 = 'g'). Fix: NIP before ip-data.
+3. With the emit machinery fixed, all 12 task batches flow: tsvrow 12
+   takes → 12 rows, sort rebuild+emit, idxwrite consumes the sorted
+   rows and writes index.tsv via file2. 5/5 assertions, 0 leaks,
+   365k cycles.
+
+Include-graph/tooling fixes (same session):
+- pk-st/pk-ld stay in src/k1/sb-util.tal; lib/fbp/ip.tal inlines its
+  three pending-marker clears (the lib must not depend on the k1
+  component layer — k2/sort-probe/sendrecv-probe include ip.tal
+  without sb-util).
+- test/k2-test.tal and test/sendrecv-probe.tal were missing the
+  ~src/k1/sb-util.tal include; test/sort-probe.tal gained it (sort.tal
+  now calls pk-send-resume).
+- The vendored drifblim fork prints "Reference invalid" but exits 0
+  and still writes the ROM, so `make check` reported a false green for
+  any ROM with unresolved labels. The Makefile now also greps each
+  asm.log for Reference invalid/Symbol duplicate/Path invalid and
+  fails (repo-side gate only; the vendored assembler stays frozen).
+
+Known pre-existing failures, NOT from this chain (flagged, not fixed):
+- test/k0-block-test.tal: probes the retired live-depth wst/rst
+  semantics; fails on stock by design (SPEC 3.9, session 7).
+- test/k2-test.tal: comp-counter (rewritten in 1fd6363 as the k3 step
+  machine) sends on out1/out2, which k2's 8-node graph does not map —
+  kernel freeze at tick 1 (trace ring record 2: ev 7f proc 0 conn 0a).
+- apps/slice1/slice1-test.tal: driver.tal references ;cnt-clock, which
+  1fd6363 deleted from counter.tal — unresolved since that commit.
+- test/k3-test.tal: same counter/clock/toggle rot family.
+- test/sort-probe.tal: assembles and runs now; its collect loop still
+  dispatches on the pre-try/park recv return shape (kind/ip pairs), so
+  the assertions never fire.
