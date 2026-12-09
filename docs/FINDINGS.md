@@ -1869,3 +1869,53 @@ overflow guard behavior (does it clamp the pointer on the overflow
 halt?), Console/argument protocol differences on reset, and BRK-rewind
 vs BRK-halt at the k-post quiescence path. A throwaway diagnostic ROM
 (Console markers in k-trace's &rec) can bisect how far stock gets.
+
+## Session: stock segfault root-caused and fixed; stock File-device gaps isolated
+
+The stock uxncli segfault on k1-test had TWO stacked causes, both in
+uxnflo's own code (adapted, not the VM):
+
+1. Diagnostic writes to System port 0x0e. The park-done/park-recv/
+   park-send paths and k-post each wrote marker bytes with `#NN #0e
+   DEO` — leftovers from earlier debug sessions that had been committed.
+   On the vendored harness port 0x0e is unimplemented plain RAM; on
+   stock it is a live system port: the write triggers the emulator's
+   stack printer ("WST:..."), which then walks a garbage length and
+   dies. Found by Console-marker bisection: stock died exactly at the
+   park-recv's first instruction. Removed all five writes.
+
+2. Kernel zero page overlapped device pages. The kernel's ~0x3b bytes
+   of zero-page scratch started at 0x0010 — the Console device page —
+   and ran into the Screen page. Stock maps device pages into the first
+   256 RAM bytes, so every Console write corrupts kernel state; the
+   JS harness keeps uxn.dev separate from RAM and masks the collision.
+   Relocated the block to 0x0030 (clear of every stock device page:
+   00 System, 10 Console, 20 Screen, 80 File0, a0/a1 File, c0
+   DateTime).
+
+After both fixes: k0-test, lib-test, kpoll-probe pass on stock
+(exit 0); k1-test runs the full pipeline on stock and reaches the test
+hook with TAP output in instrumented builds — no more segfault.
+
+Remaining stock blocker, in the uxncli-uxn2 build's File device
+(verified by ROM probes and by disassembling filea_deo_read/
+file_read/file_open in the binary):
+
+- Directory reads return no data: reading "tasks/personal" (with and
+  without a trailing slash, several lengths) leaves the buffer
+  untouched, while the same sequence on a regular file delivers the
+  bytes. The readdir path in file_read exists but yields nothing.
+- The success port is dead: after a read or write that transfers data
+  (buffer contents verified), `.File/success` DEI2 reads 0x0000. The
+  deo_read handler stores its result with `strh w8, [x19]` into the
+  device's internal struct at 0xffa6 rather than the ROM-visible port,
+  so the count never reaches the ROM.
+
+The k1 pipeline needs both (fswalk lists the directory; file-svc and
+the index-write reply paths branch on the got count). uxnflo-side
+adaptation options are limited while the got count is unobtainable:
+a pre-zero + NUL-scan fd-read was prototyped and works for plain
+files on both VMs, but without directory listings the pipeline has no
+input to process. Decision needed from the maintainer: fix the stock
+build's File device (dir read + success port), or point uxnflo at a
+stock build whose File device follows the classic Varvara ABI.
