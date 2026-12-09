@@ -44,7 +44,7 @@
     per node, prefix-built), +20 obase $8, +30 ibase $8, +40 outconn $40,
     +60 inconn $40; the first $10 bytes are unused scratch )
 
-|0010 @k-jt-create $2
+|0030 @k-jt-create $2
 @k-jt-send $2
 @k-jt-recv $2
 @k-jt-drop $2
@@ -120,7 +120,6 @@
 	( lifecycle: network stopped — reached both by falling through the
 	  boot sequence and by the scheduler's jump at quiescence; skipped
 	  after a freeze, which records its own event )
-	#01 #0e DEO
 	#00 .System/state DEI
 	#00 EQU ?&lc-stop
 	!&lc-done

@@ -51,9 +51,7 @@
 				POP
 				!&next
 				&park-done
-					#51 #0e DEO
 					POP ( consume the park code — the jump tests leave it )
-					#52 #0e DEO
 					( the IP-leak check: no arena slot may still be owned )
 					#00 .k-t2 STZ
 					&lk
@@ -72,9 +70,7 @@
 					#0e ;k-trace JSR2
 					!&next
 				&park-recv
-					#61 #0e DEO
 					POP ( consume the park code — the jump tests leave it )
-					#62 #0e DEO
 					( wait-conn = the parked conn at sb+0x3f0 = cpcb+0x3f9 )
 					.k-cpcb LDZ2 #03f9 ADD2 LDA
 					.k-cpcb LDZ2 INC2 INC2 INC2 STA
