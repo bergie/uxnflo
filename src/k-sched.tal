@@ -6,6 +6,17 @@
   and re-enters the entry when the wait resolves. No VM-stack
   save/restore; runs on the stock Uxn VM. )
 
+( SPEC 3.9 dispatch contract, enforced: a process entry must run with
+  empty stacks — the harness's live System/wst read makes the check
+  exact there; stock DEI returns the frozen entry depth (0), which
+  keeps the check a no-op on stock VMs until the live-DEI adaptation
+  lands. A non-empty dispatch stack is a contract violation: freeze. )
+@g-disp-check ( -- )
+	#00 .System/wst DEI #00 EQU ?&ok
+	;k-freeze JSR2
+	&ok
+	JMP2r
+
 @k-sched ( -- ; runs processes round-robin to quiescence )
 	#00 .k-scan STZ
 
@@ -36,6 +47,7 @@
 				.k-tick LDZ2 INC2 .k-tick STZ2
 				#01 .k-t STZ
 				#0d ;k-trace JSR2
+				;g-disp-check JSR2
 				.k-cpcb LDZ2 LDA2 JSR2
 			&afterrun
 				( the process returned with the park code on the stack:
@@ -104,6 +116,7 @@
 				.k-tick LDZ2 INC2 .k-tick STZ2
 				#01 .k-t STZ
 				#0d ;k-trace JSR2
+				;g-disp-check JSR2
 				.k-cpcb LDZ2 LDA2 JSR2
 				!&afterrun
 			&next
