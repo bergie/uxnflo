@@ -53,6 +53,8 @@ check: $(DRIF) probe-include
 		n=$$(basename $$t .tal); \
 		if ! $(UXNCLI) $(DRIF) $$t build/$$n.rom 2> build/$$n.asm.log; then \
 			echo "FAIL $$n (assembly)"; cat build/$$n.asm.log; rc=1; \
+		elif grep -qE 'Reference invalid|Symbol duplicate|Path invalid' build/$$n.asm.log; then \
+			echo "FAIL $$n (unresolved references)"; grep -E 'Reference invalid|Symbol duplicate|Path invalid' build/$$n.asm.log; rc=1; \
 		else \
 			printf 'ASSEMBLED %s (%s bytes)\n' "$$n" "$$(wc -c < build/$$n.rom | tr -d ' ')"; \
 		fi; \

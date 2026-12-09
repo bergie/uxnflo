@@ -3,6 +3,7 @@
 
 ~src/kernel.tal
 ~lib/fbp/ip.tal
+~src/k1/sb-util.tal
 ~test/tap.tal
 
 @comp-produce ( -- ; node 0: create one data IP and send it on out0 )

@@ -48,8 +48,8 @@
 	&o-sent
 		POP
 		( the send went through: clear the pending markers )
-		#00 #003a ;pk-st JSR2
-		#00 #003b ;pk-st JSR2
+		#00 .k-jt-state LDZ2 JSR2 #003a ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #003b ADD2 STA
 		#01
 		JMP2r
 	&o-arena
@@ -99,8 +99,8 @@
 	&d-sent
 		POP
 		( the send went through: clear the pending markers )
-		#00 #003a ;pk-st JSR2
-		#00 #003b ;pk-st JSR2
+		#00 .k-jt-state LDZ2 JSR2 #003a ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #003b ADD2 STA
 		#01
 		JMP2r
 	&d-arena
@@ -133,8 +133,8 @@
 	&c-sent
 		POP
 		( the send went through: clear the pending markers )
-		#00 #003a ;pk-st JSR2
-		#00 #003b ;pk-st JSR2
+		#00 .k-jt-state LDZ2 JSR2 #003a ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #003b ADD2 STA
 		#01
 		JMP2r
 	&c-arena

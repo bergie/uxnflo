@@ -20,6 +20,7 @@
 ~lib/fbp/str.tal
 ~lib/fbp/filedev.tal
 ~lib/fbp/ip.tal
+~src/k1/sb-util.tal
 
 ~src/k1/counter.tal
 ~src/k1/file-svc.tal
