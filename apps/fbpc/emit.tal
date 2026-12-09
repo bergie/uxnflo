@@ -48,5 +48,15 @@
 	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA
 	.k-jt-state LDZ2 JSR2 #0305 ADD2 LDA
 	.k-jt-send LDZ2 JSR2
-	POP2
+	( the send result: 1 sent — pop it and return; a would-block
+	  returns [conn, 0] and the internal streams are cap-sized for the
+	  bursts, so a block here is a graph-design contract violation:
+	  freeze. The old POP2 on the 1-byte success result over-popped and
+	  the unconditional freeze halted the tool at the first blocked
+	  send — a stale build/fbpc output masked both for many sessions )
+	DUP ?&sent
+	POP POP
 	!k-freeze
+	&sent
+	POP
+	JMP2r

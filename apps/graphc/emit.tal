@@ -46,4 +46,15 @@
 	.k-jt-state LDZ2 JSR2 #0306 ADD2 LDA
 	.k-jt-state LDZ2 JSR2 #0305 ADD2 LDA
 	.k-jt-send LDZ2 JSR2
+	( the send result: 1 sent — pop it; a would-block returns [conn,
+	  0] and the internal streams are cap-sized for the bursts, so a
+	  block here is a graph-design contract violation: freeze. Either
+	  way nothing survives on the stack — ip-emit leaks a byte per
+	  call otherwise, and the scan's whole-file tokenization once
+	  overflowed WST on a 267-token manifest )
+	DUP ?&sent
+	POP POP
+	!k-freeze
+	&sent
+	POP
 	JMP2r
