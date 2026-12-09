@@ -27,13 +27,13 @@
 ( conn^ -- ; blocked recv: park the conn, resume id 1, park code 1 )
 @pk-recv-park ( conn^ -- )
 	#03f0 ;pk-st JSR2
-	#01 #0038 ;pk-st JSR2
+	#01 #03fa ;pk-st JSR2
 	#01 POP2r JMP2r
 
 ( conn^ -- ; blocked send: park the conn, resume id 2, park code 2 )
 @pk-send-park ( conn^ -- )
 	#03f0 ;pk-st JSR2
-	#02 #0038 ;pk-st JSR2
+	#02 #03fa ;pk-st JSR2
 	#02 POP2r JMP2r
 
 ( -- ; retry a parked send (slot sb+0x3a, port sb+0x3b). Ends the
@@ -41,29 +41,29 @@
   sb+0x39 = 1 (the continuation marker — the component's entry
   dispatches on it and clears it) and clears the resume id )
 @pk-send-resume ( -- )
-	#0038 ;pk-ld JSR2 DUP #02 EQU ?&retry
+	#03fa ;pk-ld JSR2 DUP #02 EQU ?&retry
 		POP ( the resume id: nothing to retry )
 		JMP2r
 	&retry
 			POP ( the resume id is consumed here )
-		#003a ;pk-ld JSR2
-		#003b ;pk-ld JSR2
+		#03fc ;pk-ld JSR2
+		#03fd ;pk-ld JSR2
 		.k-jt-send LDZ2 JSR2
 		DUP ?&done
 		( blocked: park the conn for the sched's wait-send, resume id 2 )
 		POP ( the f=0 — k-send-try pushes [conn, f] on a block )
 		#03f0 ;pk-st JSR2
-		#02 #0038 ;pk-st JSR2
+		#02 #03fa ;pk-st JSR2
 		#02
 		POP2r JMP2r
 		&done
 			POP ( the f=1 — k-send-try pushes only the sent flag )
-			#00 #0038 ;pk-st JSR2
-			#00 #0039 ;pk-st JSR2
-			#00 #003a ;pk-st JSR2
-			#00 #003b ;pk-st JSR2
+			#00 #03fa ;pk-st JSR2
+			#00 #03fb ;pk-st JSR2
+			#00 #03fc ;pk-st JSR2
+			#00 #03fd ;pk-st JSR2
 			#00 #03f0 ;pk-st JSR2
-			#01 #0039 ;pk-st JSR2
+			#01 #03fb ;pk-st JSR2
 			#04 ( park code 4: completed retry — leave the process runnable,
 			  the entry dispatches on sb+0x39 and resumes the flow )
 			POP2r JMP2r
@@ -71,7 +71,7 @@
 ( conn^ id^ -- ; blocked recv: park the conn under a component-defined
   resume id, park code 1 )
 @pk-recv-park-id ( conn^ id^ -- )
-	#0038 ;pk-st JSR2 ( the id is on top )
+	#03fa ;pk-st JSR2 ( the id is on top )
 	#03f0 ;pk-st JSR2
 	#01 POP2r JMP2r
 

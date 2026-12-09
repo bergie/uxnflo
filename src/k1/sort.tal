@@ -111,8 +111,8 @@
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 a row send, 2 the batch close )
-	#0039 ;pk-ld JSR2 ?&send-cont
-	#0038 ;pk-ld JSR2
+	#03fb ;pk-ld JSR2 ?&send-cont
+	#03fa ;pk-ld JSR2
 	DUP #01 EQU ?&resume
 	DUP #07 EQU ?&resume
 	POP
@@ -135,9 +135,10 @@
 			POP ( the flag=0: the conn follows )
 		;pk-recv-park JSR2
 	&resume
+		POP ( the resume id — the DUP tests leave it )
 		!&loop
 	&send-cont
-		#003c ;pk-ld JSR2
+		#03fe ;pk-ld JSR2
 		DUP #01 EQU ?&emit-cont
 		POP
 		!&close-cont
@@ -152,27 +153,28 @@
 	&data
 		( [ip, kind] — append [len* data..] at the tail )
 		POP
-		#003d ;pk-st JSR2 ( stash the ip; the stack stays short-aligned )
+		#03f6 ;pk-st JSR2 ( stash the ip above the row table: 0x3d sits
+	                              inside it and row data clobbers the stash )
 		( on the first row, the tail starts at the row table: sb+1 )
 		.k-jt-state LDZ2 JSR2 LDA ?&notfirst
 		.k-jt-state LDZ2 JSR2 INC2
 		.k-jt-state LDZ2 JSR2 #03f8 ADD2
 		STA2
 		&notfirst
-		#003d ;pk-ld JSR2
+		#03f6 ;pk-ld JSR2
 		.k-jt-ipdata LDZ2 JSR2       ( W [addr*, len^] )
-		#00 SWP                      ( W [addr*, len*] )
-		#03f2 ;pk-st JSR2            ( stash the len at sb+0x3f2 )
+		#03f2 ;pk-st JSR2            ( stash the len at sb+0x3f2 — the val is a byte: no widening )
 		.k-jt-state LDZ2 JSR2 #03f4 ADD2 STA2   ( stash the addr at sb+0x3f4 )
 		( len at the tail; the row body follows at tail+2 )
-		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
+		( store = val first (deeper), addr last (top) )
 		#03f2 ;pk-ld JSR2
 		#00 SWP
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
 		STA2
-		( dst = tail + 2 )
+		( dst = tail + 2; memcpy wants src, dst, len )
+		.k-jt-state LDZ2 JSR2 #03f4 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
 		#0002 ADD2
-		.k-jt-state LDZ2 JSR2 #03f4 ADD2 LDA2
 		#03f2 ;pk-ld JSR2
 		#00 SWP
 		;k-memcpy JSR2
@@ -183,7 +185,7 @@
 		( row count++ )
 		.k-jt-state LDZ2 JSR2 LDA INC
 		.k-jt-state LDZ2 JSR2 STA
-		#003d ;pk-ld JSR2
+		#03f6 ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 

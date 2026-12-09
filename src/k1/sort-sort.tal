@@ -103,7 +103,7 @@
 				INC2 INC2
 				STH2r
 				SWP
-				#01 #003c ;pk-st JSR2
+				#01 #03fe ;pk-st JSR2
 				;ip-data JSR2
 				#00 EQU ?&ab
 				!&emit-cont
@@ -115,7 +115,7 @@
 				STA
 				( batch marker: close bracket on the index stream,
 				  same port the data rows go out )
-				#02 #003c ;pk-st JSR2
+				#02 #03fe ;pk-st JSR2
 				#00 ;ip-close JSR2
 				#00 EQU ?&ab
 				!&close-cont

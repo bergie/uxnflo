@@ -13,11 +13,11 @@
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c: 1 the REQ open, 2 the REQ close, 3 the substream open,
 	  4 the chunk send, 5 the substream close, 6 the batch close )
-	#0039 ;pk-ld JSR2 ?&send-cont
+	#03fb ;pk-ld JSR2 ?&send-cont
 	( resume ids: 1 the IIP wait, 3 the first REQ open reply,
 	  4 the first listing chunks, 5 a per-entry open reply,
 	  6 a per-entry forward chunk )
-	#0038 ;pk-ld JSR2
+	#03fa ;pk-ld JSR2
 	DUP #00 EQU ?&fresh
 	DUP #01 EQU ?&resume
 	DUP #03 EQU ?&resume-lopen
@@ -30,7 +30,7 @@
 	POP
 	!&resume-fwd
 	&send-cont
-		#00 #0039 ;pk-st JSR2 ( consume the completion marker )
+		#00 #03fb ;pk-st JSR2 ( consume the completion marker )
 		#003c ;pk-ld JSR2
 		DUP #01 EQU ?&sc-req-close
 		DUP #02 EQU ?&sc-req-done

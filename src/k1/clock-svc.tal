@@ -8,7 +8,7 @@
 
 @comp-clock ( -- )
 	;pk-send-resume JSR2
-	#0038 ;pk-ld JSR2 #01 EQU ?&resume
+	#03fa ;pk-ld JSR2 #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park

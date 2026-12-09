@@ -12,8 +12,8 @@
 
 ( label* len^ port^ -- done^ ; send an open bracket carrying the label )
 @ip-open ( label* len^ port^ -- done^ )
-	#003b ;pk-st JSR2
-	#003a ;pk-ld JSR2 #00 EQU ?&o-ok
+	#03fd ;pk-st JSR2
+	#03fc ;pk-ld JSR2 #00 EQU ?&o-ok
 	( a send is already pending: drop the label and len and return
 	  blocked so the caller's ab parks with the old send intact )
 	POP2 POP
@@ -23,8 +23,8 @@
 	#02 #05
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&o-arena
-	#003a ;pk-st JSR2
-	#003a ;pk-ld JSR2
+	#03fc ;pk-st JSR2
+	#03fc ;pk-ld JSR2
 	#00 SWP
 	#0104 MUL2
 	.k-p-arena LDZ2 ADD2
@@ -35,21 +35,21 @@
 	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	#003a ;pk-ld JSR2
-	#003b ;pk-ld JSR2
+	#03fc ;pk-ld JSR2
+	#03fd ;pk-ld JSR2
 	.k-jt-send LDZ2 JSR2
 	DUP ?&o-sent
 	POP
 	( blocked: park the conn for the sched's wait-send, resume id 2 )
 	#03f0 ;pk-st JSR2
-	#02 #0038 ;pk-st JSR2
+	#02 #03fa ;pk-st JSR2
 	#00
 	JMP2r
 	&o-sent
 		POP
 		( the send went through: clear the pending markers )
-		#00 .k-jt-state LDZ2 JSR2 #003a ADD2 STA
-		#00 .k-jt-state LDZ2 JSR2 #003b ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
 		#01
 		JMP2r
 	&o-arena
@@ -58,14 +58,14 @@
 		  current sb state, which is exactly what the fresh path does
 		  when the create now succeeds )
 		POP
-		#07 #0038 ;pk-st JSR2
+		#07 #03fa ;pk-st JSR2
 		#03
 		POP2r JMP2r
 
 ( src* len^ port^ -- done^ ; send a data IP carrying len bytes copied from src )
 @ip-data ( src* len^ port^ -- done^ )
-	#003b ;pk-st JSR2
-	#003a ;pk-ld JSR2 #00 EQU ?&d-ok
+	#03fd ;pk-st JSR2
+	#03fc ;pk-ld JSR2 #00 EQU ?&d-ok
 	( a send is already pending: drop the src and len and return blocked )
 	POP2 POP
 	#00
@@ -74,8 +74,8 @@
 	#01 #04
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&d-arena
-	#003a ;pk-st JSR2
-	#003a ;pk-ld JSR2
+	#03fc ;pk-st JSR2
+	#03fc ;pk-ld JSR2
 	#00 SWP
 	#0104 MUL2
 	.k-p-arena LDZ2 ADD2
@@ -86,59 +86,59 @@
 	STH2r
 	;k-memcpy JSR2
 	POP2 POP2
-	#003a ;pk-ld JSR2
-	#003b ;pk-ld JSR2
+	#03fc ;pk-ld JSR2
+	#03fd ;pk-ld JSR2
 	.k-jt-send LDZ2 JSR2
 	DUP ?&d-sent
 	POP
 	( blocked: park the conn for the sched's wait-send, resume id 2 )
 	#03f0 ;pk-st JSR2
-	#02 #0038 ;pk-st JSR2
+	#02 #03fa ;pk-st JSR2
 	#00
 	JMP2r
 	&d-sent
 		POP
 		( the send went through: clear the pending markers )
-		#00 .k-jt-state LDZ2 JSR2 #003a ADD2 STA
-		#00 .k-jt-state LDZ2 JSR2 #003b ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
 		#01
 		JMP2r
 	&d-arena
 		POP
-		#07 #0038 ;pk-st JSR2
+		#07 #03fa ;pk-st JSR2
 		#03
 		POP2r JMP2r
 
 ( port^ -- done^ ; send a close bracket with an empty label )
 @ip-close ( port^ -- done^ )
-	#003b ;pk-st JSR2
-	#003a ;pk-ld JSR2 #00 EQU ?&c-ok
+	#03fd ;pk-st JSR2
+	#03fc ;pk-ld JSR2 #00 EQU ?&c-ok
 	#00
 	JMP2r
 	&c-ok
 	#00 #03 #05
 	.k-jt-create LDZ2 JSR2
 	DUP #ff EQU ?&c-arena
-	#003a ;pk-st JSR2
-	#003a ;pk-ld JSR2
-	#003b ;pk-ld JSR2
+	#03fc ;pk-st JSR2
+	#03fc ;pk-ld JSR2
+	#03fd ;pk-ld JSR2
 	.k-jt-send LDZ2 JSR2
 	DUP ?&c-sent
 	POP
 	( blocked: park the conn for the sched's wait-send, resume id 2 )
 	#03f0 ;pk-st JSR2
-	#02 #0038 ;pk-st JSR2
+	#02 #03fa ;pk-st JSR2
 	#00
 	JMP2r
 	&c-sent
 		POP
 		( the send went through: clear the pending markers )
-		#00 .k-jt-state LDZ2 JSR2 #003a ADD2 STA
-		#00 .k-jt-state LDZ2 JSR2 #003b ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
+		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
 		#01
 		JMP2r
 	&c-arena
 		POP
-		#07 #0038 ;pk-st JSR2
+		#07 #03fa ;pk-st JSR2
 		#03
 		POP2r JMP2r

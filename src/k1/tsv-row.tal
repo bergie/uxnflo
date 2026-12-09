@@ -31,8 +31,8 @@
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the row send )
-	#0039 ;pk-ld JSR2 ?&send-cont
-	#0038 ;pk-ld JSR2 #01 EQU ?&resume
+	#03fb ;pk-ld JSR2 ?&send-cont
+	#03fa ;pk-ld JSR2 #01 EQU ?&resume
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park

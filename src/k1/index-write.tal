@@ -15,8 +15,8 @@
 	( the send-retry continuation: id39=1 after a completed retry;
 	  sb+0x3c holds the send site: 1 the REQ open, 2 a data chunk,
 	  3 the REQ close )
-	#0039 ;pk-ld JSR2 ?&send-cont
-	#0038 ;pk-ld JSR2
+	#03fb ;pk-ld JSR2 ?&send-cont
+	#03fa ;pk-ld JSR2
 	DUP #03 EQU ?&resume-ropen
 	DUP #07 EQU ?&resume
 	DUP #04 EQU ?&resume-rd
@@ -24,7 +24,7 @@
 &loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
-		DUP #02 EQU ?&eos
+		DUP #02 EQU ?&fin
 		POP ( the flag=1: [kind, ip] )
 		SWP
 		DUP #03 EQU ?&rebuild
@@ -46,8 +46,8 @@
 		POP ( the resume id )
 		!&loop
 &send-cont
-	#00 #0039 ;pk-st JSR2 ( consume the completion marker )
-	#003c ;pk-ld JSR2
+	#00 #03fb ;pk-st JSR2 ( consume the completion marker )
+	#03fe ;pk-ld JSR2
 	DUP #01 EQU ?&open-done
 	DUP #02 EQU ?&chunk-cont
 	( completed site 3: the REQ close went out — await the RES data )
@@ -55,7 +55,7 @@
 	!&rdata
 	&resume-ropen
 		POP ( the resume id )
-		#00 .k-jt-recv LDZ2 JSR2
+		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&entry-rpark
 		DUP #02 EQU ?&reply-eos
 		POP ( the flag=1 )
@@ -73,7 +73,7 @@
 		!&rdata
 	&data
 		POP
-		#003d ;pk-st JSR2
+		#03ec ;pk-st JSR2
 		( header on the first row; wp starts absolute at sb )
 		.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA
 		?&nohdr
@@ -93,7 +93,7 @@
 		#01 STH2r STA
 		&nohdr
 		( append the row: the stashed ip, fetched back for k-ipdata )
-		#003d ;pk-ld JSR2
+		#03ec ;pk-ld JSR2
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
@@ -102,7 +102,7 @@
 		POP2
 		( store the advanced write pointer )
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
-		#003d ;pk-ld JSR2
+		#03ec ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
 		!&loop
 	&eos
@@ -119,7 +119,7 @@
 		;s-copy JSR2
 		POP2
 		( open the REQ on out0: label = 03 NUL index.tsv NUL, len = 12 )
-		#01 #003c ;pk-st JSR2
+		#01 #03fe ;pk-st JSR2
 		.k-jt-state LDZ2 JSR2 #0390 ADD2
 		#0c
 		#00
@@ -144,7 +144,7 @@
 		&small
 		&havenn
 			( [n*] )
-			#02 #003c ;pk-st JSR2
+			#02 #03fe ;pk-st JSR2
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 STA2
 			( src = sb + off )
 			.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
@@ -163,7 +163,7 @@
 			SUB2 SWP2 STA2
 			!&chunks
 		&chunks-done
-			#03 #003c ;pk-st JSR2
+			#03 #03fe ;pk-st JSR2
 			#00 ;ip-close JSR2
 			#00 EQU ?&ab
 			( the REQ stream stays open across rebuilds; drain the reply )
@@ -182,10 +182,11 @@
 		&rdata
 			#01 .k-jt-recv LDZ2 JSR2
 			DUP #00 EQU ?&rdpark
-			DUP #03 EQU ?&rc
+			DUP #02 EQU ?&reply-eos
 			POP ( the flag=1 )
 			SWP
 			DUP #01 EQU ?&rd
+			DUP #03 EQU ?&rc
 			POP POP !k-freeze
 		&rdpark
 			POP
@@ -195,12 +196,15 @@
 			POP ( the kind ) .k-jt-drop LDZ2 JSR2
 			!&rdata
 		&rc
-			POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
-		&ab
-			#02 JMP2r
+			POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		&fin-ok
 			( snapshot hook: the index is on disk; the ROM main may
 			  capture it per rebuild through k-jt-snap )
+			.k-jt-snap LDZ2 ORA ?&snap
+			!&reset
+		&snap
 			.k-jt-snap LDZ2 JSR2
+		&reset
 			( reset for the next rebuild batch: the first row
 			  re-inits the write pointer and the header )
 			.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2
@@ -209,10 +213,13 @@
 			  out-port: an open bracket with an empty label )
 			.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA #01 GTH ?&dsig
 			!&loop
-			&dsig
+		&dsig
 			#0000 #00 #01
 			;ip-open JSR2
+			#00 EQU ?&ab
 			!&loop
+		&ab
+			#02 JMP2r
 
 @ix-header "id 09 "status 09 "due 09 "priority 09 "title 0a 00
 @ix-name "index.tsv 00

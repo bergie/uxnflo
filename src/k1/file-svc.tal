@@ -38,7 +38,7 @@
 	.k-jt-state LDZ2 JSR2 #0087 ADD2 STA
 	( the continuation: a retried send just completed — the reply
 	  piece advances to the stored next piece )
-	#0039 ;pk-ld JSR2 ?&phase-adv
+	#03fb ;pk-ld JSR2 ?&phase-adv
 	#0086 ;pk-ld JSR2
 	DUP #00 EQU ?&fresh
 	DUP #01 EQU ?&flow-drain
@@ -46,7 +46,7 @@
 	!&flow-reply
 	&phase-adv
 		#0083 ;pk-ld JSR2 #0082 ;pk-st JSR2
-		#00 #0039 ;pk-st JSR2
+		#00 #03fb ;pk-st JSR2
 		!&flow-reply
 	&fresh
 		POP ( the flow phase )
@@ -62,7 +62,7 @@
 	&fresh-park
 			POP ( the flag=0: the conn follows )
 			#03f0 ;pk-st JSR2
-		#01 #0038 ;pk-st JSR2
+		#01 #03fa ;pk-st JSR2
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
 		#02
@@ -108,7 +108,7 @@
 	&drain-park
 			POP ( the flag=0: the conn follows )
 			#03f0 ;pk-st JSR2
-		#01 #0038 ;pk-st JSR2
+		#01 #03fa ;pk-st JSR2
 		( parked: return code 2 to the wrapper, which does the sched
 		  tail-return with the real park code 1 )
 		#02
@@ -208,8 +208,8 @@
 			DUP2 #0000 EQU2 ?&rp-c-none
 			DUP2 #00ff LTH2 ?&rp-c-small
 			POP2
-			( the first 255-byte chunk )
-			.k-jt-state LDZ2 JSR2 #0100 ADD2 #00ff #00 ;ip-data JSR2
+			( the first 255-byte chunk: the len is a byte for ip-data )
+			.k-jt-state LDZ2 JSR2 #0100 ADD2 #ff #00 ;ip-data JSR2
 			#00 EQU ?&rp-block
 			( the next piece = the rest chunk )
 			#02 #0083 ;pk-st JSR2
@@ -220,7 +220,8 @@
 			&rp-c-small
 				POP2
 				.k-jt-state LDZ2 JSR2 #0100 ADD2
-				( the got is a short; the chunk len is its low byte )
+				( the got is a short, big-endian: hi at 0x80, lo at 0x81 —
+				  the chunk len is the low byte )
 				#0081 ;pk-ld JSR2
 				#00
 				;ip-data JSR2
@@ -260,7 +261,7 @@
 ( -- ; File 1 boundary: serve requests until the REQ stream closes )
 @file1-svc ( -- )
 	;pk-send-resume JSR2
-	#0039 ;pk-ld JSR2 ?&cont
+	#03fb ;pk-ld JSR2 ?&cont
 	&loop
 		#a0 ;file-svc-cycle JSR2
 		DUP #02 EQU ?&parked
@@ -283,7 +284,7 @@
 ( -- ; File 2 boundary: serve requests until the REQ stream closes )
 @file2-svc ( -- )
 	;pk-send-resume JSR2
-	#0039 ;pk-ld JSR2 ?&cont
+	#03fb ;pk-ld JSR2 ?&cont
 	&loop
 		#b0 ;file-svc-cycle JSR2
 		DUP #02 EQU ?&parked

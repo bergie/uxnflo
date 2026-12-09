@@ -143,10 +143,15 @@
 			  on the stack as a byte for the INC that follows )
 			DUP #01 SUB #20 MUL #00 SWP
 			;md-emit-field JSR2
-			#00 EQU ?&ab
+			#00 EQU ?&ab-sited
 			( sent: advance to the next site )
 			INC #003c ;pk-st JSR2
 			!&f-emit
+		&ab-sited
+			( the blocked return must leave only the park code: the site
+			  is re-read from sb+0x3c on resume )
+			POP
+			#02 JMP2r
 		&f-close
 			POP
 			#00 ;ip-close JSR2
@@ -155,7 +160,7 @@
 			#07 #003c ;pk-st JSR2
 			!&f-loop
 		&f-loop
-			#00 #0039 ;pk-st JSR2
+			#00 #03fb ;pk-st JSR2
 			!&loop
 		&ab
 			#02 JMP2r
