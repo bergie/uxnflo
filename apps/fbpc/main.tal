@@ -35,7 +35,7 @@
 |b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-|006c
+|006d
 ( the tool components' scratch cells. They sit ABOVE the kernel's
   zero-page scratch (which runs 0x30-0x6a) — the kernel ops (k-send's
   k-t2, k-memcpy's k-s1/k-s2/k-s3) trash anything in that range while

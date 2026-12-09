@@ -14,12 +14,13 @@
 
 ( -- ; the component loop )
 @comp-write ( -- )
-	( resume: sb+0x38 id 1 = the loop recv, 2 = the path recv — the
-	  internal streams run with burst-sized caps, so the only real
-	  block is the compiler-internal wait )
+	( resume: sb+0x38: 1 = the setup-loop recv, 2 = the path recv,
+	  3 = the text-stream drain — each resume re-enters the phase
+	  whose recv parked )
 	#0038 ;pk-ld JSR2
 	DUP #01 EQU ?&resume
 	DUP #02 EQU ?&resume
+	DUP #03 EQU ?&t-resume
 	POP
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
@@ -35,6 +36,12 @@
 			POP ( the flag=0: the conn follows )
 	#01 ;pk-recv-park-id JSR2
 	&resume
+		POP ( the resume id: the setup loop is sb-stateless )
+		!&loop
+	&t-resume
+		POP
+		( the text stream continues from where it parked )
+		;comp-write-text JSR2
 		!&loop
 	&s-done
 		POP ( the flag=2: the setup stream closed: the compiler is done )
@@ -96,24 +103,14 @@
 @comp-write-text ( -- )
 	&loop
 		#01 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&t-data
+		DUP #00 EQU ?&t-park
+		DUP #02 EQU ?&t-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
 		DUP #03 EQU ?&t-done
-		( the conn close: the eos returns 00 00 — the stream is done )
-		DUP #00 EQU ?&t-eos
-		POP POP
-		;w-e-form ;write-fail JSR2
-	&t-eos
-		POP POP ( the eos result )
-		;write-do JSR2
-		JMP2r
-	&t-done
-		POP .k-jt-drop LDZ2 JSR2
-		( write the file, then signal done, and return to the setup
-		  loop for the next graph )
-		;write-do JSR2
-		JMP2r
-	&t-data
-		POP ( kind )
+		( the data chunk: the kind copy consumed by the test, the ip
+		  rides on top — same dispatch idiom as the component handlers )
+		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
@@ -135,6 +132,19 @@
 		( drop the consumed slot )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-drop LDZ2 JSR2
 		!&loop
+	&t-park
+			POP ( the flag=0: the conn follows )
+	#03 ;pk-recv-park-id JSR2
+	&t-eos
+		POP ( the flag=2: the conn closed without a done marker )
+		;write-do JSR2
+		JMP2r
+	&t-done
+		POP ( the kind copy ) .k-jt-drop LDZ2 JSR2
+		( write the file, then signal done, and return to the setup
+		  loop for the next graph )
+		;write-do JSR2
+		JMP2r
 
 ( -- ; write the accumulated buffer and signal done )
 @write-do ( -- )
