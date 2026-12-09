@@ -166,8 +166,7 @@
 			INC2 INC2 LDA #04 EQU ?&wset !&wnext
 			&wset
 				.k-p-pcbs LDZ2 .k-w LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 ADD2
-				INC2 INC2
-				STH2 #01 STH2r STA
+				INC2 INC2 STH2 #01 STH2r STA
 			&wnext
 				.k-w LDZ INC .k-w STZ
 				!&w
@@ -195,8 +194,7 @@
 	#ff .k-s1 LDZ2 #0004 ADD2 STA
 	JMP2r
 	&done
-		POP
-		JMP2r
+		POP JMP2r  ( consume the blk byte: the return stays balanced )
 
 @k-ipdata ( ip -- addr len )
 	#00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
