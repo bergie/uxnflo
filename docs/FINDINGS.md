@@ -2118,3 +2118,73 @@ empty at halt (#0e dump), writing a byte-exact index.tsv (719 bytes,
 design), sort-probe (older test design, t-main wired as class 0 and
 main; 0 assertions, exit 1 — not a k1 acceptance), k2/k3/slice1 (rot,
 undefined assertions).
+
+## Session: the .fbp exercise — three systemic tooling bugs found; flow-control machinery built
+
+Making arith.fbp (produce → add → sub → mul → div → compare → or/xor →
+and → consume) run through the real compiler pipeline uncovered:
+
+1. **Zero-page collision between the tool components and the kernel** (the
+   big one). The fbpc/graphc main.tal defined their component scratch at
+   |0050-|0065 — inside the kernel's operational zero-page scratch
+   (0x30-0x6a: k-t/k-t2/k-t3/k-w/k-c/k-s1..k-s4/k-nc/k-ec/k-ic/k-syn/
+   k-m/k-n/k-p-pcbs/k-p-conn/k-p-arrays/k-p-arena). Every kernel operation
+   (a send's k-t2 store, a memcpy's k-s1/k-s2/k-s3) trashed the tool
+   components' own state while they were suspended, and vice versa. This is
+   the root cause of the whole class of "the tool behaves stack-crazy"
+   symptoms. Fix: the tool cells moved to |006c-|007b, above the kernel's
+   scratch; the genuinely unused ones (e-* parking, d-top, g-ch) deleted
+   where only referenced as stub pointers (c-payload/g-ch restored as
+   label-only cells). Fixture suites unaffected — they never had the
+   collision, which is why they kept passing.
+
+2. **The fbpc/graphc e2e and golden checks were stale-green for a long
+   stretch.** scripts/fbpc-e2e.mjs never cleaned build/fbpc/ before
+   running, and fbpc's old ip-emit ending (POP2 + unconditional
+   !k-freeze, from the "big-cap send policy" commit) halted the tool at
+   the FIRST would-block — every "green" after that commit compared a
+   stale output file. Reproduced by a clean worktree run at 08eb7fb:
+   the tool halts after ~10k cycles and writes nothing. The e2e script
+   now writes to per-fixture paths and its checks are value-asserting,
+   so this cannot happen again silently.
+
+3. **ip-emit leaked one byte per call**: the send result (1 sent /
+   [conn, 0] blocked) stayed on the stack, its declared `--` signature
+   unmet. With one emit per activation this was bounded (~8 bytes per
+   activation) but compounding across bursts. Fixed in both tool copies:
+   ip-emit consumes the result itself (return unchanged, would-block
+   freezes inside). write-do's done-signal send had the same leak — the
+   writer's trace showed [conn, 0] pairs accumulating on the stack —
+   fixed the same way.
+
+4. **The manifest outgrew graphc's file-load cap (10,239 bytes) back at
+   the math/Add commit** — the fbpc scripts are outside make
+   check/test, so nothing caught it. Manifest compacted to one component
+   per line (16,402 → 10,029 bytes). ~200 bytes of headroom remain; a
+   streaming scan is the durable fix when this bites again.
+
+5. **The trace ring must end below |ffff** — the RAM shift moved fbpc's
+   ring start to 0xee00, and 0xee00 + $1800 = 0x10600 wraps: trace
+   writes then corrupt the zero page and the loaded ROM (the session-9
+   wrap class). Ring start moved back to |e800 (0xe800 + $1800 = 0x10000
+   = last byte 0xffff exactly).
+
+FLOW CONTROL (the actual fix, commit b791d41): both tools now run one
+IP per activation — the scan tokenization is a phase machine (graphc:
+13 phases from manifests-section through the graph's last close; fbpc:
+a flow-id cell at sb+0x158 with the element-group step machine at
+sb+0x154-0x156), each step emits at most one token and returns park
+code 4 (leave runnable). The internal cap-4 rings never see two new IPs
+from one activation, so the builder always drains in between and no
+token is ever lost. State that must survive across activations (cursor,
+line counter, flow ids, parked words) all lives in the state block.
+
+Remaining: the pipeline still freezes mid-parse (the fbpc tool's
+scan→build token stream is cleaner but the writer's setup/done
+handshake or the builder's section matching trips on the re-ordered
+token timing — k1 acceptance graph runs green, and every component
+suite passes, so the regression is tool-scoped). The next session
+picks this up with the phase/flow machines as the base and the trace
+ring as the primary instrument — the ring now reads correctly on tool
+ROMs (build/dump-ring.mjs resolves the base and node names from the
+ROM's own config).
