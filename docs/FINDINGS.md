@@ -1835,3 +1835,37 @@ Known pre-existing failures, NOT from this chain (flagged, not fixed):
 - test/sort-probe.tal: assembles and runs now; its collect loop still
   dispatches on the pre-try/park recv return shape (kind/ip pairs), so
   the assertions never fire.
+
+## Session: stock uxncli verification — k1-test crash triaged, k-poll stock-killer confirmed
+
+Stock verification (uxncli built from upstream source, 2026-12-08):
+k0-test, lib-test, kpoll-probe exit 0 on stock. build/k1-test.rom
+segfaults (exit 139): the halt printer prints "WST:" then dies before
+emitting a single stack byte — the working-stack pointer is out of
+bounds at halt time, i.e. the ROM drives the WST past 255 on stock
+while the vendored pi-uxn harness runs the identical byte-for-byte ROM
+(the two assemblers produce identical images; verified) to completion
+with empty stacks and 0 leaks.
+
+Eliminated hypotheses:
+- assembly divergence: js-assembler and drifblim ROMs are byte-identical
+  (one trailing pad byte), no unresolved references in the k1 log.
+- the System/wst live-vs-frozen DEI divergence: k-poll.tal is its only
+  user and has NO production caller (only test/kpoll-probe.tal invokes
+  jt-poll) — the divergence cannot explain the k1 crash. It IS however
+  a confirmed stock-killer for anything that calls k-poll's block path:
+  the &sw/&sr save loops drain one stack byte per iteration while DEI
+  keeps returning the frozen entry depth on stock, running the WST into
+  underflow. Adaptation required (uxnflo side, per the frozen-VM rule)
+  if k-poll is ever promoted to the scheduler.
+- out-of-bounds RAM writes: all kernel addressing is bounded
+  (k-send-try caps conn ids at 0x1f, arena scans cap at 0x10, memcpy
+  lengths come from slot len bytes) and the harness's own snapshot
+  checks pass.
+
+Open question for the next session: what pushes the WST past 255 on
+stock only. Candidate divergences to probe: the uxncli-uxn2 build's
+overflow guard behavior (does it clamp the pointer on the overflow
+halt?), Console/argument protocol differences on reset, and BRK-rewind
+vs BRK-halt at the k-post quiescence path. A throwaway diagnostic ROM
+(Console markers in k-trace's &rec) can bisect how far stock gets.
