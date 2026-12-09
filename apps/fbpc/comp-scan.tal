@@ -61,8 +61,30 @@
 
 ( -- ; the component loop )
 @comp-scan ( -- )
-	( resume: sb+0x38 id 1 = the command recv (the loop is sb-stateless) )
-	#0038 ;pk-ld JSR2 #01 EQU ?&resume
+	( the flow resume: sb+0x158 = the pending emit step (0 = none);
+	  one IP per activation, park code 4 between — the internal token
+	  rings run at cap 4 and the builder drains between activations,
+	  so a ring never sees two new IPs from one activation )
+	#0158 ;pk-ld JSR2 DUP
+	DUP #00 EQU ?&recvloop
+	DUP #01 EQU ?&recvloop
+	( the flow id byte is consumed by the dispatcher below )
+	POP
+	!&emitflow
+	&recvloop
+		POP
+		!&loop
+	&emitflow
+		( run one step of the flow machine; the return is the park
+		  code: 4 = the step ran (the flow cell points at the next),
+		  0 = the flow finished — the recv loop )
+		;scan-flow JSR2
+		DUP ?&ef-go
+		( done: the flow is cleared by the final step )
+		POP
+		!&loop
+		&ef-go
+		JMP2r
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
@@ -111,7 +133,10 @@
 		STA
 		;scan-sb JSR2 #0160 ADD2 LDA .k-jt-drop LDZ2 JSR2
 		;scan-run JSR2
-		!&loop
+		( the run's file-open emit paced the activation: the lex
+		  resumes via the flow machine (step 0x13) next sweep )
+		#04
+		JMP2r
 
 ( -- ; reset the state and tokenize the file named in sb+04 )
 @scan-run ( -- )
@@ -130,9 +155,12 @@
 	#00 ;scan-sb JSR2 #0050 ADD2 STA
 	#00 ;scan-sb JSR2 #0051 ADD2 STA
 	#00 ;scan-sb JSR2 #0052 ADD2 STA
+	( the flow cells too: a fresh task starts clean )
+	#00 ;scan-sb JSR2 #0158 ADD2 STA
+	#00 ;scan-sb JSR2 #0155 ADD2 STA
 	#04 ;scan-open-b JSR2
-	;scan-lex JSR2
-	;scan-close-f JSR2
+	( the tokenization resumes via flow 0x13 next sweep )
+	#13 ;scan-sb JSR2 #0158 ADD2 STA
 	JMP2r
 
 ( -- ; read the file named at sb+04 into c-buf, NUL-terminated )
@@ -237,7 +265,9 @@
 		DUP #23 EQU ?&hash
 		DUP #2c EQU ?&comma
 		;scan-item JSR2
-		!&tok
+		?&tok
+		#00
+		JMP2r
 	&sp
 		POP
 		;scan-adv JSR2
@@ -247,23 +277,31 @@
 		POP
 		;scan-adv JSR2
 		;scan-eol JSR2
-		!&tok
+		?&tok
+		#00
+		JMP2r
 	&cr
 		POP
 		;scan-adv JSR2
 		;scan-peek JSR2 #0a EQU ?&crlf
 		POP ( the peeked byte: not 0a )
 		;scan-eol JSR2
-		!&tok
+		?&tok
+		#00
+		JMP2r
 	&crlf
 		POP ( the peeked byte: was 0a )
 		;scan-adv JSR2
 		;scan-eol JSR2
-		!&tok
+		?&tok
+		#00
+		JMP2r
 	&hash
 		POP
 		;scan-hash JSR2
-		!&tok
+		?&tok
+		#00
+		JMP2r
 	&comma
 		POP
 		( a comma closes a statement: with none open it is an
@@ -273,6 +311,10 @@
 		;scan-e-char ;scan-err JSR2
 		&cok
 		;scan-end-stmt JSR2
+		?&cadv
+		#00
+		JMP2r
+		&cadv
 		;scan-adv JSR2
 		!&tok
 	&eof
@@ -282,7 +324,283 @@
 		  one byte per file and scan-run rides it out the door )
 		#00 ;scan-sb JSR2 #0046 ADD2 STA
 		;scan-end-stmt JSR2
+		( the statement is closed: pace the file-close bracket )
+		#10 ;scan-sb JSR2 #0158 ADD2 STA
+		#00
 		JMP2r
+
+( -- f^ ; run ONE step of the emit flow machine. The flow cell at
+  sb+0x158 names the step; every step emits at most one IP, parks the
+  next step's id, and returns the park code 4. The flow never blocks:
+  the internal rings (cap 4) never see more than one new IP before
+  the builder drains between activations. )
+@scan-flow ( -- 4^ )
+	#0158 ;pk-ld JSR2 DUP
+	DUP #02 EQU ?&f2
+	DUP #03 EQU ?&f3
+	DUP #04 EQU ?&f4
+	DUP #05 EQU ?&f5
+	DUP #06 EQU ?&f6
+	DUP #07 EQU ?&f7
+	DUP #08 EQU ?&f8
+	DUP #09 EQU ?&f9
+	DUP #0a EQU ?&fa
+	DUP #0b EQU ?&fb
+	DUP #0c EQU ?&fc
+	DUP #0d EQU ?&fd
+	DUP #0e EQU ?&fe
+	DUP #0f EQU ?&ff
+	DUP #10 EQU ?&f10
+	DUP #13 EQU ?&f13
+	POP POP
+	#00
+	JMP2r
+
+	&f11 ( the iip-number post: the accumulation runs inline —
+	  no emits — then back to the recv loop )
+		POP
+		;scan-iip-num JSR2
+		#01 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+
+	&f2 ( the element group step machine: the step at sb+0x155 )
+		POP
+		#0155 ;pk-ld JSR2 DUP
+		DUP #00 EQU ?&g0
+		DUP #01 EQU ?&g1
+		DUP #02 EQU ?&g2
+		DUP #03 EQU ?&g3
+		DUP #04 EQU ?&g4
+		DUP #05 EQU ?&g5
+		POP POP ( the 6: the clear step )
+		;scan-elem-clear JSR2
+		( hand off to the group's continuation flow )
+		#0156 ;pk-ld JSR2 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+		&g0 ( open(flags): the flags at sb+0x154 )
+			POP
+			#0154 ;pk-ld JSR2 ;scan-open-b JSR2
+			#01 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+		&g1 ( left: src sb+0x54, len f-left +0x4f )
+			POP
+			;scan-sb JSR2 #0054 ADD2
+			;scan-sb JSR2 #004f ADD2 LDA
+			#01 #01
+			;scan-emit JSR2
+			( the next present item: node/comp/right/close )
+			#02 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+		&g2 ( node: src sb+0x94, len f-node +0x50; type = the anon flag )
+			POP
+			;scan-sb JSR2 #0094 ADD2
+			;scan-sb JSR2 #0050 ADD2 LDA
+			#01
+			;scan-sb JSR2 #0049 ADD2 LDA ?&g2t
+			#01 !&g2e
+			&g2t #02
+			&g2e
+			;scan-emit JSR2
+			#03 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+		&g3 ( comp: src sb+0x114, len f-comp +0x52 )
+			POP
+			;scan-sb JSR2 #0114 ADD2
+			;scan-sb JSR2 #0052 ADD2 LDA
+			#01 #02
+			;scan-emit JSR2
+			#04 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+		&g4 ( right: src sb+0xd4, len f-right +0x51 )
+			POP
+			;scan-sb JSR2 #00d4 ADD2
+			;scan-sb JSR2 #0051 ADD2 LDA
+			#01 #01
+			;scan-emit JSR2
+			#05 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+		&g5 ( close )
+			POP
+			;scan-close JSR2
+			#06 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+	&f3 ( the arrow-post: the arrow token emit, then the arrows++ )
+		POP
+		;c-payload #00
+		#01 #03
+		;scan-emit JSR2
+		;scan-sb JSR2 #0045 ADD2 LDA INC
+		;scan-sb JSR2 #0045 ADD2 STA
+		#13 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f4 ( the meta ring high byte emit )
+		POP
+		;scan-sb JSR2 #0168 ADD2
+		#01
+		#01 #03
+		;scan-emit JSR2
+		#05 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f5 ( the meta ring low byte emit, then the arrows++ )
+		POP
+		;scan-sb JSR2 #0168 ADD2
+		#02
+		#01 #04
+		;scan-emit JSR2
+		;scan-sb JSR2 #0045 ADD2 LDA INC
+		;scan-sb JSR2 #0045 ADD2 STA
+		#13 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f6 ( the directive open: the kind parked at sb+0x15c )
+		POP
+		#015c ;pk-ld JSR2 ;scan-open-b JSR2
+		( the value: scan inline — no emits until the name token )
+		;scan-adv JSR2 ( past '=' )
+		#0000 .s-i STZ2
+		#01 #015a ;pk-st JSR2
+		&f6val
+			;scan-peek JSR2
+			DUP ;scan-c-word JSR2 ?&f6put
+			POP
+			( the value ends: park the length, the next step emits it )
+			#015a ;pk-ld JSR2
+			#07 #0158 ;pk-st JSR2
+			#04
+			JMP2r
+		&f6put
+			.s-i LDZ #3f GTH ?&f6big
+			;scan-put JSR2
+			;scan-adv JSR2
+			!&f6val
+		&f6big
+			;scan-e-name ;scan-err JSR2
+	&f7 ( the directive name emit )
+		POP
+		;c-str
+		#015a ;pk-ld JSR2
+		#01 #01
+		;scan-emit JSR2
+		#08 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f8 ( the directive close )
+		POP
+		;scan-close JSR2
+		#00 ;scan-sb JSR2 #0046 ADD2 STA
+		#13 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f9 ( the iip open: bracket 0x80 )
+		POP
+		#80 ;scan-open-b JSR2
+		#0a #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&fa ( the iip payload: string (e-type 1) or number (e-type 2) )
+		POP
+		;scan-sb JSR2 #004b ADD2 LDA
+		DUP #01 EQU ?&fas
+		DUP #02 EQU ?&fan
+		POP POP
+		!k-freeze
+		&fas
+			POP
+			;c-str
+			#015a ;pk-ld JSR2
+			#01 #05
+			;scan-emit JSR2
+			!&fapost
+		&fan
+			POP
+			( the number bytes: parked at sb+0x168 by scan-iip-num )
+			;scan-sb JSR2 #0168 ADD2
+			#02
+			#01 #04
+			;scan-emit JSR2
+		&fapost
+			#0b #0158 ;pk-st JSR2
+			#04
+			JMP2r
+	&fb ( the iip close + the element clear )
+		POP
+		;scan-close JSR2
+		;scan-elem-clear JSR2
+		#13 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&fc ( the redecl close )
+		POP
+		;scan-close JSR2
+		#0d #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&fd ( the redecl reopen: the statement open, then the word post )
+		POP
+		#03 ;scan-open-b JSR2
+		#03 ;scan-sb JSR2 #0044 ADD2 STA
+		#00 ;scan-sb JSR2 #0046 ADD2 STA
+		( the word post: park the word, attach an immediate comp )
+		;scan-word-post JSR2
+		#13 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&fe ( the end-stmt close: the bracket, then the stmt state clear )
+		POP
+		;scan-close JSR2
+		#00 ;scan-sb JSR2 #0044 ADD2 STA
+		#00 ;scan-sb JSR2 #0045 ADD2 STA
+		#13 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&ff ( the elem-beg open, then the word post )
+		POP
+		#03 ;scan-open-b JSR2
+		#03 ;scan-sb JSR2 #0044 ADD2 STA
+		#00 ;scan-sb JSR2 #0046 ADD2 STA
+		;scan-word-post JSR2
+		#13 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f10 ( the file close bracket )
+		POP
+		;scan-close-f JSR2
+		#01 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f13 ( the tokenization step: the lex runs the items inline until
+	  one of them yields (the flow cell set) or the file ends (the
+	  file-close flow pending) )
+		POP
+		;scan-lex JSR2
+		#04
+		JMP2r
+
+( word^ -- f^ ; the word post: park the word, attach an immediate
+  comp; 1 = nothing pending, 0 = the flow continued )
+@scan-word-post ( -- )
+	( an ordinary element word: open the statement and park )
+	;scan-park JSR2
+	( an immediately following '(' attaches the component )
+	;scan-sb JSR2 #0046 ADD2 LDA ?&done
+	;scan-peek JSR2 #28 NEQ ?&done
+	;scan-adv JSR2
+	#01 ;scan-sb JSR2 #0048 ADD2 STA
+	;scan-sb JSR2 #0047 ADD2 LDA
+	;scan-sb JSR2 #004a ADD2 STA ( comp-at )
+	;scan-comp-body JSR2
+	&done
+	JMP2r
 
 ( -- ; a '#': a full-line annotation ('# @key value' ending the
   line) is rejected, anything else is a comment skipped to EOL )
@@ -410,10 +728,10 @@
 	DUP #5b EQU ?&obj
 	DUP #30 LTH ?&bad
 	DUP #39 GTH ?&bad
-	( a digit: an IIP number begins a fresh element )
+	( a digit: an IIP number begins a fresh element; the elem-beg's
+	  open emit paces with the iip-number accumulation as the post )
 	POP
-	;scan-elem-beg JSR2
-	;scan-iip-num JSR2
+	#11 ;scan-elem-beg JSR2
 	JMP2r
 	&minus
 		POP
@@ -422,8 +740,7 @@
 		DUP #28 EQU ?&meta
 		POP
 		( -digit: a negative IIP number begins a fresh element )
-		;scan-elem-beg JSR2
-		;scan-iip-num JSR2
+		#11 ;scan-elem-beg JSR2
 		JMP2r
 	&arrow
 		POP
@@ -462,18 +779,25 @@
 		POP
 		;scan-e-char ;scan-err JSR2
 
-( -- ; open the connection statement if not open )
-@scan-elem-beg ( -- )
+( post^ -- f^ ; open the connection statement if not open. The open
+  emit paces with the post flow id (0x0f = the word post, 0x11 = the
+  iip-number post); an already-open statement needs no emit )
+@scan-elem-beg ( post^ -- f^ )
 	;scan-sb JSR2 #0044 ADD2 LDA ?&done
-	#03 ;scan-open-b JSR2
-	#03 ;scan-sb JSR2 #0044 ADD2 STA
-	#00 ;scan-sb JSR2 #0046 ADD2 STA
-	&done JMP2r
+	;scan-sb JSR2 #0158 ADD2 STA
+	#00
+	JMP2r
+	&done
+	POP
+	#01
+	JMP2r
 
-( -- ; close the current element (assembled against the statement
-  terminator) and the statement itself )
-@scan-end-stmt ( -- )
+( -- f^ ; close the current element (assembled against the statement
+  terminator) and the statement itself. The pending element's group
+  paces with the close as its continuation flow (0x0e) )
+@scan-end-stmt ( -- f^ )
 	;scan-sb JSR2 #0044 ADD2 LDA ?&have
+	#01
 	JMP2r
 	&have
 		( an element is pending only when words/comp/iip are parked;
@@ -482,15 +806,14 @@
 		;scan-sb JSR2 #0047 ADD2 LDA ?&asm
 		;scan-sb JSR2 #0048 ADD2 LDA ?&asm
 		;scan-sb JSR2 #004b ADD2 LDA ?&asm
-		;scan-close JSR2
-		#00 ;scan-sb JSR2 #0044 ADD2 STA
-		#00 ;scan-sb JSR2 #0045 ADD2 STA
+		( no element pending: just the statement close )
+		#0e ;scan-sb JSR2 #0158 ADD2 STA
+		#00
 		JMP2r
 		&asm
+			( the group's continuation = the close step )
+			#0e ;scan-sb JSR2 #0156 ADD2 STA
 			;scan-assemble-end JSR2
-			;scan-close JSR2
-			#00 ;scan-sb JSR2 #0044 ADD2 STA
-			#00 ;scan-sb JSR2 #0045 ADD2 STA
 	JMP2r
 
 ( -- ; scan a word (name charset) into c-str, len in s-i, NUL-ended )
@@ -533,27 +856,23 @@
 	&may
 		;scan-peek JSR2 #28 NEQ ?&park
 		;scan-mv-left-node JSR2
-		#04 ;scan-emit-elem JSR2
 		( the element close parks the node as a pending source,
 		  which would make the next element open reject — close and
 		  reopen the statement instead: at phase 2 the close is the
 		  statement close (pending-kind 0 pairs no edge) and the
 		  reopen resets the source state for the second pair )
-		;scan-close JSR2
-		#03 ;scan-open-b JSR2
+		#0c ;scan-sb JSR2 #0156 ADD2 STA
+		#04 ;scan-flow-group JSR2
+		JMP2r
 	&park
 	( an ordinary element word: open the statement and park )
-	;scan-elem-beg JSR2
-	;scan-park JSR2
-	( an immediately following '(' attaches the component )
-	;scan-sb JSR2 #0046 ADD2 LDA ?&done
-	;scan-peek JSR2 #28 NEQ ?&done
-	;scan-adv JSR2
-	#01 ;scan-sb JSR2 #0048 ADD2 STA
-	;scan-sb JSR2 #0047 ADD2 LDA
-	;scan-sb JSR2 #004a ADD2 STA ( comp-at )
-	;scan-comp-body JSR2
-	&done
+	#0f ;scan-elem-beg JSR2
+	?&park2
+	#00
+	JMP2r
+	&park2
+	;scan-word-post JSR2
+	#01
 	JMP2r
 	&dir
 		;scan-directive JSR2
@@ -663,51 +982,26 @@
 		#02 ;scan-directive-val JSR2
 		JMP2r
 
-( kind^ -- ; scan the directive value and emit the statement )
-@scan-directive-val ( kind^ -- )
-	.c-s2 STZ
-	( the statement open rides the directive kind )
-	.c-s2 LDZ ;scan-open-b JSR2
-	;scan-adv JSR2 ( past '=' )
-	#0000 .s-i STZ2
-	&loop
-		;scan-peek JSR2
-		DUP ;scan-c-word JSR2 ?&put
-		POP
-		.s-i LDZ ?&have
-		;scan-e-char ;scan-err JSR2
-	&have
-		;c-str .s-i LDZ
-		#01 ( kind: data ) #01 ( type: NAME )
-		;scan-emit JSR2
-		;scan-close JSR2
-		#00 ;scan-sb JSR2 #0046 ADD2 STA
-		JMP2r
-	&put
-		.s-i LDZ #3f GTH ?&big
-		;scan-put JSR2
-		;scan-adv JSR2
-		!&loop
-	&big
-		;scan-e-name ;scan-err JSR2
-
-( -- ; at a pending element: '-)' > arrow )
-@scan-arrow ( -- )
-	;scan-adv JSR2 ( past '-' )
-	;scan-adv JSR2 ( past '>' )
-	#01 ;scan-assemble JSR2
-	#00 ;scan-sb JSR2 #0046 ADD2 STA
-	( the arrow token: no payload, type 03 )
-	;c-payload #00
-	#01 #03
-	;scan-emit JSR2
-	( arrows++ )
-	;scan-sb JSR2 #0045 ADD2 LDA INC
-	;scan-sb JSR2 #0045 ADD2 STA
+( kind^ -- f^ ; the directive: the open emit paces (flow 6), the
+  value scan and the name/close emits resume via the flow machine )
+@scan-directive-val ( kind^ -- f^ )
+	#015c ;pk-st JSR2
+	#06 ;scan-sb JSR2 #0158 ADD2 STA
+	#00
 	JMP2r
 
-( -- ; '-(' metadata arrow: ring / highWaterMark only )
-@scan-meta ( -- )
+( -- f^ ; at a pending element: '-)' > arrow. The assemble's group
+  paces with the arrow token as its continuation flow )
+@scan-arrow ( -- f^ )
+	;scan-adv JSR2 ( past '-' )
+	;scan-adv JSR2 ( past '>' )
+	#03 ;scan-sb JSR2 #0156 ADD2 STA
+	#01 ;scan-assemble JSR2
+	JMP2r
+
+( -- f^ ; '-(' metadata arrow: ring / highWaterMark only. The
+  assemble's group paces with the ring numbers as its continuation )
+@scan-meta ( -- f^ )
 	;scan-adv JSR2 ( past '-' )
 	;scan-adv JSR2 ( past '(' )
 	#0000 .s-i STZ2
@@ -781,18 +1075,9 @@
 			.c-s1 LDZ2 #00ff AND2 NIP
 			;scan-sb JSR2 #0169 ADD2
 			STA
+			( the ring bytes: already parked at sb+0x168/0x169 above )
+			#04 ;scan-sb JSR2 #0156 ADD2 STA
 			#01 ;scan-assemble JSR2
-			#00 ;scan-sb JSR2 #0046 ADD2 STA
-			;scan-sb JSR2 #0168 ADD2
-			#01
-			#01 #03
-			;scan-emit JSR2
-			;scan-sb JSR2 #0168 ADD2
-			#02
-			#01 #04
-			;scan-emit JSR2
-			;scan-sb JSR2 #0045 ADD2 LDA INC
-			;scan-sb JSR2 #0045 ADD2 STA
 			JMP2r
 	&emt
 		POP2
@@ -800,18 +1085,30 @@
 	&big
 		;scan-e-emt ;scan-err JSR2
 
-( -- ; assemble the pending element against a statement terminator )
-@scan-assemble-end ( -- )
+( -- f^ ; assemble the pending element against a statement terminator )
+@scan-assemble-end ( -- f^ )
 	#00 ;scan-assemble JSR2
-	#00 ;scan-sb JSR2 #0046 ADD2 STA
 	JMP2r
 
-( arrow^ -- ; assemble and emit the element group: open(flags),
+( flags^ -- f^ ; start the element group machine: park the flags
+  and the step, set the flow; the group's continuation flow id was
+  parked at sb+0x156 by the caller. The machine emits one item per
+  activation (flow 2), so the caller yields )
+@scan-flow-group ( flags^ -- f^ )
+	#0154 ;pk-st JSR2
+	#00 #0155 ;pk-st JSR2
+	#02 ;scan-sb JSR2 #0158 ADD2 STA
+	#00
+	JMP2r
+
+( arrow^ -- f^ ; assemble and emit the element group: open(flags),
   [NAME left], [NAME node | COMP anon], [COMP], [NAME right], close.
   Slot roles per the reference binding: arrow-terminated bare pairs
   are node-first, statement-final bare pairs are port-first. The
-  slots normalize into left(f-left) node(f-node) right(f-right). )
-@scan-assemble ( arrow^ -- )
+  slots normalize into left(f-left) node(f-node) right(f-right).
+  The group emission paces: the flow machine (flow 2) emits one item
+  per activation; the continuation flow id comes from sb+0x156 )
+@scan-assemble ( arrow^ -- f^ )
 	.c-s2 STZ
 	( a parked IIP element )
 	;scan-sb JSR2 #004b ADD2 LDA ?&iip
@@ -829,20 +1126,20 @@
 		POP
 		( normalize: the word plays node on both terminators )
 		;scan-mv-left-node JSR2
-		#00 ;scan-emit-elem JSR2
+		#00 ;scan-flow-group JSR2
 		JMP2r
 	&b2
 		POP
 		.c-s2 LDZ ?&b2a
 		( statement-final: left=w1 node=w2 as parked )
-		#01 ;scan-emit-elem JSR2
+		#01 ;scan-flow-group JSR2
 		JMP2r
 		&b2a
 		( arrow: node=w1 right=w2 — shift right first, the node
 		  move would clobber the node slot )
 		;scan-mv-node-right JSR2
 		;scan-mv-left-node JSR2
-		#02 ;scan-emit-elem JSR2
+		#02 ;scan-flow-group JSR2
 		JMP2r
 	&b3
 		( left=w1 node=w2 right=w3 as parked )
@@ -850,7 +1147,7 @@
 		( a three-word statement-final element is rejected )
 		;scan-e-word ;scan-err JSR2
 		&b3ok
-		#03 ;scan-emit-elem JSR2
+		#03 ;scan-flow-group JSR2
 		JMP2r
 	&comp
 		( comp-anon: the element's comp is anonymous )
@@ -866,7 +1163,7 @@
 		.c-s2 LDZ ?&n1a
 		( normalize: node = w1 for the statement-final comp )
 		;scan-mv-left-node JSR2
-		#04 ;scan-emit-elem JSR2
+		#04 ;scan-flow-group JSR2
 		JMP2r
 		&n1a
 		( arrow: right = w2 only when a second word exists — a bare
@@ -874,26 +1171,26 @@
 		  component's default out-port )
 		;scan-sb JSR2 #0050 ADD2 LDA ?&n1r
 		;scan-mv-left-node JSR2
-		#04 ;scan-emit-elem JSR2
+		#04 ;scan-flow-group JSR2
 		JMP2r
 		&n1r
 		;scan-mv-node-right JSR2
 		;scan-mv-left-node JSR2
-		#06 ;scan-emit-elem JSR2
+		#06 ;scan-flow-group JSR2
 		JMP2r
 	&n2
 		POP
 		( left=w1 node=w2 as parked )
 		.c-s2 LDZ ?&n2a
-		#05 ;scan-emit-elem JSR2
+		#05 ;scan-flow-group JSR2
 		JMP2r
 		&n2a
 		( right = w3 when present )
 		;scan-sb JSR2 #0051 ADD2 LDA ?&n2r
-		#05 ;scan-emit-elem JSR2
+		#05 ;scan-flow-group JSR2
 		JMP2r
 		&n2r
-		#07 ;scan-emit-elem JSR2
+		#07 ;scan-flow-group JSR2
 		JMP2r
 	&anon
 		( anon comp: a leading word is a left port )
@@ -905,12 +1202,12 @@
 		POP
 		( node = the anon comp )
 		;scan-comp-to-node JSR2
-		#08 ;scan-emit-elem JSR2
+		#08 ;scan-flow-group JSR2
 		JMP2r
 	&a1
 		POP
 		;scan-comp-to-node JSR2
-		#09 ;scan-emit-elem JSR2
+		#09 ;scan-flow-group JSR2
 		JMP2r
 	&iip
 		( e-type: 1 = string in c-str, 2 = num in s-num )
@@ -918,38 +1215,13 @@
 		( an IIP as the whole statement is dangling )
 		;scan-e-dang ;scan-err JSR2
 		&iipok
-		#80 ;scan-open-b JSR2
-		;scan-sb JSR2 #004b ADD2 LDA
-		DUP #01 EQU ?&iips
-		DUP #02 EQU ?&iipn
-		!&bad2
-		&iips
-			POP
-			;c-str .s-i LDZ
-			#01 #05
-			;scan-emit JSR2
-			!&iipend
-		&iipn
-			POP
-			( the number bytes park in the scan's own sb: the emit
-			  blocks on send and the shared zpage cells get trashed
-			  (c-payload's INC2 write also clobbers d-top). NOTE: the
-			  vendored SFT reverses the shift-nibble semantics — #08
-			  is a right shift 8 here, which is what the hi-byte
-			  extraction needs )
-			.s-num LDZ2 #08 SFT2 NIP
-			;scan-sb JSR2 #0168 ADD2
-			STA
-			.s-num LDZ2 #00ff AND2 NIP
-			;scan-sb JSR2 #0169 ADD2
-			STA
-			;scan-sb JSR2 #0168 ADD2
-			#02
-			#01 #04
-			;scan-emit JSR2
-		&iipend
-		;scan-close JSR2
-		;scan-elem-clear JSR2
+		( park the string length for the payload step; the number
+		  bytes already park at sb+0x168/0x169 in scan-iip-num )
+		.s-i LDZ
+		;scan-sb JSR2 #015a ADD2
+		STA
+		#09 ;scan-sb JSR2 #0158 ADD2 STA
+		#00
 		JMP2r
 	&bad
 		POP
@@ -1153,6 +1425,7 @@
 @scan-emit ( src* len^ kind^ type^ -- )
 	#00 ( the port )
 	;ip-emit JSR2
+	POP
 	JMP2r
 
 ( -- ; scan a single-quoted IIP string: only \' is an escape )

@@ -2,64 +2,64 @@
 ( fbpc/ram.tal — the compiler's complete RAM layout, included last.
   Replaces src/k-ram.tal for this ROM: the config block carries the
   kernel structure pointers, so the layout is free — four PCBs are
-  enough for the four-process compiler flow. The ROM image is about
-  16.7 KB, loaded at 0x0100 and ends below |4800, so every RAM region
-  starts at or above |4800; reservations only, no data. The trace ring
-  must stay below |ffff: with tr-mask enabled the kernel writes wrap
-  16-bit addresses, and an overflowing ring corrupts the zero page and
-  the loaded ROM image (session 9). The JSON output buffer c-wbuf is
-  $1000 for the same reason.
+  enough for the four-process compiler flow. The ROM image grew past
+  19 KB with the emit flow machine and ends below |5800, so every RAM
+  region starts at or above |5800; reservations only, no data. The
+  trace ring must stay below |ffff: with tr-mask enabled the kernel
+  writes wrap 16-bit addresses, and an overflowing ring corrupts the
+  zero page and the loaded ROM image (session 9). The JSON output
+  buffer c-wbuf is $1000 for the same reason.
 
   c-buf holds the .fbp source (cap 0x3fff bytes in comp-scan);
   n-pool holds interned names, components, ports and init data;
   c-wbuf holds the JSON document under construction. )
 
-|4800
+|5800
 @k-pcbs $1840
 
-|6040
+|7040
 @k-conn $200
 
-|6240
+|7240
 @k-arrays $a0
 
-|62e0
+|72e0
 @k-arena $1040
 
-|7320
+|8320
 @c-buf $4000
 
-|b320
+|c320
 @c-str $100
 
-|b420
+|c420
 @n-pool $1000
 
-|c420
+|d420
 @c-wbuf $1000
 
-|d420
+|e420
 @g-nodes $100
 
-|d520
+|e520
 @g-edges $500
 
-|da20
+|ea20
 @g-inits $200
 
-|dc20
+|ec20
 @g-anon $40
 
-|dc60
+|ec60
 @b-line $100
 
-|dd60
+|ed60
 @b-scratch $80
 
-|dde0
+|ede0
 @f-err-line $1
 @f-err-msg $2
 @f-err-path $2
 
-|de00
+|e800
 @k-trace-ring $1800

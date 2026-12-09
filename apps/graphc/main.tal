@@ -24,13 +24,16 @@
 |b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
-|0050
+|006c
+( the tool components' scratch cells. They sit ABOVE the kernel's
+  zero-page scratch (which runs 0x30-0x6a) — the kernel ops (k-send's
+  k-t2, k-memcpy's k-s1/k-s2/k-s3) trash anything in that range while
+  the tool is suspended, so these must never land inside it. The old
+  |0050-|0065 placement overlapped k-t/k-t2/k-t3/k-w/k-c/k-s1/k-s2/
+  k-s3/k-syn/k-p-pcbs and made every tool run stack- and state-crazy.
+  Unused cells (c-s5, c-payload, d-top, g-ch, e-*) are gone. )
 @c-s1 $2 @c-s2 $2 @c-s3 $2 @c-s4 $2 @c-s5 $1
 @c-i $1 @c-j $1 @c-k $1 @c-payload $1 @d-top $2 @g-ch $1
-|0060
-( the ip-emit's own parking cells — the components' c-s* cells must
-  never collide with these, since ip-emit is called mid-task )
-@e-src $2 @e-len $1 @e-kind $1 @e-type $1 @e-port $1
 
 ~src/kernel.tal
 ~src/k1/sb-util.tal

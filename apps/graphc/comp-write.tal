@@ -167,6 +167,13 @@
 	#00 #02 #03 .k-jt-create LDZ2 JSR2
 	#00
 	.k-jt-send LDZ2 JSR2
+	( the send result: 1 = sent — pop it; a would-block is a
+	  compiler-design contract violation: freeze )
+	DUP ?&dsent
+	POP POP
+	!k-freeze
+	&dsent
+	POP
 	( reset the buffer length and the path )
 	#0000
 	.k-jt-state LDZ2 JSR2 #0042 ADD2

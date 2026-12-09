@@ -33,8 +33,15 @@
 	.k-jt-state LDZ2 JSR2
 	JMP2r
 
-( -- ; the component loop )
+( -- ; the component loop: command recv + the phase machine )
 @comp-scan ( -- )
+	( retry a parked token send: the phase cell is already advanced,
+	  so a completed retry falls through to the next step )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 DUP ?&cont
+	POP
+	#004d ;pk-ld JSR2 DUP ?&tokflow
+	POP
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
@@ -45,6 +52,24 @@
 		DUP #01 EQU ?&data
 		DUP #03 EQU ?&close
 		POP POP !k-freeze
+	&cont
+		( the send retry completed: the phase cell is advanced; the
+		  machine continues with the next step )
+		POP
+		#00 #03fb ;pk-st JSR2
+		!&tokflow
+	&tokflow
+		( run one phase step; the park code comes back: 4 = the step
+		  ran, 2 = parked (the conn parked at sb+0x3f0 by the emit,
+		  the phase already advanced), 0 = the machine finished for
+		  this task )
+		;scan-phase JSR2
+		DUP ?&tf-go
+		( done: clear the phase cell, back to the command loop )
+		POP
+		!&loop
+	&tf-go
+		JMP2r
 	&park
 			POP ( the flag=0: the conn follows )
 	#01 ;pk-recv-park-id JSR2
@@ -77,38 +102,156 @@
 		#00
 		;scan-sb JSR2 #0005 ADD2 .c-j LDZ #00 SWP ADD2
 		STA
-		( the first data token of a task triggers the tokenize; the
-		  trailing close is a no-op )
 		( drop the consumed slot )
 		.c-i LDZ .k-jt-drop LDZ2 JSR2
-		( marker f: before scan-run )
-		;scan-run JSR2
-		!&loop
+		( start the phase machine: the manifests once (sb+0x4c), then
+		  the graph section per task )
+		#004c ;pk-ld JSR2 #00 EQU ?&ph-first
+		#09 #004d ;pk-st JSR2
+		!&tokflow
+		&ph-first
+		#01 #004d ;pk-st JSR2
+		!&tokflow
 
-( -- ; tokenize the manifests, then the graph named in sb+05 )
-@scan-run ( -- )
-	( the manifests tokenize ONCE per process: the builder's
-	  registry persists across tasks — its reset only fires at the
-	  manifests-section open — so tasks 2+ skip straight to the
-	  graph section; the flag cell is beyond the per-task state
-	  and never zeroed )
-	;scan-sb JSR2 #004c ADD2 LDA ?&graph
-	;scan-p-man DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
-	;scan-m1 DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
-	;scan-m1 ;scan-file JSR2
-	;scan-close JSR2
-	;scan-m2 DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
-	;scan-m2 ;scan-file JSR2
-	;scan-close JSR2
-	;scan-close JSR2
-	#01 ;scan-sb JSR2 #004c ADD2 STA
-	&graph
-	( the graph section: open, echo the path, the file's tokens, close )
-	;scan-p-gra DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
-	;scan-sb JSR2 #0005 ADD2 DUP2 ;s-len JSR2 SWP2 ;scan-push-str JSR2
-	;scan-sb JSR2 #0005 ADD2 ;scan-file JSR2
-	;scan-close JSR2
-	;scan-close JSR2
+( -- 4^ ; one phase step of the tokenization machine. Returns the
+  park code: 4 = the step ran (the caller re-enters for the next), 2 =
+  the step's send would-block (the conn is parked at sb+0x3f0; the
+  phase is already advanced — the entry's send retry completes this
+  step), 0 = the machine finished for this task )
+@scan-phase ( -- 4^ )
+	#004d ;pk-ld JSR2 DUP
+	#01 EQU ?&p1
+	DUP #02 EQU ?&p2
+	DUP #03 EQU ?&p3
+	DUP #04 EQU ?&p4
+	DUP #05 EQU ?&p5
+	DUP #06 EQU ?&p6
+	DUP #07 EQU ?&p7
+	DUP #08 EQU ?&p8
+	DUP #09 EQU ?&p9
+	DUP #0a EQU ?&pa
+	DUP #0b EQU ?&pb
+	DUP #0c EQU ?&pc
+	DUP #0d EQU ?&pd
+	POP POP
+	#00
+	JMP2r
+
+	&p1 ( manifests section open )
+		POP
+		;scan-p-man DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
+		#02 #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&p2 ( manifest 1 header: open bracket, load the file )
+		POP
+		;scan-m1 DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
+		;scan-m1 ;scan-load-file JSR2
+		#03 #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&p3 ( manifest 1 token steps until EOF )
+		POP
+		;scan-lex JSR2
+		?&p3c
+		( EOF: next phase )
+		#04 #004d ;pk-st JSR2
+		#04
+		JMP2r
+		&p3c
+		#04
+		JMP2r
+	&p4 ( manifest 1 close )
+		POP
+		;scan-close JSR2
+		#05 #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&p5 ( manifest 2 header )
+		POP
+		;scan-m2 DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
+		;scan-m2 ;scan-load-file JSR2
+		#06 #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&p6 ( manifest 2 token steps until EOF )
+		POP
+		;scan-lex JSR2
+		?&p6c
+		#07 #004d ;pk-st JSR2
+		#04
+		JMP2r
+		&p6c
+		#04
+		JMP2r
+	&p7 ( manifest 2 close )
+		POP
+		;scan-close JSR2
+		#08 #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&p8 ( manifests section close; the once-flag )
+		POP
+		;scan-close JSR2
+		#01 #004c ;pk-st JSR2
+		#09 #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&p9 ( graph section open )
+		POP
+		;scan-p-gra DUP2 ;s-len JSR2 NIP ;scan-emit-sec JSR2
+		#0a #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&pa ( the path echo: a data token; then load the graph file )
+		POP
+		;scan-sb JSR2 #0005 ADD2 DUP2 ;s-len JSR2 SWP2 ;scan-push-str JSR2
+		;scan-sb JSR2 #0005 ADD2 ;scan-load-file JSR2
+		#0b #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&pb ( graph token steps until EOF )
+		POP
+		;scan-lex JSR2
+		?&pbc
+		#0c #004d ;pk-st JSR2
+		#04
+		JMP2r
+		&pbc
+		#04
+		JMP2r
+	&pc ( graph section close )
+		POP
+		;scan-close JSR2
+		#0d #004d ;pk-st JSR2
+		#04
+		JMP2r
+	&pd ( the stream close; the machine is done for this task )
+		POP
+		;scan-close JSR2
+		#00 #004d ;pk-st JSR2
+		#00
+		JMP2r
+
+( path* -- ; load a file for tokenizing: the path copy for the error
+  printer, the file into c-buf, the cursor and the line counter reset )
+@scan-load-file ( path* -- )
+	( park the path: the copy below uses it twice )
+	.c-s1 STZ2
+	.c-s1 LDZ2
+	;scan-sb JSR2 #0045 ADD2
+	.c-s1 LDZ2
+	;s-len JSR2
+	;k-memcpy JSR2
+	POP2 POP2
+	.c-s1 LDZ2 ;c-buf ;scan-load JSR2
+	( reset the cursor and the line counter: the val first, then the addr )
+	#0000
+	;scan-sb JSR2 #0002 ADD2
+	STA2
+	#00
+	;scan-sb JSR2 #0004 ADD2
+	STA
 	JMP2r
 
 ( src* len^ kind^ type^ -- ; the shared emit: create a slot, copy the
@@ -169,28 +312,6 @@
 ( -- ; a null data token )
 @scan-push-bang ( -- )
 	;scan-sb JSR2 #0046 ADD2 #00 #01 #00 ;scan-emit JSR2
-	JMP2r
-
-( -- ; read the current path (sb+45) into c-buf and tokenize it )
-@scan-file ( path* -- )
-	.c-s1 STZ2 ( park the path: scan-load re-parks it after use )
-	( copy it into sb+45 for the error printer: src, dst, len* )
-	.c-s1 LDZ2
-	;scan-sb JSR2 #0045 ADD2
-	.c-s1 LDZ2
-	;s-len JSR2
-	;k-memcpy JSR2
-	POP2 POP2
-	( load the file into c-buf )
-	.c-s1 LDZ2 ;c-buf ;scan-load JSR2
-	( reset the cursor and the line counter: the val first, then the addr )
-	#0000
-	;scan-sb JSR2 #0002 ADD2
-	STA2
-	#00
-	;scan-sb JSR2 #0004 ADD2
-	STA
-	;scan-lex JSR2
 	JMP2r
 
 ( path* buf* -- ; read a file into buf (cap 0x2000 bytes), NUL-terminate )
@@ -294,70 +415,74 @@
 	#0a #19 DEO
 	!k-freeze
 
-( -- ; the main token loop )
-@scan-lex ( -- )
-	&tok
-		;scan-ws JSR2
-		;scan-peek JSR2
-		DUP ?&have !&done
-		&have
-			DUP #7b EQU ?&obj
-			DUP #5b EQU ?&arr
-			DUP #7d EQU ?&cobj
-			DUP #5d EQU ?&carr
-			DUP #22 EQU ?&str
-			DUP #74 EQU ?&lt
-			DUP #66 EQU ?&lf
-			DUP #6e EQU ?&ln
-			DUP #2d EQU ?&num
-			DUP #30 LTH ?&bad
-			#39 GTH ?&bad
-			;scan-num JSR2
-			!&tok
-		&obj
-			POP
-			#7b ;scan-open-b JSR2
-			;scan-adv JSR2
-			!&tok
-		&arr
-			POP
-			#5b ;scan-open-b JSR2
-			;scan-adv JSR2
-			!&tok
-		&cobj
-			POP
-			;scan-close JSR2
-			;scan-adv JSR2
-			!&tok
-		&carr
-			POP
-			;scan-close JSR2
-			;scan-adv JSR2
-			!&tok
-		&str
-			POP
-			;scan-str JSR2
-			!&tok
-		&lt
-			POP
-			;scan-lit JSR2
-			!&tok
-		&lf
-			POP
-			;scan-lit JSR2
-			!&tok
-		&ln
-			POP
-			;scan-lit JSR2
-			!&tok
-		&num
-			;scan-num JSR2
-			!&tok
-		&bad
-			;scan-e-char ;scan-err JSR2
-		&done
-			JMP2r
-
+( -- f^ ; consume ONE token from the cursor: 1 = a token was
+  processed, 0 = EOF (nothing left in the file) )
+@scan-lex ( -- f^ )
+	;scan-ws JSR2
+	;scan-peek JSR2
+	DUP ?&have
+	POP
+	#00
+	JMP2r
+	&have
+		DUP #7b EQU ?&obj
+		DUP #5b EQU ?&arr
+		DUP #7d EQU ?&cobj
+		DUP #5d EQU ?&carr
+		DUP #22 EQU ?&str
+		DUP #74 EQU ?&lt
+		DUP #66 EQU ?&lf
+		DUP #6e EQU ?&ln
+		DUP #2d EQU ?&num
+		DUP #30 LTH ?&bad
+		#39 GTH ?&bad
+		;scan-num JSR2
+		!&one
+	&obj
+		POP
+		#7b ;scan-open-b JSR2
+		;scan-adv JSR2
+		!&one
+	&arr
+		POP
+		#5b ;scan-open-b JSR2
+		;scan-adv JSR2
+		!&one
+	&cobj
+		POP
+		;scan-close JSR2
+		;scan-adv JSR2
+		!&one
+	&carr
+		POP
+		;scan-close JSR2
+		;scan-adv JSR2
+		!&one
+	&str
+		POP
+		;scan-str JSR2
+		!&one
+	&lt
+		POP
+		;scan-lit JSR2
+		!&one
+	&lf
+		POP
+		;scan-lit JSR2
+		!&one
+	&ln
+		POP
+		;scan-lit JSR2
+		!&one
+	&num
+		POP
+		;scan-num JSR2
+		!&one
+	&bad
+		;scan-e-char ;scan-err JSR2
+	&one
+	#01
+	JMP2r
 ( b^ -- ; append one byte to c-str at the count cursor )
 @scan-put ( b -- )
 	;c-str .c-s1 LDZ #00 SWP ADD2
