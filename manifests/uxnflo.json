@@ -376,7 +376,7 @@
     },
     {
       "name": "uxnflo/add",
-      "path": "lib/fbp/math.tal#comp-add",
+      "path": "lib/fbp/add.tal#comp-add",
       "type": "elementary",
       "description": "Adder: sums the trigger number with the latched b number (default 0 when never latched), emitting the wrapping 16-bit sum on out. Emits on each a trigger; closes out when both in-streams have ended.",
       "signature": {
@@ -394,6 +394,38 @@
           {
             "name": "out",
             "datatype": "int"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/compare",
+      "path": "lib/fbp/compare.tal#comp-compare",
+      "type": "elementary",
+      "description": "Threshold comparison (MicroFlo math/Compare shape): threshold is the latch in-port (default 0), value the trigger; per trigger, all three out-ports emit a boolean — below (value < threshold), equal, above. Comparisons are unsigned 16-bit. Closes all outs when both in-streams have ended.",
+      "signature": {
+        "inports": [
+          {
+            "name": "threshold",
+            "datatype": "int"
+          },
+          {
+            "name": "value",
+            "datatype": "int"
+          }
+        ],
+        "outports": [
+          {
+            "name": "below",
+            "datatype": "bool"
+          },
+          {
+            "name": "equal",
+            "datatype": "bool"
+          },
+          {
+            "name": "above",
+            "datatype": "bool"
           }
         ]
       }

@@ -1,0 +1,177 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/compare.tal — the layer-0 comparison primitive, doc 3.
+  MicroFlo math/Compare's interface: threshold (latch, int, default
+  0), value (trigger, int); below/equal/above (bool) outs. On each
+  value trigger every out-port receives a boolean — the FBP stream
+  idiom: a wired outcome port sees 0s and 1s, so flow/Gate-style
+  consumers can gate on it. Unconnected out-ports drop their sends
+  (SPEC 3.x FBP norm), so a graph may wire only the outcome it needs.
+  Comparisons are unsigned 16-bit — Uxn GTH2/LTH2/EQU2 semantics; the
+  datasheet must state this (MicroFlo uses signed Int32).
+
+  The component runs until both in-streams have ended (EOS), then
+  closes all three outs with k-close and terminates. Open/close
+  brackets are transparent and dropped. Contract violations freeze:
+  non-number payloads (len != 2) and unknown recv kinds.
+
+  State block: +00/01 the threshold latch, +02/03 the value being
+  routed (survives send parks — the sends re-derive their booleans
+  from it), +04 the send index (0 below, 1 equal, 2 above pending;
+  3 none), +05 the poll mask. The sb tail from +0x3ec is reserved
+  for the kernel park cells — see lib/fbp/ip.tal and
+  src/k1/sb-util.tal. )
+
+@comp-compare ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the latches default to 0 from zeroed RAM — no init stores )
+		!&loop
+	&resend
+		POP
+		( the arena freed: the send index still names the pending bool )
+		!&send
+	&cont
+		POP
+		( the parked bool send completed: clear the marker, advance )
+		#00 #03fb ;pk-st JSR2
+		#0004 ;pk-ld JSR2 INC #0004 ;pk-st JSR2
+		!&send
+
+	&loop
+		( poll with nothing but the mask on the stack: SPEC 3.9 plus
+		  the k-poll stack-image contract; the mask skips ports whose
+		  stream has ended )
+		#0005 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#02 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&port-thr
+		POP
+		( the trigger port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-val
+		POP
+		SWP
+		DUP #01 EQU ?&val-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&port-thr
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-thr
+		POP
+		SWP
+		DUP #01 EQU ?&thr-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		( open/close brackets are transparent: drop and continue )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-thr
+		POP
+		#0005 ;pk-ld JSR2 #01 ORA #0005 ;pk-st JSR2
+		!&loop
+	&eos-val
+		POP
+		#0005 ;pk-ld JSR2 #02 ORA #0005 ;pk-st JSR2
+		!&loop
+
+	&thr-data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&thr-len
+		!k-freeze
+	&thr-len
+		.k-jt-state LDZ2 JSR2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&val-data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&val-len
+		!k-freeze
+	&val-len
+		LDA2
+		.k-jt-state LDZ2 JSR2 INC2 INC2
+		STA2
+		.k-jt-drop LDZ2 JSR2
+		#00 #0004 ;pk-st JSR2
+		!&send
+
+	( the send flow: one bool per activation step, parks between;
+	  the boolean re-derives from the sb value and threshold )
+	&send
+		#0004 ;pk-ld JSR2
+		DUP #03 EQU ?&send-done
+		DUP
+		SWP
+		;comp-cmp JSR2
+		SWP
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		( blocked: ip-bool parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		#0004 ;pk-ld JSR2 INC #0004 ;pk-st JSR2
+		!&send
+	&send-done
+		POP
+		#00 #0004 ;pk-st JSR2
+		!&loop
+
+( idx^ -- bool^ ; the routed boolean for the pending send index:
+  0 below (value < threshold), 1 equal, 2 above. Reads the sb state;
+  the idx is stashed across the loads and dispatched on top afterwards )
+@comp-cmp ( idx^ -- bool^ )
+	STH
+	.k-jt-state LDZ2 JSR2 INC2 INC2 LDA2
+	.k-jt-state LDZ2 JSR2 LDA2
+	STHr
+	DUP #00 EQU ?&lt
+	DUP #01 EQU ?&eq
+	DUP #02 EQU ?&gt
+	POP POP2 POP2 #00 JMP2r
+	&lt
+		POP LTH2 JMP2r
+	&eq
+		POP EQU2 JMP2r
+	&gt
+		POP GTH2 JMP2r

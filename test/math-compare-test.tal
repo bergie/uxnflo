@@ -1,0 +1,140 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( math-compare-test.tal — the second layer-0 library component:
+  math/Compare. Graph: cmp1 (threshold IIP 5) receives 3/5/7 on its
+  value port — one below, one equal, one above; cmp2 (default
+  threshold 0) receives 1/2/3 — all above. All three out-ports emit a
+  boolean per trigger, so the false stream is observed (cmp2's
+  below/equal observers see three 0 bytes each). The cmp1 outs run at
+  cap 1: the second trigger's three sends block mid-flow and the
+  compare parks until the observers drain — the park/resume and the
+  send-index continuation are exercised.
+  Expected: cmp1's below/equal/above streams are 01 00 00 / 00 01 00 /
+  00 00 01 (one bool per trigger); cmp2's above = 01 01 01 and its
+  below/equal = 00 00 00; the threshold latch = 0005. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/add.tal
+~lib/fbp/compare.tal
+~test/tap.tal
+~test/fx/math-compare-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#000a tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all nine processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #09 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4-6: cmp1's below/equal/above bool streams: one bool per trigger,
+	  01 00 00 / 00 01 00 / 00 00 01 across triggers 3, 5, 7 )
+	#03 ;t-sb JSR2 LDA #03 EQU
+	#03 ;t-sb JSR2 INC2 LDA #01 EQU
+	#03 ;t-sb JSR2 INC2 INC2 LDA #00 EQU
+	#03 ;t-sb JSR2 INC2 INC2 INC2 LDA #00 EQU
+	AND AND AND
+	;t-msg-o1b tap-ok
+	#04 ;t-sb JSR2 LDA #03 EQU
+	#04 ;t-sb JSR2 INC2 LDA #00 EQU
+	#04 ;t-sb JSR2 INC2 INC2 LDA #01 EQU
+	#04 ;t-sb JSR2 INC2 INC2 INC2 LDA #00 EQU
+	AND AND AND
+	;t-msg-o1e tap-ok
+	#05 ;t-sb JSR2 LDA #03 EQU
+	#05 ;t-sb JSR2 INC2 LDA #00 EQU
+	#05 ;t-sb JSR2 INC2 INC2 LDA #00 EQU
+	#05 ;t-sb JSR2 INC2 INC2 INC2 LDA #01 EQU
+	AND AND AND
+	;t-msg-o1a tap-ok
+	( 7: cmp2's above saw three 01s )
+	#08 ;t-sb JSR2 LDA #03 EQU
+	#08 ;t-sb JSR2 INC2 LDA #01 EQU
+	#08 ;t-sb JSR2 INC2 INC2 LDA #01 EQU
+	#08 ;t-sb JSR2 INC2 INC2 INC2 LDA #01 EQU
+	AND AND AND
+	;t-msg-o2a tap-ok
+	( 8-9: cmp2's below/equal saw three 00s — the false stream flows )
+	#06 ;t-sb JSR2 LDA #03 EQU
+	#06 ;t-sb JSR2 INC2 LDA #00 EQU
+	#06 ;t-sb JSR2 INC2 INC2 LDA #00 EQU
+	#06 ;t-sb JSR2 INC2 INC2 INC2 LDA #00 EQU
+	AND AND AND
+	;t-msg-o2b tap-ok
+	#07 ;t-sb JSR2 LDA #03 EQU
+	#07 ;t-sb JSR2 INC2 LDA #00 EQU
+	#07 ;t-sb JSR2 INC2 INC2 LDA #00 EQU
+	#07 ;t-sb JSR2 INC2 INC2 INC2 LDA #00 EQU
+	AND AND AND
+	;t-msg-o2e tap-ok
+	( 10: cmp1 latched the threshold IIP 0005 )
+	#01 ;t-sb JSR2 LDA2 #0005 EQU2
+	;t-msg-latch tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-o1b "c1 20 "below 00
+@t-msg-o1e "c1 20 "equal 00
+@t-msg-o1a "c1 20 "above 00
+@t-msg-o2a "c2 20 "above 00
+@t-msg-o2b "c2 20 "below 00
+@t-msg-o2e "c2 20 "equal 00
+@t-msg-latch "thr 20 "latch 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-math-compare 00
+	01
+	56 0050
+
+~src/k-ram.tal
