@@ -1,0 +1,156 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/div.tal — the layer-0 division primitive, doc 3.
+  Components are k-poll driven: one activation polls the mapped
+  in-ports with the sb mask, processes one packet, and loops. Blocked
+  recvs park via pk-recv-park; blocked sends park through the ip.tal
+  helpers and resume via pk-send-resume. Both stacks must be empty at
+  every k-poll call — k-poll saves a non-empty stack image over the
+  low sb cells, which would clobber component state.
+
+  Number convention (see lib/fbp/ip.tal): a number is a fixed 2-byte
+  big-endian payload sent with IP type 02.
+
+  math/Div — ports match the math/Add family: b latch, a trigger,
+  out. Emits out = a / b — unsigned integer division (Uxn DIV2,
+  quotient only). Division by zero yields 0 per the Uxn opcode spec,
+  which also covers the default b=0: an unconnected b latch means
+  every trigger divides by zero and emits 0. uxnflo extension:
+  MicroFlo has no Div. b defaults
+  to 0 when never latched. The component runs until both in-streams
+  have ended (EOS), then closes its out-port with k-close and
+  terminates. Open/close brackets arriving on either port are
+  transparent and dropped. Contract violations freeze: non-number
+  payloads (len != 2) and unknown recv kinds.
+
+  State block: +00/01 the b latch, +02 the b-latched flag, +03 the
+  poll mask, +04/05 the quotient scratch for the pending send,
+  +07 the init flag. The sb tail from +0x3ec is reserved for the
+  kernel park cells — see lib/fbp/ip.tal and src/k1/sb-util.tal. )
+
+@comp-div ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( init once: the flag guards every later wake )
+		#01 #0007 ;pk-st JSR2
+		#00 #0002 ;pk-st JSR2
+		#00 #0003 ;pk-st JSR2
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		( clear the resume id: the retry succeeds or re-parks fresh )
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the sum is still at sb+0x04, re-send )
+		!&send
+	&cont
+		POP
+		( the parked value send completed: clear the marker, loop )
+		#00 #03fb ;pk-st JSR2
+	!&loop
+
+	&loop
+		( poll with empty stacks: SPEC 3.9 plus the k-poll stack-image
+		  contract; the mask skips ports whose stream has ended )
+		#0003 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the out-stream, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&port-b
+		POP
+		( the trigger port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-a
+		POP
+		SWP
+		DUP #01 EQU ?&a-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&port-b
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-b
+		POP
+		SWP
+		DUP #01 EQU ?&b-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		( open/close brackets are transparent: drop and continue )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-b
+		POP
+		#0003 ;pk-ld JSR2 #01 ORA #0003 ;pk-st JSR2
+		!&loop
+	&eos-a
+		POP
+		#0003 ;pk-ld JSR2 #02 ORA #0003 ;pk-st JSR2
+		!&loop
+
+	&b-data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&b-len
+		!k-freeze
+	&b-len
+		.k-jt-state LDZ2 JSR2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		#01 #0002 ;pk-st JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&a-data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&a-len
+		!k-freeze
+	&a-len
+		LDA2
+		.k-jt-state LDZ2 JSR2 LDA2
+		DIV2
+		.k-jt-state LDZ2 JSR2 #0004 ADD2
+		STA2
+		.k-jt-drop LDZ2 JSR2
+	&send
+		.k-jt-state LDZ2 JSR2 #0004 ADD2
+		#00
+		;ip-num JSR2
+		DUP ?&sent
+		POP
+		( blocked: ip-num parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		!&loop

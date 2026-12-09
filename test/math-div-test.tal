@@ -1,0 +1,130 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( sub-test.tal — the first layer-0 library component: math/Add.
+  Graph: a test driver feeds three trigger numbers to two add instances;
+  add1 gets the latch IIP b=0007, add2 has no b (default 0). Two
+  observers record the results. The add1->obs1 conn has cap 1 so the
+  round-robin sweep fills it and exercises the send-block park and
+  resume path mid-flow: the driver bursts three values plus a close on
+  both trigger ports in its first activation, then add1 processes one
+  trigger per activation and blocks on the second send until obs1
+  drains.
+  Expected: obs1 sees 0008 0009 000A, obs2 sees 0001 0002 0003. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/div.tal
+~test/tap.tal
+~test/fx/math-div-graph.tal
+
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0009 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all five processes done )
+	#00 ;t-p-done JSR2 #01 ;t-p-done JSR2 AND
+	#02 ;t-p-done JSR2 AND #03 ;t-p-done JSR2 AND
+	#04 ;t-p-done JSR2 AND
+	;t-msg-done tap-ok
+	( 3: the arena is free — loop with the flag on the return stack )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: obs1 counted three results )
+	#03 ;t-sb JSR2 LDA #03 EQU
+	;t-msg-o1count tap-ok
+	( 5: obs1 values — 6 bytes at sb+1 vs the exp table, byte-wise )
+	#01 STH
+	#0000
+	&t-o1
+		DUP2 #0006 EQU2 ?&t-o1d
+		DUP2 ;t-o1-exp ADD2 STH2
+		DUP2 #03 ;t-sb JSR2 INC2 ADD2 LDA
+		STH2r LDA EQU
+		STHr SWP AND STH
+		INC2 !&t-o1
+	&t-o1d
+		POP2
+	STHr
+	;t-msg-o1 tap-ok
+	( 6: obs2 counted three results )
+	#04 ;t-sb JSR2 LDA #03 EQU
+	;t-msg-o2count tap-ok
+	( 7: obs2 values — 6 bytes at sb+1 vs the exp table, byte-wise )
+	#01 STH
+	#0000
+	&t-o2
+		DUP2 #0006 EQU2 ?&t-o2d
+		DUP2 ;t-o2-exp ADD2 STH2
+		DUP2 #04 ;t-sb JSR2 INC2 ADD2 LDA
+		STH2r LDA EQU
+		STHr SWP AND STH
+		INC2 !&t-o2
+	&t-o2d
+		POP2
+	STHr
+	;t-msg-o2 tap-ok
+	( 8: div1 latched the IIP value 0002 )
+	#01 ;t-sb JSR2 LDA2 #0002 EQU2
+	;t-msg-latch tap-ok
+	( 9: the latched flag is set )
+	#01 ;t-sb JSR2 INC2 INC2 LDA #01 EQU
+	;t-msg-flag tap-ok
+	tap-done
+	JMP2r
+
+@t-o1-exp 0000 0001 0001
+@t-o2-exp 0000 0000 0000
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-o1count "obs1 20 "count 00
+@t-msg-o1 "obs1 20 "values 00
+@t-msg-o2count "obs2 20 "count 00
+@t-msg-o2 "obs2 20 "values 00
+@t-msg-latch "b 20 "latch 00
+@t-msg-flag "latched 20 "flag 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-div 00
+	01
+	56 0050
+
+~src/k-ram.tal

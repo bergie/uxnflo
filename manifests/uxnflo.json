@@ -423,6 +423,54 @@
       }
     },
     {
+      "name": "uxnflo/mul",
+      "path": "lib/fbp/mul.tal#comp-mul",
+      "type": "elementary",
+      "description": "Multiplier: multiplies the trigger number with the latched b number (default 0 when never latched), emitting the wrapping 16-bit product on out (MUL2 takes the low 16 bits of the full product). Emits on each a trigger; closes out when both in-streams have ended. uxnflo extension: MicroFlo has no Mul.",
+      "signature": {
+        "inports": [
+          {
+            "name": "b",
+            "datatype": "int"
+          },
+          {
+            "name": "a",
+            "datatype": "int"
+          }
+        ],
+        "outports": [
+          {
+            "name": "out",
+            "datatype": "int"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uxnflo/div",
+      "path": "lib/fbp/div.tal#comp-div",
+      "type": "elementary",
+      "description": "Divider: integer-divides the trigger number by the latched b number (default 0 when never latched), emitting the unsigned quotient on out. Division by zero yields 0 per the Uxn opcode spec, which also covers the b=0 default: every trigger emits 0. Emits on each a trigger; closes out when both in-streams have ended. uxnflo extension: MicroFlo has no Div.",
+      "signature": {
+        "inports": [
+          {
+            "name": "b",
+            "datatype": "int"
+          },
+          {
+            "name": "a",
+            "datatype": "int"
+          }
+        ],
+        "outports": [
+          {
+            "name": "out",
+            "datatype": "int"
+          }
+        ]
+      }
+    },
+    {
       "name": "uxnflo/compare",
       "path": "lib/fbp/compare.tal#comp-compare",
       "type": "elementary",

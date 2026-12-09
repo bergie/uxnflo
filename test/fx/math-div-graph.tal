@@ -1,0 +1,138 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( math-div-graph.tal — the graph fixture for math-div-test: the
+  test driver, the observers, and the gt tables. Included by
+  test/math-div-test.tal after the kernel and the ip/mul libs.
+  Graph: driver out0/out1 -> add1/add2 trigger ports; add1 has the
+  latch IIP b=0007, add2 has none. add1->obs1 runs at cap 1 so the
+  sweep fills the ring and the add parks mid-flow on its second
+  value send until obs1 drains. )
+
+( test driver: out0 and out1 each get the three values from t-vals,
+  then a stream close. Sends through ip-num; the close is k-close —
+  the stream end, not a close bracket. State: +00 idx, +01 port.
+  The cont marker means the parked value send completed )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( fresh: idx 0, port 0 )
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		( clear the resume id: the same send flow re-runs )
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&loop
+		#0000 ;pk-ld JSR2
+		#03 EQU ?&do-close
+		#0000 ;pk-ld JSR2
+		#00 SWP #0002 MUL2
+		;t-vals ADD2
+		( ip-num takes ( src* port^ ) — the 2-byte length is implied
+		  by the number convention, do not push it separately )
+		#0001 ;pk-ld JSR2
+		;ip-num JSR2
+		DUP ?&v-sent
+		POP
+		#02 JMP2r
+	&v-sent
+		POP
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&do-close
+		#0001 ;pk-ld JSR2
+		.k-jt-close LDZ2 JSR2
+		#0001 ;pk-ld JSR2 INC #0001 ;pk-st JSR2
+		#0001 ;pk-ld JSR2
+		#02 EQU ?&d-done
+		#00 #0000 ;pk-st JSR2
+		!&loop
+	&d-done
+		#00 JMP2r
+
+( test observer: records incoming numbers into its state block.
+  State: +00 count, +01.. value pairs, +10 the init flag.
+  Terminates on EOS; brackets are dropped )
+@comp-observer ( -- )
+	#0010 ;pk-ld JSR2
+	DUP ?&obs-init-done
+	POP
+	#01 #0010 ;pk-st JSR2
+	#00 #0000 ;pk-st JSR2
+	!&obs-loop
+	&obs-init-done
+		POP
+	&obs-loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&obs-park
+		DUP #02 EQU ?&obs-done
+		POP
+		SWP
+		DUP #01 EQU ?&obs-data
+		DUP #02 EQU ?&obs-brk
+		DUP #03 EQU ?&obs-brk
+		!k-freeze
+	&obs-brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&obs-loop
+	&obs-park
+		POP
+		pk-recv-park
+	&obs-done
+		POP
+		#00 JMP2r
+	&obs-data
+		( the kind copy from the dispatch test )
+		POP
+		( store the 2-byte value at sb+0x01 + count*2 )
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&obs-len
+		!k-freeze
+	&obs-len
+		LDA2
+		.k-jt-state LDZ2 JSR2 #0001 ADD2
+		#0000 ;pk-ld JSR2
+		#00 SWP #0002 MUL2 ADD2
+		STA2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&obs-loop
+
+@g-classes =comp-driver =comp-div =comp-observer
+
+@gt-nodes 05
+	0000 0000 00
+	0007 0000 01
+	000c 0000 01
+	0011 0000 02
+	0016 0000 02
+@gt-edges 04
+	00 00 01 01 04
+	00 01 02 01 04
+	01 00 03 00 01
+	02 00 04 00 04
+@gt-iips 01
+	01 00 01 02 02 0000
+@gt-names "driver 00 "div1 00 "div2 00 "obs1 00 "obs2 00
+@gt-data 0002
+
+@t-vals 0001 0002 0003
