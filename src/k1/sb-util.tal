@@ -49,6 +49,7 @@
 		.k-jt-send LDZ2 JSR2
 		DUP ?&done
 		( blocked: park the conn for the sched's wait-send, resume id 2 )
+		POP ( the f=0 — k-send-try pushes [conn, f] on a block )
 		#03f0 ;pk-st JSR2
 		#02 #0038 ;pk-st JSR2
 		#02
