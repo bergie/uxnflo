@@ -399,6 +399,30 @@
       }
     },
     {
+      "name": "uxnflo/sub",
+      "path": "lib/fbp/sub.tal#comp-sub",
+      "type": "elementary",
+      "description": "Subtractor: subtracts the latched b number (default 0 when never latched) from the trigger number, emitting the wrapping 16-bit difference on out. Emits on each a trigger; closes out when both in-streams have ended. uxnflo extension: MicroFlo's math/Sub saturates int32, uxnflo numbers wrap 16-bit (same convention as math/Add).",
+      "signature": {
+        "inports": [
+          {
+            "name": "b",
+            "datatype": "int"
+          },
+          {
+            "name": "a",
+            "datatype": "int"
+          }
+        ],
+        "outports": [
+          {
+            "name": "out",
+            "datatype": "int"
+          }
+        ]
+      }
+    },
+    {
       "name": "uxnflo/compare",
       "path": "lib/fbp/compare.tal#comp-compare",
       "type": "elementary",
