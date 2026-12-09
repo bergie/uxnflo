@@ -497,6 +497,30 @@
           }
         ]
       }
+    },
+    {
+      "name": "uxnflo/xor",
+      "path": "lib/fbp/xor.tal#comp-xor",
+      "type": "elementary",
+      "description": "Boolean exclusive-or (MicroFlo logic/Xor shape): b is the latch in-port (default false), a the trigger; emits a XOR b per a trigger. No re-evaluation clause: a b arrival is a pure latch and never sends on its own. Closes out when both in-streams end.",
+      "signature": {
+        "inports": [
+          {
+            "name": "b",
+            "datatype": "bool"
+          },
+          {
+            "name": "a",
+            "datatype": "bool"
+          }
+        ],
+        "outports": [
+          {
+            "name": "out",
+            "datatype": "bool"
+          }
+        ]
+      }
     }
   ]
 }

@@ -1,0 +1,138 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/xor.tal — the layer-0 boolean exclusive-or primitive, doc 3.
+  MicroFlo logic/Xor's interface: b (bool, latch, default false), a
+  (bool, trigger), out (bool). On an a trigger emits a XOR b (Uxn
+  EOR). MicroFlo's Xor has NO re-evaluation clause: a b arrival is a
+  pure latch and never triggers a send on its own — unlike And/Or,
+  where a later b re-emits once a has fired.
+  send flow single: the a trigger path stores the triggering value in
+  the lastA cell, so the emitted boolean is always lastA XOR b.
+  The component runs until both in-streams have ended (EOS), then
+  closes its out-port with k-close and terminates. Open/close
+  brackets are transparent and dropped. Contract violations freeze:
+  non-boolean payloads (len != 1) and unknown recv kinds.
+
+  State block: +00 the b latch, +01 lastA, +02 the a-has-fired flag,
+  +03 the poll mask. The sb tail from +0x3ec is reserved for the
+  kernel park cells — see lib/fbp/ip.tal and src/k1/sb-util.tal. )
+
+@comp-xor ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the latches default to false from zeroed RAM — no stores )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the booleans re-derive from the sb state )
+		!&send
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		!&loop
+
+	&loop
+		( poll with nothing but the mask on the stack: SPEC 3.9 plus
+		  the k-poll stack-image contract )
+		#0003 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the out-stream, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&port-b
+		POP
+		( the trigger port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-a
+		POP
+		SWP
+		DUP #01 EQU ?&a-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&port-b
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-b
+		POP
+		SWP
+		DUP #01 EQU ?&b-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		( open/close brackets are transparent: drop and continue )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+	&eos-b
+		POP
+		#0003 ;pk-ld JSR2 #01 ORA #0003 ;pk-st JSR2
+		!&loop
+	&eos-a
+		POP
+		#0003 ;pk-ld JSR2 #02 ORA #0003 ;pk-st JSR2
+		!&loop
+
+	&b-data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#01 EQU ?&b-len
+		!k-freeze
+	&b-len
+		LDA
+		.k-jt-state LDZ2 JSR2
+		STA
+		.k-jt-drop LDZ2 JSR2
+		( a pure latch: no re-evaluation, loop and wait for a trigger )
+		!&loop
+	&a-data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#01 EQU ?&a-len
+		!k-freeze
+	&a-len
+		LDA
+		.k-jt-state LDZ2 JSR2 INC2
+		STA
+		#01 #0002 ;pk-st JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&send
+	( the send flow: out = lastA XOR b, re-derived from the sb )
+	&send
+		.k-jt-state LDZ2 JSR2 LDA
+		.k-jt-state LDZ2 JSR2 INC2 LDA
+		EOR
+		#00
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		( blocked: ip-bool parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		!&loop
