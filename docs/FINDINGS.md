@@ -2015,3 +2015,43 @@ ROMs only because there they tip the already-fragile balance into
 faults; the clean build hangs silently on stock instead). Root-cause
 hunt for the per-activation leaks is the next session's mechanical
 work: the delta script and zp-watch are committed and ready.
+
+## Session: per-activation WST leak root-caused and fixed — pk-send-resume
+
+The "every process leaks per activation" finding was chased to its
+origin with the park tracer: the first leaked byte appears in the
+scheduler's global working stack right after an activation whose entry
+called pk-send-resume. Root cause, in src/k1/sb-util.tal:
+
+    @pk-send-resume ( -- )
+        #0038 ;pk-ld JSR2 #02 EQU ?&retry
+        JMP2r
+
+pk-ld pushes the resume id; the DUP-test chain consumes one copy and
+the JCI the flag, leaving the id on the working stack. The early
+return (id != 2, the common fresh-entry case) returns WITH the id
+still on the stack; the retry path keeps it beneath the re-sent slot
+arguments through k-send-try, so the blocked and done returns carry
+it too. Every activation therefore added one stray byte to the
+scheduler's global stack. The bytes accumulate across activations
+(observed as entry depths 2,2,3,3,4,4...), eventually wild-store over
+the kernel jump table (comp-sort/notfirst's sb-relative STA2 shifting
+by two writes over ZP 0x33), which redirects jt-recv into
+comp-idxwrite and the scheduler then re-enters the wrong component
+until the return stack overflows.
+
+Fix: consume the id explicitly on both paths. Harness result: 5/5
+assertions, zero land-depth leaks (depth at every afterrun/resume land
+is now exactly 1 = the park code), 204362 cycles.
+
+Remaining stock-only issue, unchanged: the latest-upstream uxncli
+(Varvara 79K banner) exits before k-post/t-main on the clean build
+(silent exit code 0, no stack-dump output), or livelocks/silently
+exits depending on 2-byte ROM layout shifts from instrumentation.
+The harness reproduces nothing of this; park dumps via the stock's
+own System/0x0e debug port show both stacks empty at 29 park events
+before the flow stops. Listing order (sorted vs readdir order) ruled
+out as the trigger (the harness with unsorted listings still passes).
+Device-semantics audit so far: console, File read/write/list, and
+System/wst|rst DEI all match the harness; the flow divergence point
+on stock is still unidentified.
