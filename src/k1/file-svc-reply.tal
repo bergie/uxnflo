@@ -1,0 +1,161 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/file-svc-reply.tal — the reply phase of the File-device
+  boundary services: the piece-continuation machinery (&flow-reply
+  and its rp-* sub-blocks) that streams replies to REQ clients.
+  Included by file-svc.tal; the phase is jump-called by
+  file-svc-cycle, so the definition order is free. )
+
+	&flow-reply
+		( send the piece at sb+0x82 )
+		#0082 ;pk-ld JSR2
+		DUP #00 EQU ?&rp-open
+		DUP #01 EQU ?&rp-chunks
+		DUP #02 EQU ?&rp-chunk2
+		DUP #04 EQU ?&rp-wdata
+		POP
+		!&rp-close
+		( after a piece sends, the next piece comes from sb+0x83 )
+		&rp-sent
+				#0083 ;pk-ld JSR2 #0082 ;pk-st JSR2
+			!&flow-reply
+		&rp-open
+				POP ( the piece )
+			( the op determines the reply shape: 01/02 read, 03 write )
+			.k-jt-state LDZ2 JSR2 LDA
+			DUP #03 EQU ?&rp-w-open
+			POP
+			( the read reply: the fd read + the open bracket )
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2 #0180 ;fd-read JSR2
+			( store the got short at sb+0x80 )
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 STA2
+			.k-jt-state LDZ2 JSR2 LDA ;file-svc-open JSR2
+			#00 EQU ?&rp-block
+			( the next piece: got==0 -> close ; else the chunks.
+			  the got is a SHORT: read both bytes )
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+			DUP2 #0000 EQU2 ?&rp-o-none
+			POP2 #01 #0083 ;pk-st JSR2
+			!&rp-sent
+			&rp-o-none
+				POP2 #03 #0083 ;pk-st JSR2
+				!&rp-sent
+		&rp-w-open
+				POP ( the op )
+			( clear append so the first write replaces the file )
+			#0087 ;pk-ld JSR2 #07 ADD #00 SWP DEO
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+			;fd-write JSR2
+			POP2 ( the got: the flush below reports the real success )
+			( flush: re-write the name, which closes and flushes )
+			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+			( the next piece = the write data )
+			#04 #0083 ;pk-st JSR2
+			#03 ;file-svc-open JSR2
+			#00 EQU ?&rp-block
+			!&rp-sent
+		&rp-chunks
+				POP ( the piece )
+			( the got bytes at sb+0x100: one chunk <= 255, else 255 + rest.
+			  the got is a SHORT: read both bytes )
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+			DUP2 #0000 EQU2 ?&rp-c-none
+			DUP2 #00ff LTH2 ?&rp-c-small
+			POP2
+			( the first 255-byte chunk: the len is a byte for ip-data )
+			.k-jt-state LDZ2 JSR2 #0100 ADD2 #ff #00 ;ip-data JSR2
+			#00 EQU ?&rp-block
+			( the next piece = the rest chunk )
+			#02 #0083 ;pk-st JSR2
+			!&rp-sent
+			&rp-c-none
+				POP2 #03 #0083 ;pk-st JSR2
+				!&rp-sent
+			&rp-c-small
+				POP2
+				.k-jt-state LDZ2 JSR2 #0100 ADD2
+				( the got is a short, big-endian: hi at 0x80, lo at 0x81 —
+				  the chunk len is the low byte )
+				#0081 ;pk-ld JSR2
+				#00
+				;ip-data JSR2
+				#00 EQU ?&rp-block
+				#03 #0083 ;pk-st JSR2
+				!&rp-sent
+		&rp-chunk2
+			POP ( the piece )
+			.k-jt-state LDZ2 JSR2 #0100 ADD2 #00ff ADD2
+			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2 #00ff SUB2
+			SWP POP
+			#00
+			;ip-data JSR2
+			#00 EQU ?&rp-block
+			#03 #0083 ;pk-st JSR2
+			!&rp-sent
+		&rp-wdata
+				POP ( the piece )
+			.k-jt-state LDZ2 JSR2 INC2
+			#01 #00
+			;ip-data JSR2
+			#00 EQU ?&rp-block
+			#03 #0083 ;pk-st JSR2
+			!&rp-sent
+		&rp-close
+				;file-svc-close JSR2
+			#00 EQU ?&rp-block
+			( the reply done: the flow idle )
+			#00 #0086 ;pk-st JSR2
+			#00 #0082 ;pk-st JSR2
+			#00
+			JMP2r
+		&rp-block
+			#03
+			JMP2r
+
+( -- ; File 1 boundary: serve requests until the REQ stream closes )
+@file1-svc ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&cont
+	&loop
+		#a0 ;file-svc-cycle JSR2
+		DUP #02 EQU ?&parked
+		DUP #01 EQU ?&closed
+		POP ( 0 = served )
+		!&loop
+	&parked
+		DUP #03 EQU ?&send-parked
+		POP
+		#01 JMP2r ( the recv park: the conn already at sb+0x3f0, resume id 1 )
+	&send-parked
+		POP
+		#02 JMP2r ( the send park: the conn already at sb+0x3f0, resume id 2 )
+	&closed
+		POP
+		#00 JMP2r
+	&cont
+		!&loop
+
+( -- ; File 2 boundary: serve requests until the REQ stream closes )
+@file2-svc ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&cont
+	&loop
+		#b0 ;file-svc-cycle JSR2
+		DUP #02 EQU ?&parked
+		DUP #01 EQU ?&closed
+		POP ( 0 = served )
+		!&loop
+	&parked
+		DUP #03 EQU ?&send-parked
+		POP
+		#01 JMP2r ( the recv park: the conn already at sb+0x3f0, resume id 1 )
+	&send-parked
+		POP
+		#02 JMP2r ( the send park: the conn already at sb+0x3f0, resume id 2 )
+	&closed
+		POP
+		#00 JMP2r
+	&cont
+		!&loop

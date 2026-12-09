@@ -1,0 +1,126 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/fswalk-entries.tal — the entry-walk phase of the fswalk
+  component: the per-listing-entry pipeline (name extraction, the
+  REQ send, the md/patch flow) and the batch close. Entered by a
+  far jump from fswalk.tal after the listing stream completes;
+  returns to comp-fswalk's dispatch loop via the full-path ref. )
+
+@fswalk-entries ( -- )
+	&entry
+		LDAk ?&entry-body
+		POP2
+		!&walk-done
+	&entry-body
+		#0005 ADD2
+		( cur in .k-s1 (no kernel calls inside the scan); WST keeps [name*] )
+		DUP2 .k-s1 STZ2
+		&scan
+			.k-s1 LDZ2 LDA #0a EQU ?&scan-done
+			.k-s1 LDZ2 INC2 .k-s1 STZ2
+			!&scan
+		&scan-done
+		( WST [name*] ; .k-s1 = name-end )
+		( stash name* and next* in the state block — k-memcpy clobbers
+		  .k-s1..s3, and the RS holds the component return frame )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2
+		STA2
+		.k-s1 LDZ2 INC2
+		.k-jt-state LDZ2 JSR2 #01e6 ADD2
+		STA2
+		( WST [] ; diff = name-end - name )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
+		.k-s1 LDZ2 SWP2 SUB2
+		( WST [diff*] )
+		( skip directories: the char before name-end == "/" )
+		.k-s1 LDZ2 #0001 SUB2 LDA #2f EQU ?&skip
+		( too short to carry an extension: skip )
+		DUP2 #0004 LTH2 ?&skip
+		( extension checks: name-end-3 = ".", -2 = m, -1 = d )
+		.k-s1 LDZ2 #0003 SUB2 LDA #2e NEQ ?&skip
+		.k-s1 LDZ2 #0002 SUB2 LDA #6d NEQ ?&skip
+		.k-s1 LDZ2 #0001 SUB2 LDA #64 NEQ ?&skip
+		!&kept
+	&skip
+		( next entry from sb+0x1e6 )
+		POP
+		.k-jt-state LDZ2 JSR2 #01e6 ADD2 LDA2
+		!&entry
+	&kept
+		( WST [diff*] )
+		( store name-len* at sb+0x1e2 )
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2
+		STA2
+		( copy the name into sb+0x1a0: src, dst, len = diff )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #01a0 ADD2
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+		;k-memcpy JSR2
+		POP2
+		( NUL-terminate at the returned dst-end )
+		STH2 #00 STH2r STA
+		( REQ label: op byte 02 at sb+0x40, full path copy at sb+0x41 )
+		.k-jt-state LDZ2 JSR2 #0040 ADD2 STH2
+		#02 STH2r STA
+		( copy the dir path: src = sb+0, dst = sb+0x41 )
+		.k-jt-state LDZ2 JSR2 #0040 ADD2 INC2
+		.k-jt-state LDZ2 JSR2
+		SWP2
+		;s-copy JSR2
+		( separator slash at the returned dst-end; keep a copy for INC2 )
+		DUP2 STH2
+		#2f STH2r STA
+		( name dst = slash-addr + 1 )
+		INC2
+		( copy the name from sb+0x1a0: src, dst, len = diff )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
+		SWP2
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+		;k-memcpy JSR2
+		POP2
+		( NUL-terminate )
+		STH2 #00 STH2r STA
+		( req len = pathlen + namelen + 3 )
+		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+		ADD2 #0003 ADD2 NIP
+		;fswalk-req JSR2
+	&ropen-recv
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&ropen-park
+		DUP #02 EQU ?&ropen-eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #02 EQU ?&ropen
+		POP POP !k-freeze
+		&ropen-park
+				POP ( the flag=0: the conn follows )
+	#05 ;pk-recv-park-id JSR2
+		&ropen-eos
+			POP ( the flag=2 )
+			!k-freeze
+		&ropen
+			POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+			( a fresh file: clear the substream open flag )
+			.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
+			#00 STH2r STA
+			;fswalk-forward JSR2
+			#00 EQU ?fswalk-entries/ab
+			!&skip-entry
+		&skip-entry
+			( update next entry: name + name-len + 1 )
+			.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
+			.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+			ADD2 INC2
+			.k-jt-state LDZ2 JSR2 #01e6 ADD2
+			STA2
+			.k-jt-state LDZ2 JSR2 #01e6 ADD2 LDA2
+			!&entry
+	&walk-done
+		( batch marker: a close bracket on the file substream — the REQ
+		  stream stays open so the next rebuild can reuse it )
+		#06 #003c ;pk-st JSR2
+		#01 ;ip-close JSR2
+		#00 EQU ?fswalk-entries/ab
+		!comp-fswalk/loop
+	&ab
+		#02 JMP2r

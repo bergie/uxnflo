@@ -52,7 +52,7 @@
 	DUP #02 EQU ?&chunk-cont
 	( completed site 3: the REQ close went out — await the RES data )
 	POP
-	!&rdata
+	!ix-write-reply/rdata
 	&resume-ropen
 		POP ( the resume id )
 		#01 .k-jt-recv LDZ2 JSR2
@@ -60,7 +60,7 @@
 		DUP #02 EQU ?&reply-eos
 		POP ( the flag=1 )
 		SWP
-		DUP #02 EQU ?&ropen
+		DUP #02 EQU ?ix-write-reply/ropen
 		POP POP !k-freeze
 	&reply-eos
 		POP ( the flag=2 )
@@ -70,7 +70,7 @@
 	#03 ;pk-recv-park-id JSR2
 	&resume-rd
 		POP ( the resume id )
-		!&rdata
+		!ix-write-reply/rdata
 	&data
 		POP
 		#03ec ;pk-st JSR2
@@ -124,7 +124,7 @@
 		#0c
 		#00
 		;ip-open JSR2
-		#00 EQU ?&ab
+		#00 EQU ?ix-write-reply/ab
 	&open-done
 		( chunk offsets: remaining = ptr - sb, offset = 0 )
 		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
@@ -152,7 +152,7 @@
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 			NIP #00
 			;ip-data JSR2
-			#00 EQU ?&ab
+			#00 EQU ?ix-write-reply/ab
 		&chunk-cont
 			( off += n ; rem -= n )
 			.k-jt-state LDZ2 JSR2 #0384 ADD2 DUP2 LDA2
@@ -165,61 +165,13 @@
 		&chunks-done
 			#03 #03fe ;pk-st JSR2
 			#00 ;ip-close JSR2
-			#00 EQU ?&ab
+			#00 EQU ?ix-write-reply/ab
 			( the REQ stream stays open across rebuilds; drain the reply )
 			#01 .k-jt-recv LDZ2 JSR2
-			DUP #00 EQU ?&rpark
+			DUP #00 EQU ?ix-write-reply
 			DUP #02 EQU ?&reply-eos
 			POP ( the flag=1 )
 			SWP
-			DUP #02 EQU ?&ropen
+			DUP #02 EQU ?ix-write-reply/ropen
 			POP POP !k-freeze
-		&rpark
-				POP ( the flag=0: the conn follows )
-	#03 ;pk-recv-park-id JSR2
-		&ropen
-			POP .k-jt-drop LDZ2 JSR2
-		&rdata
-			#01 .k-jt-recv LDZ2 JSR2
-			DUP #00 EQU ?&rdpark
-			DUP #02 EQU ?&reply-eos
-			POP ( the flag=1 )
-			SWP
-			DUP #01 EQU ?&rd
-			DUP #03 EQU ?&rc
-			POP POP !k-freeze
-		&rdpark
-			POP
-				POP ( the flag=0: the conn follows )
-	#04 ;pk-recv-park-id JSR2
-		&rd
-			POP ( the kind ) .k-jt-drop LDZ2 JSR2
-			!&rdata
-		&rc
-			POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
-		&fin-ok
-			( snapshot hook: the index is on disk; the ROM main may
-			  capture it per rebuild through k-jt-snap )
-			.k-jt-snap LDZ2 ORA ?&snap
-			!&reset
-		&snap
-			.k-jt-snap LDZ2 JSR2
-		&reset
-			( reset for the next rebuild batch: the first row
-			  re-inits the write pointer and the header )
-			.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2
-			#00 STH2r STA
-			( done signal on out1 when the graph maps a second
-			  out-port: an open bracket with an empty label )
-			.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA #01 GTH ?&dsig
-			!&loop
-		&dsig
-			#0000 #00 #01
-			;ip-open JSR2
-			#00 EQU ?&ab
-			!&loop
-		&ab
-			#02 JMP2r
-
-@ix-header "id 09 "status 09 "due 09 "priority 09 "title 0a 00
-@ix-name "index.tsv 00
+~src/k1/ix-write-reply.tal

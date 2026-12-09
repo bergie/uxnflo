@@ -1,0 +1,122 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/counter-steps2.tal — the quickadd half of the scripted
+  action driver's step machine (s12-s22; included by
+  counter-steps.tal — the states tail-jump to cnt-next, so the
+  definition order is free). )
+
+( s12: the clock reply recv on in2 )
+@cnt-s12 ( -- )
+	#02 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #01 EQU ?&c-s4-take
+	POP POP !k-freeze
+( s13: the quickadd scope send on out3 )
+	&c-park
+			POP ( the flag=0: the conn follows )
+			#03fb ;pk-ld JSR2 ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		!k-freeze
+	&c-s4-take
+		POP ( the kind=1 )
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0020 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s13 ( -- )
+	.k-jt-state LDZ2 JSR2 #0000 ADD2
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s14: the title send on out3 )
+@cnt-s14 ( -- )
+	;qa-title
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s15: the due send on out3 )
+@cnt-s15 ( -- )
+	;qa-due
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s16: the priority send on out3 )
+@cnt-s16 ( -- )
+	;qa-prio
+	#03
+	;cnt-send JSR2
+	!cnt-next
+( s17: the timestamp send on out3 )
+@cnt-s17 ( -- )
+	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	#14
+	#03
+	;ip-data JSR2
+	!cnt-next
+( s18: wait for the quickadd done on in3 )
+@cnt-s18 ( -- )
+	#03 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #02 EQU ?&c-take-open
+	POP POP !k-freeze
+( s19: the trigger send on out0 )
+	&c-park
+			POP ( the flag=0: the conn follows )
+			#03fb ;pk-ld JSR2 ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		!k-freeze
+	&c-take-open
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s19 ( -- )
+	;cnt-trigger JSR2
+	!cnt-next
+( s20: wait for the rebuild-done on in1 )
+@cnt-s20 ( -- )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&c-park
+	DUP #02 EQU ?&c-eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #02 EQU ?&c-take-open
+	POP POP !k-freeze
+( s21: the poison pills: close every mapped out-port, done )
+	&c-park
+			POP ( the flag=0: the conn follows )
+			#03fb ;pk-ld JSR2 ;pk-recv-park-id JSR2
+	&c-eos
+		POP ( the flag=2 )
+		!k-freeze
+	&c-take-open
+		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+		!cnt-next
+
+@cnt-s21 ( -- )
+	#00 .k-jt-close LDZ2 JSR2
+	#01 .k-jt-close LDZ2 JSR2
+	#02 .k-jt-close LDZ2 JSR2
+	#03 .k-jt-close LDZ2 JSR2
+	#00 JMP2r ( park 0: done )
+( s22: the bare variant's pill: out0 only )
+@cnt-s22 ( -- )
+	#00 .k-jt-close LDZ2 JSR2
+	#00 JMP2r ( park 0: done )
+
+( the step tables: the full action script and the bare rebuild script )
+
+( the step tables: the full action script and the bare rebuild script )
+

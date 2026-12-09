@@ -1,0 +1,51 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/fswalk-walk2.tal — the fswalk REQ-flow phases: the REQ
+  open/close/req-done and the per-file substream open/chunk/done
+  continuations, dispatch-switched on the 0x3c phase cell. Jumped
+  into from fswalk.tal's send continuation; the park returns go
+  to fswalk-entries' shared ab. The definition order is free. )
+
+@fswalk-walk2
+
+	&sc-req-close
+		POP
+		( the REQ open succeeded: send the REQ close, then await the RES )
+		#02 #003c ;pk-st JSR2
+		#00 ;ip-close JSR2
+		#00 EQU ?fswalk-entries/ab
+		!comp-fswalk/lopen-recv
+	&sc-req-done
+		POP
+		( the REQ close succeeded: await the RES open reply )
+		!comp-fswalk/lopen-recv
+	&sc-sub-open
+		POP
+		( the substream open succeeded: store the flag, forward the
+		  chunk from the sb+0x3d stash )
+		.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
+		#01 STH2r STA
+		#04 #003c ;pk-st JSR2
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		#01
+		;ip-data JSR2
+		#00 EQU ?fswalk-entries/ab
+		#003d ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		( continue the chunks loop with a call, so the forward's tail
+		  keeps a return frame )
+		;fswalk-forward JSR2
+		#00 EQU ?fswalk-entries/ab
+		!fswalk-entries/skip-entry
+	&sc-chunk
+		POP
+		( the chunk send succeeded: drop the recv'd ip, continue the loop )
+		#003d ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		;fswalk-forward JSR2
+		#00 EQU ?fswalk-entries/ab
+		!fswalk-entries/skip-entry
+	&sc-sub-done
+		POP
+		( the substream close succeeded: advance to the next entry )
+		!fswalk-entries/skip-entry

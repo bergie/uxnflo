@@ -1,0 +1,56 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/ix-write-reply.tal — the reply phase of the index writer:
+  the REQ substream reply blocks (open/chunks/eos) and the batch
+  snapshot/reset tail. Entered by a jump from index-write.tal's
+  recv dispatch; the park code propagates to the scheduler via
+  this routine's #02 JMP2r, so the definition order is free. )
+
+@ix-write-reply ( -- )
+				POP ( the flag=0: the conn follows )
+	#03 ;pk-recv-park-id JSR2
+		&ropen
+			POP .k-jt-drop LDZ2 JSR2
+		&rdata
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #00 EQU ?&rdpark
+			DUP #02 EQU ?comp-idxwrite/reply-eos
+			POP ( the flag=1 )
+			SWP
+			DUP #01 EQU ?&rd
+			DUP #03 EQU ?&rc
+			POP POP !k-freeze
+		&rdpark
+			POP
+				POP ( the flag=0: the conn follows )
+	#04 ;pk-recv-park-id JSR2
+		&rd
+			POP ( the kind ) .k-jt-drop LDZ2 JSR2
+			!&rdata
+		&rc
+			POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		&fin-ok
+			( snapshot hook: the index is on disk; the ROM main may
+			  capture it per rebuild through k-jt-snap )
+			.k-jt-snap LDZ2 ORA ?&snap
+			!&reset
+		&snap
+			.k-jt-snap LDZ2 JSR2
+		&reset
+			( reset for the next rebuild batch: the first row
+			  re-inits the write pointer and the header )
+			.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2
+			#00 STH2r STA
+			( done signal on out1 when the graph maps a second
+			  out-port: an open bracket with an empty label )
+			.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA #01 GTH ?&dsig
+			!comp-idxwrite/loop
+		&dsig
+			#0000 #00 #01
+			;ip-open JSR2
+			#00 EQU ?&ab
+			!comp-idxwrite/loop
+		&ab
+			#02 JMP2r
+
+@ix-header "id 09 "status 09 "due 09 "priority 09 "title 0a 00
+@ix-name "index.tsv 00
