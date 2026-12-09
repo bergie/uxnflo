@@ -24,6 +24,12 @@
 	JMP2r
 
 
+( -- ; arena full: park code 3, resume id 7 — the component's entry
+  re-runs the send flow from its sb state. Ends the activation )
+@pk-arena-park ( -- )
+	#07 #03fa ;pk-st JSR2
+	#03 POP2r JMP2r
+
 ( conn^ -- ; blocked recv: park the conn, resume id 1, park code 1 )
 @pk-recv-park ( conn^ -- )
 	#03f0 ;pk-st JSR2
@@ -32,9 +38,22 @@
 
 ( conn^ -- ; blocked send: park the conn, resume id 2, park code 2 )
 @pk-send-park ( conn^ -- )
+	pk-park-send
+	#02 POP2r JMP2r
+
+( conn^ -- ; blocked send: register the wait conn and the resume id
+  but return to the caller — the ip.tal helpers use this to return
+  done^ = 0 while the component propagates the park itself )
+@pk-park-send ( conn^ -- )
 	#03f0 ;pk-st JSR2
 	#02 #03fa ;pk-st JSR2
-	#02 POP2r JMP2r
+	JMP2r
+
+( -- ; the pending send went through: clear the slot/port markers )
+@pk-clear-send ( -- )
+	#00 #03fc ;pk-st JSR2
+	#00 #03fd ;pk-st JSR2
+	JMP2r
 
 ( -- ; retry a parked send (slot sb+0x3a, port sb+0x3b). Ends the
   activation if it blocks again; when the retry completes, sets

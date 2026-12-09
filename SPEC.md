@@ -278,6 +278,11 @@ create  ( len kind type -- ip|ff )   ff = arena full; caller parks (wait-arena)
 send    ( ip port -- f [conn] )      f = 1: sent, the kernel owns the IP.
                                      f = 0: would-block, conn on top; the
                                      caller keeps IP ownership and parks.
+                                     A port with no wired connection (conn
+                                     0xff) drops the IP and returns f = 1:
+                                     the FBP norm for unconnected outputs,
+                                     so multi-out components need no sink
+                                     wiring. A corrupt conn freezes.
 recv    ( port -- f [conn] )         f = 0: empty, conn on top (park recv).
                                      f = 2: end-of-stream (closed and drained).
 recv    ( port -- kind ip f )        f = 1: take; flag on top, ip beneath it.

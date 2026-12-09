@@ -46,16 +46,12 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&o-sent
 	POP
-	( blocked: park the conn for the sched's wait-send, resume id 2 )
-	#03f0 ;pk-st JSR2
-	#02 #03fa ;pk-st JSR2
+	pk-park-send
 	#00
 	JMP2r
 	&o-sent
 		POP
-		( the send went through: clear the pending markers )
-		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
-		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
+		pk-clear-send
 		#01
 		JMP2r
 	&o-arena
@@ -64,9 +60,7 @@
 		  current sb state, which is exactly what the fresh path does
 		  when the create now succeeds )
 		POP
-		#07 #03fa ;pk-st JSR2
-		#03
-		POP2r JMP2r
+		pk-arena-park
 
 ( src* len^ port^ -- done^ ; send a data IP carrying len bytes copied from src )
 @ip-data ( src* len^ port^ -- done^ )
@@ -97,23 +91,17 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&d-sent
 	POP
-	( blocked: park the conn for the sched's wait-send, resume id 2 )
-	#03f0 ;pk-st JSR2
-	#02 #03fa ;pk-st JSR2
+	pk-park-send
 	#00
 	JMP2r
 	&d-sent
 		POP
-		( the send went through: clear the pending markers )
-		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
-		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
+		pk-clear-send
 		#01
 		JMP2r
 	&d-arena
 		POP
-		#07 #03fa ;pk-st JSR2
-		#03
-		POP2r JMP2r
+		pk-arena-park
 
 ( port^ -- done^ ; send a close bracket with an empty label )
 @ip-close ( port^ -- done^ )
@@ -131,23 +119,17 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&c-sent
 	POP
-	( blocked: park the conn for the sched's wait-send, resume id 2 )
-	#03f0 ;pk-st JSR2
-	#02 #03fa ;pk-st JSR2
+	pk-park-send
 	#00
 	JMP2r
 	&c-sent
 		POP
-		( the send went through: clear the pending markers )
-		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
-		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
+		pk-clear-send
 		#01
 		JMP2r
 	&c-arena
 		POP
-		#07 #03fa ;pk-st JSR2
-		#03
-		POP2r JMP2r
+		pk-arena-park
 
 ( src* port^ -- done^ ; send a 2-byte big-endian number IP:
   len 2, kind 1, type 02 (int) — the library's number convention )
@@ -178,20 +160,45 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&n-sent
 	POP
-	( blocked: park the conn for the sched's wait-send, resume id 2 )
-	#03f0 ;pk-st JSR2
-	#02 #03fa ;pk-st JSR2
+	pk-park-send
 	#00
 	JMP2r
 	&n-sent
 		POP
-		( the send went through: clear the pending markers )
-		#00 .k-jt-state LDZ2 JSR2 #03fc ADD2 STA
-		#00 .k-jt-state LDZ2 JSR2 #03fd ADD2 STA
+		pk-clear-send
 		#01
 		JMP2r
 	&n-arena
 		POP
-		#07 #03fa ;pk-st JSR2
-		#03
-		POP2r JMP2r
+		pk-arena-park
+
+( val^ port^ -- done^ ; send a 1-byte boolean IP: len 1, kind 1,
+  type 01 (bool) — the library's boolean convention, MicroFlo's
+  WireType::Bool. On an arena-full park the value is lost; the
+  component's resume flow re-derives it from its sb state )
+@ip-bool ( val^ port^ -- done^ )
+	#03fd ;pk-st JSR2
+	#03fc ;pk-ld JSR2 #00 EQU ?&b-ok
+	( a send is already pending: drop the val and return blocked )
+	POP #00 JMP2r
+	&b-ok
+	#01 #01 #01
+	.k-jt-create LDZ2 JSR2
+	DUP #ff EQU ?&b-arena
+	#03fc ;pk-st JSR2
+	#03fc ;pk-ld JSR2
+	#00 SWP #0104 MUL2
+	.k-p-arena LDZ2 ADD2
+	#0004 ADD2
+	STA
+	#03fc ;pk-ld JSR2
+	#03fd ;pk-ld JSR2
+	.k-jt-send LDZ2 JSR2
+	DUP ?&b-sent
+	POP pk-park-send #00 JMP2r
+	&b-sent
+		POP
+		pk-clear-send
+		#01
+		JMP2r
+	&b-arena pk-arena-park
