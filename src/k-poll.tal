@@ -65,32 +65,14 @@
 			#00 #00
 			JMP2r
 		&block
-			;k-poll/retry STH2
-			( the retry needs the mask back; park it at PCB+4 )
+			( suspend-by-exit: on wake the entry re-runs from the top
+			  and re-polls with the component's own sb mask, so no VM
+			  stack save/restore is needed — and none is possible on
+			  stock: System/wst DEI returns the frozen entry depth
+			  there, so the old DEI-based save loops saved nothing and
+			  the DEOs rewound live stacks mid-flow (the stock-killer).
+			  The mask is parked at PCB+4 for the resume. )
 			.k-t2 LDZ .k-cpcb LDZ2 #0004 ADD2 STA
-			#00 .k-i STZ
-			&sw
-				.System/wst DEI ?&swb !&swd
-				&swb
-					.k-cpcb LDZ2 #0409 ADD2 .k-i LDZ #00 SWP ADD2 STA
-					.k-i LDZ INC .k-i STZ
-					!&sw
-				&swd
-			( record saved WST depth )
-			.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 STA
-			#00 .k-i STZ
-			&sr
-				.System/rst DEI ?&srb !&srd
-				&srb
-					STHr
-					.k-cpcb LDZ2 #0509 ADD2 .k-i LDZ #00 SWP ADD2 STA
-					.k-i LDZ INC .k-i STZ
-					!&sr
-				&srd
-			( record saved RST depth )
-			.k-i LDZ .k-cpcb LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 STA
-			#00 .System/wst DEO
-			#00 .System/rst DEO
 			#03 .k-cpcb LDZ2 INC2 INC2 STA
 			( waitconn marker: 0xfe = waiting on any of the registered ports )
 			#fe .k-cpcb LDZ2 INC2 INC2 INC2 STA
@@ -116,14 +98,15 @@
 					.k-i LDZ INC .k-i STZ
 					!&reg
 			&regd
-			( the park code returns through the caller frames to the
-			  scheduler's afterrun, which marks the process BLOCKED_RECV
-			  — the !k-scanloop jump that used to end this path left the
-			  caller's frames stranded on the return stack, so every
-			  later dispatch ran with a polluted RST and its residue
-			  cascaded into the next component's entry )
+			( the park code goes to the scheduler's afterrun, which marks
+			  the process BLOCKED_RECV. Unwind the poll's and the caller's
+			  frames, then transfer control to the afterrun directly —
+			  the old !k-scanloop jump left both frames stranded on the
+			  return stack (rst grew 4 bytes per block), and a plain
+			  JMP2r would unwind past the scheduler's own boot frame )
 			.k-cur LDZ INC #0f AND .k-scan STZ
-			#01 POP2r POP2r JMP2r
+			#01 POP2r POP2r
+			!k-scanloop/afterrun
 		&retry
 			.k-cpcb LDZ2 #0004 ADD2 LDA .k-t2 STZ
 			!&try
