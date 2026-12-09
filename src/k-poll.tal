@@ -116,8 +116,14 @@
 					.k-i LDZ INC .k-i STZ
 					!&reg
 			&regd
+			( the park code returns through the caller frames to the
+			  scheduler's afterrun, which marks the process BLOCKED_RECV
+			  — the !k-scanloop jump that used to end this path left the
+			  caller's frames stranded on the return stack, so every
+			  later dispatch ran with a polluted RST and its residue
+			  cascaded into the next component's entry )
 			.k-cur LDZ INC #0f AND .k-scan STZ
-			!k-scanloop
+			#01 POP2r POP2r JMP2r
 		&retry
 			.k-cpcb LDZ2 #0004 ADD2 LDA .k-t2 STZ
 			!&try

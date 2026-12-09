@@ -12,7 +12,10 @@
   keeps the check a no-op on stock VMs until the live-DEI adaptation
   lands. A non-empty dispatch stack is a contract violation: freeze. )
 @g-disp-check ( -- )
-	#00 .System/wst DEI #00 EQU ?&ok
+	( the .System/wst short leaves its high byte on the stack; the
+	  DEI replaces the low byte with the live depth, and the EQU
+	  consumes both — the routine is stack-neutral end to end )
+	.System/wst DEI #00 EQU ?&ok
 	;k-freeze JSR2
 	&ok
 	JMP2r
