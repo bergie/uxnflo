@@ -449,6 +449,30 @@
           }
         ]
       }
+    },
+    {
+      "name": "uxnflo/and",
+      "path": "lib/fbp/and.tal#comp-and",
+      "type": "elementary",
+      "description": "Boolean conjunction (MicroFlo logic/And shape): b is the latch in-port (default false), a the trigger; emits a && b per a trigger, and re-emits lastA && b when a later b arrives after a has fired. Closes out when both in-streams end.",
+      "signature": {
+        "inports": [
+          {
+            "name": "b",
+            "datatype": "bool"
+          },
+          {
+            "name": "a",
+            "datatype": "bool"
+          }
+        ],
+        "outports": [
+          {
+            "name": "out",
+            "datatype": "bool"
+          }
+        ]
+      }
     }
   ]
 }

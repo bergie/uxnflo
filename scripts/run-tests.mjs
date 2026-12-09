@@ -28,6 +28,7 @@ const suites = [
   ['test/math-add-test.tal', null],
   ['test/math-compare-test.tal', null],
   ['test/not-test.tal', null],
+  ['test/and-test.tal', null],
   ['test/k2-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k2-test']],
   ['test/k3-test.tal', ['test/fixtures-reset.sh', 'tmp/ci/k3-test']],
   ['apps/slice1/slice1-test.tal', ['apps/slice1/fixtures-reset.sh', 'tmp/ci/slice1-test']],
