@@ -5,17 +5,133 @@
   runs (benchmark/README.md §5 fairness rules).
   Script: initial rebuild, toggle d4e5f6a7, rebuild, toggle a7b8c9d0,
   rebuild, quick-add, rebuild; a poison-pill close on every out-port at
-  the end. Reuses the counter.tal helpers (cnt-*, qa-*) and sends toggle
-  commands on out2, quick-add commands on out3 — the same port wiring as
-  the k3 test graph. )
+  the end. Sends toggle commands on out2, quick-add commands on out3 —
+  the same port wiring as the k3 test graph.
+  The driver is a step machine (SPEC 3.9 suspend-by-exit): the step
+  index lives at sb+0x03; send states park through the ip.tal helpers
+  (the entry's pk-send-resume retry completes them and the 3fb marker
+  advances the step); recv states park with pk-recv-park and re-run the
+  same step on wake. Shared states are table-driven: bd-steps holds the
+  state address per step.
+  sb: +00 scope, +03 step, +20 timestamp ($14), +40 path base. )
 
-( id* -- ; toggle that task: path base = scope + "/" + id, then send
-  scope, path base and timestamp as three data IPs on out2 )
-@bench-toggle ( id* -- )
-	STH2
-	( timestamp into sb+0x20 )
-	;cnt-clock JSR2
-	( path base at sb+0x40 = scope + "/" + id )
+( -- ; send the current step's state, then advance )
+@bd-next ( -- )
+	#0003 ;pk-ld JSR2 INC #0003 ;pk-st JSR2
+	!bd-disp
+
+( -- ; dispatch: table[step] and a tail-jump into the state )
+@bd-disp ( -- )
+	#0003 ;pk-ld JSR2
+	#00 SWP #0002 MUL2
+	;bd-steps ADD2 LDA2
+	JMP2
+
+( -- ; the step table: one state address per script step )
+@bd-steps
+	=bd-s0 =bd-trig =bd-wait =bd-creq =bd-crcv
+	=bd-tbuild-a =bd-psend =bd-tsend =bd-twait
+	=bd-trig =bd-wait =bd-creq =bd-crcv
+	=bd-tbuild-b =bd-psend =bd-tsend =bd-twait
+	=bd-trig =bd-wait
+	=bd-q0 =bd-q1 =bd-q2 =bd-q3 =bd-q4 =bd-qwait
+	=bd-trig =bd-wait =bd-pills
+
+( -- ; step 0: recv the scope IIP into sb+0 )
+@bd-s0 ( -- )
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&park
+	DUP #02 EQU ?&eos
+	POP ( the flag=1: [kind, ip] )
+	SWP
+	DUP #01 EQU ?&take
+	POP POP !k-freeze
+	&park
+		POP ( the conn follows )
+		pk-recv-park
+	&eos
+		POP POP !k-freeze
+	&take
+		POP ( the kind=1 )
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		!bd-next
+
+( -- ; send the scope as the rebuild trigger on out0 )
+@bd-trig ( -- )
+	.k-jt-state LDZ2 JSR2
+	#00
+	;bd-send JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+
+( -- ; wait for the rebuild-done open bracket on in1 )
+@bd-wait ( -- )
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&park
+	DUP #02 EQU ?&eos
+	POP
+	SWP
+	DUP #02 EQU ?&take
+	POP POP !k-freeze
+	&park
+		POP
+		pk-recv-park
+	&eos
+		POP POP !k-freeze
+	&take
+		POP ( the kind=2 )
+		.k-jt-drop LDZ2 JSR2
+		!bd-next
+
+( -- ; request a timestamp: one byte on out1 )
+@bd-creq ( -- )
+	.k-jt-state LDZ2 JSR2
+	#01
+	#01
+	;ip-data JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+
+( -- ; recv the timestamp reply on in2 into sb+0x20 )
+@bd-crcv ( -- )
+	#02 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&park
+	DUP #02 EQU ?&eos
+	POP
+	SWP
+	DUP #01 EQU ?&take
+	POP POP !k-freeze
+	&park
+		POP
+		pk-recv-park
+	&eos
+		POP POP !k-freeze
+	&take
+		POP ( the kind=1 )
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0020 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		STHr .k-jt-drop LDZ2 JSR2
+		!bd-next
+
+( -- ; build the path base at sb+0x40 = scope + "/" + id, then send
+  the scope as the first toggle command on out2 )
+@bd-tbuild ( id* -- )
 	.k-jt-state LDZ2 JSR2
 	.k-jt-state LDZ2 JSR2 #0040 ADD2
 	;s-copy JSR2
@@ -24,53 +140,174 @@
 	STH2r SWP2
 	;s-copy JSR2
 	POP2
-	( scope, path base, timestamp on out2 )
-	.k-jt-state LDZ2 JSR2 #0000 ADD2
+	.k-jt-state LDZ2 JSR2
 	#02
-	;cnt-send JSR2
+	;bd-send JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+
+@bd-tbuild-a ( -- )
+	;bench-ta ;bd-tbuild JSR2
+	JMP2r
+
+@bd-tbuild-b ( -- )
+	;bench-tb ;bd-tbuild JSR2
+	JMP2r
+
+( -- ; send the path base on out2 )
+@bd-psend ( -- )
 	.k-jt-state LDZ2 JSR2 #0040 ADD2
 	#02
-	;cnt-send JSR2
+	;bd-send JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+
+( -- ; send the timestamp ($14 bytes) on out2 )
+@bd-tsend ( -- )
 	.k-jt-state LDZ2 JSR2 #0020 ADD2
 	#14
 	#02
 	;ip-data JSR2
-	JMP2r
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
 
-@comp-benchdrv ( -- )
-	( take the scope IIP, copy it to the state block, drop the slot )
-	#00 .k-jt-recv LDZ2 JSR2
+( -- ; wait for the toggle-done open bracket on in3 )
+@bd-twait ( -- )
+	#03 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&park
+	DUP #02 EQU ?&eos
 	POP
-	DUP STH
-	.k-jt-ipdata LDZ2 JSR2
-	#00 SWP
+	SWP
+	DUP #02 EQU ?&take
+	POP POP !k-freeze
+	&park
+		POP
+		pk-recv-park
+	&eos
+		POP POP !k-freeze
+	&take
+		POP ( the kind=2 )
+		.k-jt-drop LDZ2 JSR2
+		!bd-next
+
+( -- ; the quick-add commands: the scope, the title, the due, the
+  priority and the timestamp as five data IPs on out3 )
+@bd-q0 ( -- )
 	.k-jt-state LDZ2 JSR2
-	SWP2
-	;k-memcpy JSR2
-	POP2 POP2
-	STHr
-	.k-jt-drop LDZ2 JSR2
-	( script: base rebuild, toggle a + rebuild, toggle b + rebuild,
-	  quick-add + rebuild )
-	;cnt-trigger JSR2
-	;cnt-wait-done JSR2
-	;bench-ta ;bench-toggle JSR2
-	#03 ;cnt-wait-sig JSR2
-	;cnt-trigger JSR2
-	;cnt-wait-done JSR2
-	;bench-tb ;bench-toggle JSR2
-	#03 ;cnt-wait-sig JSR2
-	;cnt-trigger JSR2
-	;cnt-wait-done JSR2
-	;cnt-quickadd JSR2
-	#04 ;cnt-wait-sig JSR2
-	;cnt-trigger JSR2
-	;cnt-wait-done JSR2
-	( poison pills: close every mapped out-port, ending the pipeline )
+	#03
+	;bd-send JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+@bd-q1 ( -- )
+	;qa-title
+	#03
+	;bd-send JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+@bd-q2 ( -- )
+	;qa-due
+	#03
+	;bd-send JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+@bd-q3 ( -- )
+	;qa-prio
+	#03
+	;bd-send JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+@bd-q4 ( -- )
+	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	#14
+	#03
+	;ip-data JSR2
+	?&ok
+	#02 JMP2r
+	&ok
+		!bd-next
+
+( -- ; wait for the quickadd-done open bracket on in4 )
+@bd-qwait ( -- )
+	#04 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&park
+	DUP #02 EQU ?&eos
+	POP
+	SWP
+	DUP #02 EQU ?&take
+	POP POP !k-freeze
+	&park
+		POP
+		pk-recv-park
+	&eos
+		POP POP !k-freeze
+	&take
+		POP ( the kind=2 )
+		.k-jt-drop LDZ2 JSR2
+		!bd-next
+
+( -- ; the poison pills: close every mapped out-port, then done )
+@bd-pills ( -- )
 	#00 .k-jt-close LDZ2 JSR2
 	#01 .k-jt-close LDZ2 JSR2
 	#02 .k-jt-close LDZ2 JSR2
 	#03 .k-jt-close LDZ2 JSR2
+	#00 JMP2r
+
+@comp-benchdrv ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 1 recv retry — the same
+	  step re-runs, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #01 EQU ?&retry
+	DUP #07 EQU ?&arena
+	POP POP
+	!k-freeze
+	&fresh
+		POP
+		#00 #0003 ;pk-st JSR2
+		!bd-disp
+	&retry
+		POP
+		!bd-disp
+	&arena
+		POP
+		#00 #03fa ;pk-st JSR2
+		!bd-disp
+	&cont
+		POP
+		( the parked send completed: clear the marker, advance )
+		#00 #03fb ;pk-st JSR2
+		#00 #03fa ;pk-st JSR2
+		!bd-next
+
+( src* port^ -- done^ ; send a NUL-terminated string as one data IP,
+  propagating the ip-data done flag so the state can park )
+@bd-send ( src* port^ -- done^ )
+	STH
+	DUP2
+	;s-len JSR2
+	NIP
+	STHr
+	;ip-data JSR2
 	JMP2r
 
 @bench-ta "d4e5f6a7 00
