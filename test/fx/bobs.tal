@@ -1,0 +1,53 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( bobs.tal — the shared boolean observer fixture: records incoming
+  1-byte booleans into its state block and terminates on EOS.
+  State: +00 count, +01.. value bytes, +10 the init flag. Brackets
+  are dropped; contract violations freeze. Included by the boolean
+  component suites after the kernel. )
+
+@comp-bobs ( -- )
+	#0010 ;pk-ld JSR2
+	DUP ?&binit-done
+	POP
+	#01 #0010 ;pk-st JSR2
+	#00 #0000 ;pk-st JSR2
+	!&bloop
+	&binit-done
+		POP
+	&bloop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&bpark
+		DUP #02 EQU ?&bdone
+		POP
+		SWP
+		DUP #01 EQU ?&bdata
+		DUP #02 EQU ?&bbrk
+		DUP #03 EQU ?&bbrk
+		!k-freeze
+	&bbrk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&bloop
+	&bpark
+		POP
+		pk-recv-park
+	&bdone
+		POP
+		#00 JMP2r
+	&bdata
+		( the kind copy from the dispatch test )
+		POP
+		( store the 1-byte value at sb+0x01 + count )
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#01 EQU ?&blen
+		!k-freeze
+	&blen
+		LDA
+		.k-jt-state LDZ2 JSR2 INC2
+		#0000 ;pk-ld JSR2
+		#00 SWP ADD2
+		STA
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&bloop

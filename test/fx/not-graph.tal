@@ -1,0 +1,69 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( not-graph.tal — the graph fixture for not-test: a boolean driver
+  and the gt tables. Included by test/not-test.tal after the kernel
+  and libs. Graph: the driver bursts bools 1/0/1 from t-bv on out0,
+  then closes; not1 inverts each and the observer records 0/1/0.
+  The not1->obs conn runs at cap 1 so the second send blocks mid-flow
+  and parks until the observer drains. )
+
+( test driver: out0 gets the bools from t-bv, then a stream close.
+  Sends through ip-bool; the close is k-close — the stream end.
+  State: +00 idx. The cont marker means the parked bool send
+  completed )
+@comp-bdrv ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		#00 #0000 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&loop
+		#0000 ;pk-ld JSR2
+		#03 EQU ?&do-close
+		( the bool value is a byte: LDA from t-bv + idx )
+		#0000 ;pk-ld JSR2
+		#00 SWP
+		;t-bv ADD2 LDA
+		#00
+		;ip-bool JSR2
+		DUP ?&v-sent
+		POP
+		#02 JMP2r
+	&v-sent
+		POP
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&do-close
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+
+@g-classes =comp-bdrv =comp-not =comp-bobs
+
+@gt-nodes 03
+	0000 0000 00
+	0007 0000 01
+	000c 0000 02
+@gt-edges 02
+	00 00 01 00 04
+	01 00 02 00 01
+@gt-iips 00
+@gt-names "bdrv 00 "not1 00 "obs 00
+@t-bv 01 00 01
+@gt-data 00

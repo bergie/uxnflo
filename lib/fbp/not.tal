@@ -1,0 +1,98 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/not.tal — the layer-0 boolean inversion primitive, doc 3.
+  MicroFlo logic/Not's interface: in (bool, trigger) — emits !in on
+  out (bool). Pure function: no state cells beyond the poll mask; the
+  input byte is stashed at sb+1 only so an arena-full park can re-derive
+  the inverted value on the retry (1-x = x EOR 1).
+  The component runs until the in-stream has ended (EOS), then closes
+  its out-port with k-close and terminates. Open/close brackets are
+  transparent and dropped. Contract violations freeze: non-boolean
+  payloads (len != 1) and unknown recv kinds.
+  State block: +00 the poll mask, +01 the input byte of the pending
+  send. The sb tail from +0x3ec is reserved for the kernel park cells
+  — see lib/fbp/ip.tal and src/k1/sb-util.tal. )
+
+@comp-not ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the input byte is still at sb+1 )
+		!&send
+	&cont
+		POP
+		( the parked bool send completed: clear the marker, loop )
+		#00 #03fb ;pk-st JSR2
+	!&loop
+
+	&loop
+		( one in-port: the poll returns 0 or the dead flag )
+		#0000 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( the in-stream is dead: close the out-port, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos
+		POP
+		SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		( open/close brackets are transparent: drop and continue )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+	&eos
+		POP
+		#0000 ;pk-ld JSR2 #01 ORA #0000 ;pk-st JSR2
+		!&loop
+	&data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#01 EQU ?&len-ok
+		!k-freeze
+	&len-ok
+		LDA
+		.k-jt-state LDZ2 JSR2 INC2
+		STA
+		.k-jt-drop LDZ2 JSR2
+		!&send
+	( the send flow: out = in EOR 1 )
+	&send
+		#0001 ;pk-ld JSR2 #01 EOR
+		#00
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		( blocked: ip-bool parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		!&loop

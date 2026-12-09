@@ -429,6 +429,26 @@
           }
         ]
       }
+    },
+    {
+      "name": "uxnflo/not",
+      "path": "lib/fbp/not.tal#comp-not",
+      "type": "elementary",
+      "description": "Boolean inversion (MicroFlo logic/Not shape): in is a bool trigger; emits !in on out per trigger. Closes out when the in-stream ends.",
+      "signature": {
+        "inports": [
+          {
+            "name": "in",
+            "datatype": "bool"
+          }
+        ],
+        "outports": [
+          {
+            "name": "out",
+            "datatype": "bool"
+          }
+        ]
+      }
     }
   ]
 }

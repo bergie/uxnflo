@@ -47,6 +47,8 @@
 		!&loop
 	&resend
 		POP
+		( clear the resume id: the retry succeeds or re-parks fresh )
+		#00 #03fa ;pk-st JSR2
 		( the arena freed: the sum is still at sb+0x04, re-send )
 		!&send
 	&cont

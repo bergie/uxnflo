@@ -16,10 +16,24 @@
 	#03fb ;pk-ld JSR2
 	DUP ?&cont
 	POP
-	( fresh: idx 0, port 0 )
-	#00 #0000 ;pk-st JSR2
-	#00 #0001 ;pk-st JSR2
-	!&loop
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( fresh: idx 0, port 0 )
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		( clear the resume id: the same send flow re-runs )
+		#00 #03fa ;pk-st JSR2
+		!&loop
 	&cont
 		POP
 		#00 #03fb ;pk-st JSR2
