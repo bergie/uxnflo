@@ -139,8 +139,9 @@
 			( site 7+: everything sent — back to the main loop )
 			POP !&f-loop
 		&emit-body
-			( site 1-5: the field's slot = (site-1) * 0x20 )
-			DUP #01 SUB #0020 MUL2 #0100 ADD2
+			( site 1-5: the field's slot = (site-1) * 0x20; the site stays
+			  on the stack as a byte for the INC that follows )
+			DUP #01 SUB #20 MUL #00 SWP
 			;md-emit-field JSR2
 			#00 EQU ?&ab
 			( sent: advance to the next site )

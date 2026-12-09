@@ -50,6 +50,7 @@
 @md-emit-field ( slot* -- done^ )
 	.k-jt-state LDZ2 JSR2 ADD2
 	DUP2 ;s-len JSR2
+	NIP ( s-len yields a short; ip-data takes the low byte )
 	#00
 	;ip-data JSR2
 	JMP2r
