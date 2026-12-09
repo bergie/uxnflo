@@ -2188,3 +2188,36 @@ picks this up with the phase/flow machines as the base and the trace
 ring as the primary instrument — the ring now reads correctly on tool
 ROMs (build/dump-ring.mjs resolves the base and node names from the
 ROM's own config).
+
+## Session: the dispatch-contract instrument finds and fixes two kernel bugs
+
+With build/poll-stack-check.mjs (trace hook on every comp-* entry:
+wst must be 0, rst must be 4) the residue cascade finally got pinned:
+
+1. **k-poll's block path left the caller's return frames stranded** —
+   it jumped straight to k-scanloop after registering the park, so the
+   poll's own frame plus the component's frame stayed on the return
+   stack. Every later dispatch ran with rst=10 instead of 4, and the
+   residue cascaded into each component's entry. Fix: the block path
+   now pushes the park code (1) and returns through the caller frames
+   (#01 POP2r POP2r JMP2r) — the scheduler's afterrun handles the mark.
+
+2. **g-disp-check leaked one byte per dispatch** (an extra #00 pushed
+   before the .System/wst DEI, whose short already leaves its high byte
+   as the EQU's operand). The guard grew every process's stack by one
+   byte per activation — the +1-per-activation pattern the checker
+   surfaced. Fix: the guard is now stack-neutral end to end.
+
+The ip-num/ip-bool "dead #00 after pk-park-send" hypothesis was tested
+and DISPROVED: the bare-label park call returns to its caller, so the
+trailing #00 executes and the helpers' blocked path is stack-clean.
+ip-num returns [done] on both paths (the [00 00] prefix in the trace is
+the caller's own residue, not the helper's). The original ip helpers are
+restored; suites pass with the guard in place at ~20 cycles/dispatch
+overhead.
+
+Remaining work, now sharply scoped: the fixtures' drivers and the
+components' send flows still leave +1 byte per send-flow activation
+(comp-pairs [00 00 00 07 00], comp-or's &send entry at wp=2). The
+checker makes every one of these findable in one run; the cleanup is
+mechanical, one flow at a time.
