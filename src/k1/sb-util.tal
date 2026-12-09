@@ -41,9 +41,11 @@
   sb+0x39 = 1 (the continuation marker — the component's entry
   dispatches on it and clears it) and clears the resume id )
 @pk-send-resume ( -- )
-	#0038 ;pk-ld JSR2 #02 EQU ?&retry
-	JMP2r
+	#0038 ;pk-ld JSR2 DUP #02 EQU ?&retry
+		POP ( the resume id: nothing to retry )
+		JMP2r
 	&retry
+			POP ( the resume id is consumed here )
 		#003a ;pk-ld JSR2
 		#003b ;pk-ld JSR2
 		.k-jt-send LDZ2 JSR2
