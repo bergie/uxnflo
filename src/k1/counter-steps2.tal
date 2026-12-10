@@ -79,7 +79,11 @@
 	!cnt-adv
 ( s18: wait for the quickadd done on in3 )
 @cnt-s18 ( -- )
-	#03 .k-jt-recv LDZ2 JSR2
+	( the quickadd's done lands on in4 (conn19) — in3 is the
+	  toggle's ack; the old code polled the wrong port and the
+	  counter deadlocked waiting for a second toggle ack that the
+	  script never waits for after s8 )
+	#04 .k-jt-recv LDZ2 JSR2
 	DUP #00 EQU ?&c-park
 	DUP #02 EQU ?&c-eos
 	POP ( the flag=1: [kind, ip] )
