@@ -10,7 +10,7 @@
   zero page and the loaded ROM image (session 9). The JSON output
   buffer c-wbuf is $1000 for the same reason.
 
-  c-buf holds the .fbp source (cap 0x3fff bytes in comp-scan);
+  c-buf holds the .fbp source (cap 0x0fff bytes in comp-scan);
   n-pool holds interned names, components, ports and init data;
   c-wbuf holds the JSON document under construction. )
 
@@ -27,39 +27,39 @@
 @k-arena $1040
 
 |8320
-@c-buf $4000
+@c-buf $1000
 
-|c320
+|9320
 @c-str $100
 
-|c420
+|9420
 @n-pool $1000
 
-|d420
+|a420
 @c-wbuf $1000
 
-|e420
+|b420
 @g-nodes $100
 
-|e520
+|b520
 @g-edges $500
 
-|ea20
+|ba20
 @g-inits $200
 
-|ec20
+|bc20
 @g-anon $40
 
-|ec60
+|bc60
 @b-line $100
 
-|ed60
+|bd60
 @b-scratch $80
 
-|ede0
+|bde0
 @f-err-line $1
 @f-err-msg $2
 @f-err-path $2
 
-|e800
+|c000
 @k-trace-ring $1800

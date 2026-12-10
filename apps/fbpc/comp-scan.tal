@@ -65,7 +65,7 @@
 	  one IP per activation, park code 4 between — the internal token
 	  rings run at cap 4 and the builder drains between activations,
 	  so a ring never sees two new IPs from one activation )
-	#0158 ;pk-ld JSR2 DUP
+	#0158 ;pk-ld JSR2
 	DUP #00 EQU ?&recvloop
 	DUP #01 EQU ?&recvloop
 	( the flow id byte is consumed by the dispatcher below )
@@ -189,7 +189,7 @@
 		JMP2r
 		&have
 			( cap: keep one byte for the NUL )
-			.c-s1 LDZ2 ;c-buf SUB2 #3fff LTH2 ?&ok
+			.c-s1 LDZ2 ;c-buf SUB2 #0fff LTH2 ?&ok
 			;scan-e-file ;scan-err JSR2
 			&ok
 			;g-ch LDA
@@ -303,13 +303,11 @@
 		;scan-adv JSR2
 		;scan-eol JSR2
 		?&tok
-		#00
 		JMP2r
 	&hash
 		POP
 		;scan-hash JSR2
 		?&tok
-		#00
 		JMP2r
 	&comma
 		POP
@@ -321,7 +319,6 @@
 		&cok
 		;scan-end-stmt JSR2
 		?&cadv
-		#00
 		JMP2r
 		&cadv
 		;scan-adv JSR2
@@ -335,7 +332,6 @@
 		;scan-end-stmt JSR2
 		( the statement is closed: pace the file-close bracket )
 		#10 ;scan-sb JSR2 #0158 ADD2 STA
-		#00
 		JMP2r
 
 ( -- f^ ; run ONE step of the emit flow machine. The flow cell at
@@ -344,7 +340,7 @@
   the internal rings (cap 4) never see more than one new IP before
   the builder drains between activations. )
 @scan-flow ( -- 4^ )
-	#0158 ;pk-ld JSR2 DUP
+	#0158 ;pk-ld JSR2
 	DUP #02 EQU ?&f2
 	DUP #03 EQU ?&f3
 	DUP #04 EQU ?&f4
@@ -361,7 +357,7 @@
 	DUP #0f EQU ?&ff
 	DUP #10 EQU ?&f10
 	DUP #13 EQU ?&f13
-	POP POP
+	POP ( the unknown step: the flow cell is stale )
 	#00
 	JMP2r
 
@@ -376,14 +372,14 @@
 
 	&f2 ( the element group step machine: the step at sb+0x155 )
 		POP
-		#0155 ;pk-ld JSR2 DUP
+		#0155 ;pk-ld JSR2
 		DUP #00 EQU ?&g0
 		DUP #01 EQU ?&g1
 		DUP #02 EQU ?&g2
 		DUP #03 EQU ?&g3
 		DUP #04 EQU ?&g4
 		DUP #05 EQU ?&g5
-		POP POP ( the 6: the clear step )
+		POP ( the 6: the clear step )
 		;scan-elem-clear JSR2
 		( hand off to the group's continuation flow )
 		#0156 ;pk-ld JSR2 #0158 ;pk-st JSR2
@@ -430,7 +426,7 @@
 		&g3 ( comp: src sb+0x114, len f-comp +0x52 )
 			POP
 			( present when flags 04 and not the empty-comp 0x10 )
-			#0154 ;pk-ld JSR2 DUP #04 AND ?&g3t2 POP POP !&g3s
+			#0154 ;pk-ld JSR2 #04 AND ?&g3t2 POP !&g3s
 			&g3t2
 				#0154 ;pk-ld JSR2 #10 AND #00 EQU ?&g3e
 				&g3s
@@ -1463,9 +1459,8 @@
 
 ( src* len^ kind^ type^ -- ; the shared emit on port 0 )
 @scan-emit ( src* len^ kind^ type^ -- )
-	#00 ( the port )
+	#00 ( the port: ip-emit consumes the whole six-byte frame )
 	;ip-emit JSR2
-	POP
 	JMP2r
 
 ( -- ; scan a single-quoted IIP string: only \' is an escape )

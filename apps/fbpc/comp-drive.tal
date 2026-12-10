@@ -28,6 +28,7 @@
 	POP
 	!&wl
 	&fresh
+		POP ( the resume id: fresh, the worklist drain starts )
 	( the worklist IIPs: the conn closes after its pre-filled
 	  packets (k-iips), so recv until eos, appending each chunk
 	  to the copy at sb+10 — a worklist longer than one slot's
@@ -116,6 +117,7 @@
 			POP POP
 			;d-e-form ;drive-fail JSR2
 			&dw-park
+				POP ( the flag byte: the conn follows )
 				#03f0 ;pk-st JSR2
 				#09 #0038 ;pk-st JSR2
 				#01 JMP2r ( park 1: wait-recv; the resume id 9 dispatches )
@@ -123,6 +125,7 @@
 				POP ( the flag=2: the done conn closed — unexpected )
 				;d-e-form ;drive-fail JSR2
 			&resume-dw
+				POP ( the resume id: the done wait continues )
 				!&dw
 			&sig
 				POP ( the flag=2 )
@@ -131,7 +134,7 @@
 	&poison
 		#00 .k-jt-close LDZ2 JSR2
 		#01 .k-jt-close LDZ2 JSR2
-		JMP2r
+		#00 JMP2r ( park 0: the worklist is exhausted, the compiler is done )
 	&long
 		;d-e-long ;drive-fail JSR2
 

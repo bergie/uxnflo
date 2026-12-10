@@ -35,6 +35,8 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&park
+			POP ( the flag=0 copy already consumed by the test: this pops
+			  the flag byte itself, the conn follows )
 	#01 ;pk-recv-park-id JSR2
 	&resume
 		POP ( the resume id 1: the open wait — the setup loop is stateless )
@@ -47,9 +49,13 @@
 		!&s-closewait
 	&t-resume
 		POP
-		( the text stream continues from where it parked )
+		( the text stream continues from where it parked; a would-block
+		  parks the conn at sb+0x3f0 under resume id 3 — return park 1 )
 		;comp-write-text JSR2
+		?&tr-park
 		!&loop
+		&tr-park
+			#01 JMP2r ( park 1: the text wait; the conn is parked )
 	&s-done
 		POP ( the flag=2: the setup stream closed: the compiler is done )
 		#00 JMP2r ( park 0: done, without signalling )
@@ -108,16 +114,26 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&c-park
+			POP ( the flag byte: the conn follows )
 		#04 ;pk-recv-park-id JSR2
 	&s-close
 		POP ( the kind copy ) .k-jt-drop LDZ2 JSR2
 		( the setup is complete: drain the text stream for this graph,
 		  write the file and signal done — then the next setup )
 		;comp-write-text JSR2
+		?&sc-park
 		!&loop
+		&sc-park
+			#01 JMP2r ( park 1: the text wait; the conn is parked )
 
-( -- ; the text stream: accumulate chunks until the close, then write )
-@comp-write-text ( -- )
+( -- f^ ; the text stream: accumulate chunks until the close, then
+  write. Returns 1 = the recv would block: the conn is parked at
+  sb+0x3f0 and the resume id 3 at sb+0x3fa — the CALLER returns the
+  park code (a park inside a called routine would drop this routine's
+  own frame and resume mid-loop instead of ending the activation).
+  Returns 0 = the drain finished: the file is written and done is
+  signalled )
+@comp-write-text ( -- f^ )
 	&loop
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&t-park
@@ -125,8 +141,9 @@
 		POP ( the flag=1: [kind, ip] )
 		SWP
 		DUP #03 EQU ?&t-done
-		( the data chunk: the kind copy consumed by the test, the ip
-		  rides on top — same dispatch idiom as the component handlers )
+		( the data chunk: pop the kind, the ip rides on top — the
+		  same dispatch idiom as the setup loop's s-data handler )
+		POP
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
@@ -149,17 +166,20 @@
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-drop LDZ2 JSR2
 		!&loop
 	&t-park
-	#03 ;pk-recv-park-id JSR2
+			POP ( the flag byte: the conn follows )
+		#03f0 ;pk-st JSR2
+		#03 #03fa ;pk-st JSR2
+		#01 JMP2r ( blocked: the caller parks on the text conn )
 	&t-eos
 		POP ( the flag=2: the conn closed without a done marker )
 		;write-do JSR2
-		JMP2r
+		#00 JMP2r
 	&t-done
 		POP ( the kind copy ) .k-jt-drop LDZ2 JSR2
 		( write the file, then signal done, and return to the setup
 		  loop for the next graph )
 		;write-do JSR2
-		JMP2r
+		#00 JMP2r
 
 ( -- ; write the accumulated buffer and signal done )
 @write-do ( -- )

@@ -1,21 +1,28 @@
 // SPDX-License-Identifier: EUPL-1.2
-// fbpc end-to-end: a .fbp fixture becomes a running graph.
+// fbpc end-to-end: .fbp fixtures become running graphs.
 //
-//   apps/fbpc/fx/simple.fbp
-//     --(fbpc)-->  build/fbpc/e2e.json        (uxnflo graph JSON)
-//     --(graphc)--> build/fbpc/e2e.tal        (gt tables, one .tal per graph)
-//     --(assemble + run)--> the graph executes: produce emits ints 1..3,
-//                           consume stores them into its state block
+//   apps/fbpc/fx/<name>.fbp
+//     --(fbpc)-->  build/fbpc/<name>.json     (uxnflo graph JSON)
+//     --(graphc)--> build/fbpc/<name>.tal     (gt tables, one .tal per graph)
+//     --(link + assemble + run)--> the graph executes to quiescence; the
+//         fixture's checks assert on the kernel RAM state afterwards.
 //
 // Each tool runs as its own assembled ROM (one worklist pair — the lesson
 // from the RAM-patch incident: never patch records in a loaded image).
 // The linking phase reads graphc's emitted class table and provides the
 // referenced labels: real implementations for the components the graph
 // uses (from the manifest's path fields), JMP2r stubs for the rest.
+// Implementation blocks are sliced out of their source files, so a block
+// spanning several labels (the k0 produce/consume pair) comes along whole.
+//
+// Each fixture is also smoke-run on stock uxncli (drifblim-assembled) and
+// must reach quiescence without a fault there; the value-level checks stay
+// harness-side.
 //
 // Usage: node scripts/fbpc-e2e.mjs
 import { assemble } from '../vendor/pi-uxn/src/assembler.js';
 import { createMachine } from '../vendor/pi-uxn/src/devices.js';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
@@ -27,6 +34,78 @@ let fail = 0;
 const step = (name, ok, extra) => {
   console.log(`${name}: ${ok ? 'OK' : 'FAIL'}${extra ? ' ' + extra : ''}`);
   if (!ok) fail = 1;
+};
+
+// ---- fixtures ----------------------------------------------------------
+// A fixture: the .fbp source, the component implementations it needs
+// (class label -> [source file, block label]), and checks run against the
+// post-run RAM. pidOf(label) resolves a gt node's process id by component
+// class label.
+const fixtures = [
+  {
+    name: 'simple',
+    fbp: 'apps/fbpc/fx/e2e.fbp',
+    impls: {
+      'comp-produce': ['test/k0-test.tal', 'comp-produce'],
+      'comp-consume': ['test/k0-test.tal', 'comp-consume'],
+    },
+    check: (ctx) => {
+      const consume = ctx.pidOf('comp-consume');
+      const sb = ctx.sbOf(consume);
+      const count = (ctx.ram[sb] << 8) | ctx.ram[sb + 1];
+      const v = (i) => (ctx.ram[sb + 2 + i * 2] << 8) | ctx.ram[sb + 3 + i * 2];
+      step('simple values', count === 3 && v(0) === 1 && v(1) === 2 && v(2) === 3,
+        `count=${count} values=[${v(0)},${v(1)},${v(2)}] (want [1,2,3])`);
+    },
+  },
+  {
+    name: 'arith',
+    fbp: 'apps/fbpc/fx/arith.fbp',
+    impls: {
+      'comp-produce': ['test/k0-test.tal', 'comp-produce'],
+      'comp-consume': ['test/k0-test.tal', 'comp-consume'],
+      'comp-add': ['lib/fbp/add.tal', 'comp-add'],
+      'comp-sub': ['lib/fbp/sub.tal', 'comp-sub'],
+      'comp-mul': ['lib/fbp/mul.tal', 'comp-mul'],
+      'comp-div': ['lib/fbp/div.tal', 'comp-div'],
+      'comp-compare': ['lib/fbp/compare.tal', 'comp-compare'],
+      'comp-and': ['lib/fbp/and.tal', 'comp-and'],
+      'comp-or': ['lib/fbp/or.tal', 'comp-or'],
+      'comp-xor': ['lib/fbp/xor.tal', 'comp-xor'],
+    },
+    check: (ctx) => {
+      const consume = ctx.pidOf('comp-consume');
+      const sb = ctx.sbOf(consume);
+      const count = (ctx.ram[sb] << 8) | ctx.ram[sb + 1];
+      const v = (i) => (ctx.ram[sb + 2 + i * 2] << 8) | ctx.ram[sb + 3 + i * 2];
+      const got = `${count}:[${Array.from({length: count}, (_, i) => v(i)).join(',')}]`;
+      step('arith values', ctx.want === got, `${got} (want ${ctx.want})`);
+    },
+    want: 'PLACEHOLDER',
+  },
+];
+
+// ---- slicing -----------------------------------------------------------
+// one implementation block: from `@label (` to the next top-level @label
+// (or EOF). A block holding several components comes along whole, which
+// is why both k0 pair entries map to the same block label.
+const sliceBlock = (src, label) => {
+  const from = src.indexOf(`@${label} (`);
+  if (from < 0) throw new Error(`implementation not found: ${label}`);
+  let to = src.indexOf('\n@', from + 1);
+  if (to < 0) to = src.length;
+  return src.slice(from, to).trimEnd();
+};
+
+// ---- run helpers -------------------------------------------------------
+const runRom = async (tal, maxCycles) => {
+  const a = await assemble(path.relative(root, tal), { engine: 'js' });
+  if (!a.ok) return { asm: a };
+  const m = createMachine({ workDir: root, strict: true });
+  m.uxn.setSymbols(a.symbols);
+  m.loadRom(new Uint8Array(fs.readFileSync(a.romPath)));
+  const res = await m.uxn.evalVector(0x0100, maxCycles);
+  return { asm: a, m, res, stderr: m.console.drainOutput().stderr };
 };
 
 // one-pair worklist variants of a tool's own graph block
@@ -42,118 +121,129 @@ const variant = (tool, mainRel, graphRel, inPath, outPath) => {
   return tal;
 };
 
-const runRom = async (tal, maxCycles) => {
-  const a = await assemble(path.relative(root, tal), { engine: 'js' });
-  if (!a.ok) return { asm: a };
-  const m = createMachine({ workDir: root, strict: true });
-  m.uxn.setSymbols(a.symbols);
-  m.loadRom(new Uint8Array(fs.readFileSync(a.romPath)));
-  const res = await m.uxn.evalVector(0x0100, maxCycles);
-  return { asm: a, m, res, stderr: m.console.drainOutput().stderr };
-};
+// ---- per fixture -------------------------------------------------------
+for (const fx of fixtures) {
+  console.log(`== ${fx.name} ==`);
+  const jsonPath = path.join(root, `build/fbpc/${fx.name}.json`);
+  const talPath = path.join(root, `build/fbpc/${fx.name}.tal`);
 
-// ---- phase 1: fbpc compiles the .fbp fixture -------------------------
-{
-  const tal = variant('fbpc-e2e', 'apps/fbpc/main.tal', 'apps/fbpc/graph.tal',
-    'apps/fbpc/fx/e2e.fbp', 'build/fbpc/e2e.json');
-  const r = await runRom(tal, 2000000);
-  step('fbpc', r.res?.ok && fs.existsSync(path.join(root, 'build/fbpc/e2e.json')),
-    `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
-  if (fail) process.exit(1);
-}
-
-// ---- phase 2: graphc compiles the JSON into gt tables ----------------
-{
-  const tal = variant('graphc-e2e', 'apps/graphc/main.tal', 'apps/graphc/graph.tal',
-    'build/fbpc/e2e.json', 'build/fbpc/e2e.tal');
-  const r = await runRom(tal, 20000000);
-  step('graphc', r.res?.ok && fs.existsSync(path.join(root, 'build/fbpc/e2e.tal')),
-    `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
-  if (fail) process.exit(1);
-}
-
-// ---- phase 3: link and run the compiled graph ------------------------
-const emitted = fs.readFileSync(path.join(root, 'build/fbpc/e2e.tal'), 'utf8');
-const clsLine = emitted.match(/@g-classes (.+)$/m);
-if (!clsLine) { console.log('graphc output missing @g-classes'); process.exit(1); }
-const labels = [...clsLine[1].matchAll(/=([a-z0-9-]+)/g)].map((m2) => m2[1]);
-const real = {
-  'comp-produce': 'test/k0-test.tal#comp-produce',
-  'comp-consume': 'test/k0-test.tal#comp-consume',
-};
-
-// the component implementations, extracted from the test suite they live in
-const k0 = fs.readFileSync(path.join(root, 'test/k0-test.tal'), 'utf8');
-const slice = (label) => {
-  const from = k0.indexOf(`@${label} (`);
-  const to = k0.indexOf('\n@g-classes', from);
-  if (from < 0 || to < 0) throw new Error(`implementation not found: ${label}`);
-  return k0.slice(from, to).trimEnd();
-};
-
-const lines = [
-  '( SPDX-License-Identifier: EUPL-1.2 )',
-  '( generated by scripts/fbpc-e2e.mjs — do not edit )',
-  '( the compiled graph of apps/fbpc/fx/simple.fbp, linked against',
-  '  its component implementations and run to quiescence )',
-  '',
-  '|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1',
-  '',
-  '~src/kernel.tal',
-  '',
-];
-for (const l of labels) {
-  if (real[l] && !lines.includes(slice('comp-produce'))) {
-    // one block holds both implementations: the slice from @comp-produce
-    // to the class table spans comp-consume too
-    lines.push(slice('comp-produce'), '');
+  // phase 1: fbpc compiles the .fbp fixture
+  {
+    const tal = variant('fbpc-e2e', 'apps/fbpc/main.tal', 'apps/fbpc/graph.tal', fx.fbp, `build/fbpc/${fx.name}.json`);
+    const r = await runRom(tal, 2000000);
+    step(`${fx.name} fbpc`, r.res?.ok && fs.existsSync(jsonPath),
+      `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    if (fail) process.exit(1);
   }
-  else if (!real[l]) lines.push(`( stub: not used by this graph )`, `@${l} JMP2r`, '');
-}
-lines.push(
-  '~build/fbpc/e2e.tal',
-  '',
-  '@k-cfg',
-  '\t=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =e2e-main =meta',
-  '\t=k-pcbs =k-conn =k-arrays =k-arena',
-  '',
-  '@meta 00',
-  '\t"uxnflo-e2e 00',
-  '\t01',
-  '\t56 0050',
-  '',
-  '@e2e-main ( -- )',
-  '\t#80 .System/state DEO',
-  '\tJMP2r',
-  '',
-  '~src/k-ram.tal',
-);
-const mainTal = path.join(root, 'tmp/fbpc-e2e/main.tal');
-fs.writeFileSync(mainTal, lines.join('\n') + '\n');
 
-{
-  const r = await runRom(mainTal, 2000000);
-  const ok = r.res?.ok;
-  step('link+run', ok, `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
-  if (ok) {
+  // phase 2: graphc compiles the JSON into gt tables
+  {
+    const tal = variant('graphc-e2e', 'apps/graphc/main.tal', 'apps/graphc/graph.tal', path.relative(root, jsonPath), `build/fbpc/${fx.name}.tal`);
+    const r = await runRom(tal, 20000000);
+    step(`${fx.name} graphc`, r.res?.ok && fs.existsSync(talPath),
+      `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    if (fail) process.exit(1);
+  }
+
+  // phase 3: link and run the compiled graph
+  const emitted = fs.readFileSync(talPath, 'utf8');
+  const clsLine = emitted.match(/@g-classes (.+)$/m);
+  if (!clsLine) { console.log(`${fx.name}: graphc output missing @g-classes`); process.exit(1); }
+  const classLabels = [...clsLine[1].matchAll(/=([a-z0-9-]+)/g)].map((m) => m[1]);
+
+  // the node records: name-off(2) comp-off(2) comp-id(1); node index = pid
+  const nodesLine = emitted.match(/@gt-nodes ([^\n]*)\n((?:\t[^\n]*\n)*)/);
+  if (!nodesLine) { console.log(`${fx.name}: graphc output missing @gt-nodes`); process.exit(1); }
+  const nodeRows = nodesLine[2].trim().split('\n').map((l) => l.trim().split(/\s+/));
+  const pidOfClass = {};
+  nodeRows.forEach((row, i) => { pidOfClass[classLabels[parseInt(row[4], 16)]] = i; });
+
+  const blocks = [];
+  const seen = new Set();
+  for (const [label, [file, block]] of Object.entries(fx.impls)) {
+    if (!seen.has(block)) {
+      seen.add(block);
+      blocks.push(sliceBlock(fs.readFileSync(path.join(root, file), 'utf8'), block));
+    }
+  }
+
+  const lines = [
+    '( SPDX-License-Identifier: EUPL-1.2 )',
+    `( generated by scripts/fbpc-e2e.mjs — do not edit )`,
+    `( the compiled graph of ${fx.fbp}, linked against`,
+    '  its component implementations and run to quiescence )',
+    '',
+    '|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1',
+    '',
+    '~src/kernel.tal',
+    '~src/k1/sb-util.tal',
+    '~lib/fbp/ip.tal',
+    '',
+    ...blocks.flatMap((b) => [b, '']),
+    `~build/fbpc/${fx.name}.tal`,
+    '',
+    '@k-cfg',
+    `\t=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =${fx.name}-main =meta`,
+    '\t=k-pcbs =k-conn =k-arrays =k-arena',
+    '',
+    '@meta 00',
+    `\t"uxnflo-e2e 00`,
+    '\t01',
+    '\t56 0050',
+    '',
+    `@${fx.name}-main ( -- )`,
+    '\t#80 .System/state DEO',
+    '\tJMP2r',
+    '',
+    '~src/k-ram.tal',
+  ];
+  const mainTal = path.join(root, `tmp/fbpc-e2e/${fx.name}-main.tal`);
+  fs.writeFileSync(mainTal, lines.join('\n') + '\n');
+
+  {
+    const r = await runRom(mainTal, 10000000);
+    const ok = r.res?.ok;
+    step(`${fx.name} link+run`, ok, `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    if (!ok) continue;
     const ram = r.m.uxn.ram;
     const symAddr = (n) => { for (const [ad, nm] of r.asm.symbols) if (nm === n) return ad; };
     const kPcbs = symAddr('k-pcbs'), kArena = symAddr('k-arena');
-    const names = ['produce', 'consume'];
+    const n = nodeRows.length;
     let allDone = true;
-    for (let p = 0; p < 2; p++) {
+    for (let p = 0; p < n; p++) {
       const st = ram[kPcbs + p * 0x610 + 2];
-      if (st !== 5) { allDone = false; console.log(`  ${names[p]}: status=${st} (want 5 DONE)`); }
+      if (st !== 5) { allDone = false; console.log(`  pid${p}: status=${st} (want 5 DONE)`); }
     }
-    step('quiescence', allDone, allDone ? 'both nodes DONE' : '');
+    step(`${fx.name} quiescence`, allDone, allDone ? `all ${n} nodes DONE` : '');
     let slotsFree = true;
     for (let s = 0; s < 16; s++) if (ram[kArena + s * 0x104] !== 0xff) { slotsFree = false; break; }
-    step('arena', slotsFree, slotsFree ? 'all slots free' : '');
-    const consumeSb = kPcbs + 0x610 + 9;
-    const count = (ram[consumeSb] << 8) | ram[consumeSb + 1];
-    const v = (i) => (ram[consumeSb + 2 + i * 2] << 8) | ram[consumeSb + 3 + i * 2];
-    step('values', count === 3 && v(0) === 1 && v(1) === 2 && v(2) === 3,
-      `count=${count} values=[${v(0)},${v(1)},${v(2)}] (want [1,2,3])`);
+    step(`${fx.name} arena`, slotsFree, slotsFree ? 'all slots free' : '');
+    const ctx = {
+      ram, symAddr, want: fx.want,
+      pidOf: (label) => {
+        const pid = pidOfClass[label];
+        if (pid === undefined) throw new Error(`no node uses ${label}`);
+        return pid;
+      },
+      sbOf: (pid) => kPcbs + pid * 0x610 + 9,
+    };
+    fx.check(ctx);
+  }
+
+  // phase 4: stock smoke — the same linked source, drifblim-assembled, run
+  // on stock uxncli to quiescence without a fault
+  {
+    const rom = path.join(root, `build/fbpc/${fx.name}-main.rom`);
+    try {
+      execFileSync(path.join(root, '../../uxncli/bin/uxncli'),
+        [path.join(root, 'toolchain/drifblim.rom'), path.relative(root, mainTal), path.relative(root, rom)],
+        { cwd: root, stdio: 'pipe', timeout: 60000 });
+      execFileSync(path.join(root, '../../uxncli/bin/uxncli'), [rom],
+        { cwd: root, stdio: 'pipe', input: '', timeout: 60000 });
+      step(`${fx.name} stock`, true, 'quiesced on stock uxncli');
+    } catch (e) {
+      step(`${fx.name} stock`, false, String(e.stderr || e.message).slice(0, 120));
+    }
   }
 }
 
