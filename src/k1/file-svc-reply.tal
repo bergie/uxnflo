@@ -42,15 +42,8 @@
 				!&rp-sent
 		&rp-w-open
 				POP ( the op )
-			( clear append so the first write replaces the file )
-			#0087 ;pk-ld JSR2 #07 ADD #00 SWP DEO
-			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
-			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 #0100 ADD2
-			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
-			;fd-write JSR2
-			POP2 ( the got: the flush below reports the real success )
-			( flush: re-write the name, which closes and flushes )
-			#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+			( the write streamed to the device during the REQ drain and the
+			  REQ close flushed the handle — just stream the reply pieces )
 			( the next piece = the write data )
 			#04 #0083 ;pk-st JSR2
 			#03 ;file-svc-open JSR2

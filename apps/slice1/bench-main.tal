@@ -1,11 +1,16 @@
 ( -- ; snapshot hook: capture the just-written index.tsv into the next
   per-rebuild buffer, called from index-write mid-run )
 @t-snap ( -- )
+	( bound: 3 slots fit before the trace ring at 0xe800 — unbounded,
+	  the 4th snap overwrites the ring and corrupts park bookkeeping )
+	.t-snapn LDZ #03 LTH ?&go
+	JMP2r
+	&go
 	#00a0 ;ix-name ;fd-open JSR2
-	#00a0 ;t-got #0400 ;fd-read JSR2
+	#00a0 ;t-got #0308 ;fd-read JSR2
 	.t-len STZ2
 	;t-got
-	;t-cap0 .t-snapn LDZ #00 SWP #0380 MUL2 ADD2
+	;t-cap0 .t-snapn LDZ #00 SWP #0308 MUL2 ADD2
 	.t-len LDZ2
 	;k-memcpy JSR2
 	POP2 POP2
@@ -64,7 +69,7 @@
 	( the final index holds the quick-add row, ordered by due date
 	  between the 2026-03-10 row and the empty-due rows )
 	#00a0 ;ix-name ;fd-open JSR2
-	#00a0 ;t-got #0400 ;fd-read JSR2
+	#00a0 ;t-got #0308 ;fd-read JSR2
 	.t-len STZ2
 	#01 .t-ok STZ
 	;t-row-prev #18 ;t-find JSR2

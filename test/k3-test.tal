@@ -145,14 +145,14 @@
 	( bound the captures: 4 slots fit before the trace ring at
 	  0xe800 — unbounded, the capture pointer walks RAM and wraps
 	  the memcpy over the zero page )
-	.t-snapn LDZ #04 LTH ?&go
+	.t-snapn LDZ #03 LTH ?&go
 	JMP2r
 	&go
 	#00a0 ;ix-name ;fd-open JSR2
-	#00a0 ;t-got #0400 ;fd-read JSR2
+	#00a0 ;t-got #0308 ;fd-read JSR2
 	.t-len STZ2
 	;t-got
-	;t-cap0 .t-snapn LDZ #00 SWP #0400 MUL2 ADD2
+	;t-cap0 .t-snapn LDZ #00 SWP #0308 MUL2 ADD2
 	.t-len LDZ2
 	;k-memcpy JSR2
 	POP2 POP2
@@ -183,11 +183,16 @@
 
 ~src/k-ram.tal
 
-( read-back buffer: 0x400 bytes, in free RAM above the kernel arena
-  (which ends at 0xd3e0) — ROM data space stays well below 0x6000 so
-  the config block can never collide with the PCB array )
-|e600 @t-capl 0000 0000 0000
-|dc00 @t-got $280
-|df00 @t-cap0 $280
-|e200 @t-cap1 $280
-|e500 @t-cap2 $280
+( read-back buffer and per-rebuild captures: the free RAM between
+  the kernel arena (ends 0xdbdf) and the trace ring (0xe800) is
+  0xc20 bytes = exactly 4 x 0x308, so the index (776 bytes at 14
+  rows) fits each slot exactly. The old layout had t-got $280 at
+  0xdc00 with t-cap0 at 0xdf00: a 776-byte read overflows the 640-
+  byte t-got into the capture slots, and the 4th capture slot
+  (0xe680) runs into the trace ring at 0xe800 — both corrupt the
+  captures and deadlock the park cells of the file service )
+|dbe0 @t-got $308
+|dee8 @t-cap0 $308
+|e1f0 @t-cap1 $308
+|e4f8 @t-cap2 $308
+|6790 @t-capl 0000 0000 ( four per-rebuild lengths, free ROM data tail )

@@ -38,6 +38,12 @@
 	DUP #02 EQU ?&c2
 	DUP #03 EQU ?&c3
 	DUP #05 EQU ?&build
+	DUP #06 EQU ?quickadd-flow/p6
+	DUP #07 EQU ?quickadd-flow/p7
+	DUP #08 EQU ?quickadd-flow/p8
+	DUP #09 EQU ?quickadd-flow/p9
+	DUP #0a EQU ?quickadd-flow/p10
+	DUP #0b EQU ?quickadd-flow/p11
 	DUP ?&c4
 		POP ( step 0: the scope path )
 		#00 #01
@@ -185,7 +191,7 @@
 ( -- ; name = scope + "/" + id + ".md" at sb+0xc0 )
 @qa-name ( -- )
 	.k-jt-state LDZ2 JSR2
-	.k-jt-state LDZ2 JSR2 #00c0 ADD2
+	.k-jt-state LDZ2 JSR2 #00d0 ADD2
 	;s-copy JSR2
 	;q-s-slash SWP2
 	;s-copy JSR2

@@ -87,6 +87,17 @@
 		POP2 POP2
 		STHr
 		.k-jt-drop LDZ2 JSR2
+		( the write op opens the file now: the chunks stream straight
+		  to the device in the drain, so the handle must exist first;
+		  clear append so the write replaces the file )
+		.k-jt-state LDZ2 JSR2 LDA
+		DUP #03 EQU ?&wopen
+		POP
+		!&no-wopen
+	&wopen
+		#0087 ;pk-ld JSR2 #07 ADD #00 SWP DEO
+		#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
+	&no-wopen
 		( drain the rest of the request: data chunks accumulate, close ends )
 		( length = 0 at sb+0x80 ; the flow phase = the drain )
 		#01 #0086 ;pk-st JSR2
@@ -118,6 +129,13 @@
 		!k-freeze
 	&drain-close
 		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		( the write: flush the handle — re-opening closes and flushes )
+		.k-jt-state LDZ2 JSR2 LDA
+		DUP #03 EQU ?&wflush
+		POP
+		!&flow-reply
+	&wflush
+		#0087 ;pk-ld JSR2 #00 SWP .k-jt-state LDZ2 JSR2 INC2 ;fd-open JSR2
 		( the flow phase = the reply ; the first piece = the open )
 		#02 #0086 ;pk-st JSR2
 		#00 #0082 ;pk-st JSR2
@@ -131,7 +149,14 @@
 		( [addr*, len^] — the len goes to the kernel scratch k-t2; the
 		  addr stays on the stack as a short )
 		.k-t2 STZ
-		( dst = sb + 0x100 + length )
+		( the write op streams the chunk straight to the device: the sb
+		  accumulator caps at the park cells (0x2f0 bytes from 0x100) and
+		  a 14-row index overflows it, clobbering the park state. Reads
+		  still accumulate: their fd-read caps at 0x180 )
+		.k-jt-state LDZ2 JSR2 LDA
+		DUP #03 EQU ?&wdata
+		POP
+		( read: dst = sb + 0x100 + length )
 		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
 		#0100 ADD2
 		.k-jt-state LDZ2 JSR2 ADD2
@@ -140,6 +165,17 @@
 		#00 SWP
 		;k-memcpy JSR2
 		POP2 POP2
+		!&len-adv
+	&wdata
+		( fd-write(page, payload, len) — the position advances inside
+		  the open handle so the chunks append in order )
+		#0087 ;pk-ld JSR2 #00 SWP
+		#003d ;pk-ld JSR2
+		#00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 #0004 ADD2
+		.k-t2 LDZ #00 SWP
+		;fd-write JSR2
+		POP2
+	&len-adv
 		( length += chunk length )
 		.k-t2 LDZ
 		#00 SWP

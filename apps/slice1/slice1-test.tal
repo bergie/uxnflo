@@ -108,8 +108,8 @@
 
 ( capture buffers in the gap between the kernel arena (ends 0xdbe0
   with k-pcbs at 0x6800) and the trace ring (|e800) )
-|dc00 @t-got $280
-|df00 @t-cap0 $280
-|e200 @t-cap1 $280
-|e500 @t-cap2 $280
-|e780 @t-capl 0000 0000 0000 0000
+|dbe0 @t-got $308
+|dee8 @t-cap0 $308
+|e1f0 @t-cap1 $308
+|e4f8 @t-cap2 $308
+|6790 @t-capl 0000 0000 0000 ( six per-rebuild lengths, free ROM data tail )

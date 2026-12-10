@@ -18,12 +18,16 @@
 		#07 #008e ;pk-st JSR2
 	!&p7
 
-( step 7: content chunk 1 — the first 255 bytes, skipped when empty )
+( step 7: content chunk 1 — the first 255 bytes, skipped when empty;
+  the chunk is min(len, 255) — a full 255 always would trail the
+  150-byte frontmatter with stale sb bytes in the written file )
 @quickadd-flow/p7 ( -- )
 	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
 	DUP2 #0000 EQU2 ?&p7skip
+	DUP2 #00ff GTH2 ?&p7full
+	( len <= 255: send the whole content in one chunk )
 	.k-jt-state LDZ2 JSR2 #0140 ADD2
-	#ff
+	SWP2 NIP ( src on top; the len short narrows to its low byte )
 	#00
 	;ip-data JSR2
 	?&p7ok
@@ -31,6 +35,18 @@
 		#02
 		JMP2r
 	&p7ok
+		#08 #008e ;pk-st JSR2
+	!&p8
+	&p7full
+		POP2
+		.k-jt-state LDZ2 JSR2 #0140 ADD2
+		#ff
+		#00
+		;ip-data JSR2
+		?&p7ok
+			#08 #008f ;pk-st JSR2
+			#02
+			JMP2r
 		#08 #008e ;pk-st JSR2
 	!&p8
 	&p7skip

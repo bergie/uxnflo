@@ -56,7 +56,9 @@
 @qa-req-open ( op^ -- )
 	.k-jt-state LDZ2 JSR2 #00f0 ADD2
 	STA
-	( src first, then dst — s-copy pops dst off the top )
+	( src first, then dst — s-copy pops dst off the top;
+	  the name lives at sb+0xd0: the ts at sb+0xb0 is 20 bytes
+	  (0xb0..0xc3), so a name at 0xc0 would clobber ts[16..19] )
 	.k-jt-state LDZ2 JSR2 #00d0 ADD2
 	.k-jt-state LDZ2 JSR2 #00f1 ADD2
 	;s-copy JSR2

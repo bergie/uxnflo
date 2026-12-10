@@ -139,7 +139,9 @@
 	;s-copy JSR2
 	;cnt-s-slash SWP2
 	;s-copy JSR2
-	STH2r SWP2
+	( the id* already sits beneath as the src operand — the old STH2r
+	  popped the call return address off the RS and appended its bytes
+	  as the "id", producing garbage paths like tasks/personal/l···.md )
 	;s-copy JSR2
 	POP2
 	.k-jt-state LDZ2 JSR2

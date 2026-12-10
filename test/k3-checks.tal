@@ -35,7 +35,7 @@
 	.t-gold STZ2
 	;t-capl .t-n LDZ #00 SWP #0002 MUL2 ADD2 LDA2
 	.t-len STZ2
-	;t-cap0 .t-n LDZ #00 SWP #0400 MUL2 ADD2
+	;t-cap0 .t-n LDZ #00 SWP #0308 MUL2 ADD2
 	.t-name STZ2
 	#0000 .t-j STZ2
 	#01 .t-ok STZ
