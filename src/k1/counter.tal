@@ -41,9 +41,27 @@
 	!k-freeze
 	&fresh
 		POP
-		( the table pick, once: sb+0x3f marks it )
+		( the table pick, once: sb+0x3f marks it. The script adapts to
+		  the MAPPED out-count — with class-count arrays the class
+		  count alone can't distinguish the bare rebuild graph (2 of
+		  4 class outs wired), so count the wired conns directly )
 		#003f ;pk-ld JSR2 ?&have
-		.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
+		#00 .k-t STZ
+		#00 .k-t2 STZ
+		&wcount
+			.k-t2 LDZ .k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA
+			LTH ?&wc2 !&wcd
+			&wc2
+				.k-t2 LDZ .k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA
+				.k-t2 LDZ ADD
+				#00 SWP .k-p-arrays LDZ2 #0040 ADD2 ADD2 LDA
+				#ff EQU ?&wcnext
+				.k-t LDZ INC .k-t STZ
+				&wcnext
+					.k-t2 LDZ INC .k-t2 STZ
+					!&wcount
+		&wcd
+		.k-t LDZ
 		#04 LTH ?&bare-table
 		;cnt-steps-full .k-jt-state LDZ2 JSR2 #003d ADD2 STA2
 		!&have
@@ -69,7 +87,7 @@
 	#0039 ;pk-st JSR2
 	!cnt-next
 
-@cnt-next
+@cnt-next ( -- )
 	.k-jt-state LDZ2 JSR2 #003d ADD2 LDA2
 	#0039 ;pk-ld JSR2 #00 SWP #0002 MUL2
 	ADD2 LDA2

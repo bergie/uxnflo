@@ -32,15 +32,16 @@ const minDelta = flag('--min-delta', 1);
 const tailK = flag('--tail', 0);
 const allActs = args.includes('--all-acts');
 const outPath = (() => { const i = args.indexOf('--out'); return i >= 0 ? args[i + 1] : null; })();
+const workDir = (() => { const i = args.indexOf('--workdir'); return i >= 0 ? args[i + 1] : process.cwd(); })();
 const maxCycles = flag('--cycles', 30_000_000);
 if (!tal || !focusLabel) {
-  console.error('usage: node build/wp-march.mjs <entry.tal> <component-label> [act=1] [--min-delta N] [--tail K] [--all-acts] [--out FILE]');
+  console.error('usage: node build/wp-march.mjs <entry.tal> <component-label> [act=1] [--min-delta N] [--tail K] [--all-acts] [--out FILE] [--workdir DIR]');
   process.exit(2);
 }
 
 const a = await assemble(path.relative(process.cwd(), tal), { engine: 'js' });
 if (!a.ok) { for (const e of a.errors) console.error(`${e.file}:${e.line}: ${e.message}`); process.exit(1); }
-const m = createMachine({ workDir: process.cwd(), strict: false });
+const m = createMachine({ workDir, strict: false });
 m.loadRom(new Uint8Array(fs.readFileSync(a.romPath)));
 const u = m.uxn;
 const labs = Array.from(a.symbols).sort((x, y) => x[0] - y[0]);

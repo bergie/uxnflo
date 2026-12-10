@@ -19,11 +19,18 @@
 		( command 1: scope )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&cmd1
-		( kind 00 = end of stream: close the REQ and trigger streams )
-		POP POP
-		#00 .k-jt-close LDZ2 JSR2
-		#01 .k-jt-close LDZ2 JSR2
-		JMP2r
+		DUP #02 EQU ?&eos
+		( flag 00 = would-block: park the conn and resume later. The
+		  old code closed the streams here — that prematurely ends the
+		  action stream before the counter ever sent and leaves the
+		  activation without a park code, faulting the scheduler )
+		POP ( the flag; the conn stays for pk-recv-park )
+		;pk-recv-park JSR2
+		&eos
+			POP ( the EOS flag: end of stream — close both, done )
+			#00 .k-jt-close LDZ2 JSR2
+			#01 .k-jt-close LDZ2 JSR2
+			#00 JMP2r
 	&cmd1
 		POP
 		DUP STH
@@ -37,7 +44,7 @@
 		( commands 2..4: title, due, priority )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&cmd2
-		POP POP !k-freeze
+		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
 		&cmd2
 		POP
 		DUP STH
@@ -50,7 +57,7 @@
 		STHr .k-jt-drop LDZ2 JSR2
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&cmd3
-		POP POP !k-freeze
+		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
 		&cmd3
 		POP
 		DUP STH
@@ -63,7 +70,7 @@
 		STHr .k-jt-drop LDZ2 JSR2
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&cmd4
-		POP POP !k-freeze
+		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
 		&cmd4
 		POP
 		DUP STH
@@ -78,7 +85,7 @@
 		  bookkeeping at sb+0x82..0x8f )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&cmd5
-		POP POP !k-freeze
+		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
 		&cmd5
 		POP
 		DUP STH

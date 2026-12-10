@@ -22,11 +22,17 @@
 		( command 1: scope )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&cmd1
-		( kind 00 = end of stream: close the REQ and trigger streams )
-		POP POP
-		#00 .k-jt-close LDZ2 JSR2
-		#01 .k-jt-close LDZ2 JSR2
-		JMP2r
+		DUP #02 EQU ?&eos
+		( flag 00 = would-block: park the conn and resume later — the
+		  old code closed the streams on the first would-block, which
+		  killed the ack stream before the counter sent anything )
+		POP ( the flag; the conn stays for pk-recv-park )
+		;pk-recv-park JSR2
+		&eos
+			POP ( the EOS flag: end of stream — close both, done )
+			#00 .k-jt-close LDZ2 JSR2
+			#01 .k-jt-close LDZ2 JSR2
+			#00 JMP2r
 	&cmd1
 		POP
 		DUP STH
