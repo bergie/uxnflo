@@ -1517,7 +1517,9 @@
 @build-hexs ( n* -- )
 	.c-s4 STZ2 ( park the short; nothing else holds c-s4 during emit )
 	.c-s4 LDZ ;build-hexb JSR2 ( the hi byte: STZ2 parks it at the base )
-	.c-s4 INC2 LDZ ;build-hexb JSR2 ( the lo byte: one cell up )
+	.c-s4 INC LDZ ;build-hexb JSR2 ( the lo byte: one byte up — a 1-byte
+	  INC: an INC2 here pops the cell byte plus a stack phantom, and the
+	  phantom leaks into every later build-ch as a stale char )
 	JMP2r
 
 ( -- ; the graph is complete: validate, format the tables, close out )
@@ -1592,21 +1594,21 @@
 				( comp-off = the same value )
 				DUP2 LDA2 ;build-hexs JSR2
 				#20 ;build-ch JSR2
-				INC2 INC2 INC2 INC2 LDA ( comp-id )
-				;build-hexb JSR2
-				#20 ;build-ch JSR2
 				( the class port counts: the registry entry of this
 				  node's class, at +4 in-count / +5 out-count — the
 				  kernel sizes its port arrays from these so unwired
 				  class ports map to conn 0xff and drop per the FBP
 				  norm instead of aliasing the next node's slots )
-				#00 SWP ;g-clsmap ADD2 LDA ( reg idx )
+				INC2 INC2 INC2 INC2
+				DUP2 LDA ;build-hexb JSR2 ( comp-id )
+				#20 ;build-ch JSR2
+				LDA #00 SWP ;g-clsmap ADD2 LDA ( re-read the id, map to the reg idx )
 				#00 SWP #0040 MUL2 ;g-regs ADD2 ( entry* )
 				DUP2 #0004 ADD2 LDA ;build-hexb JSR2 ( in-cnt )
 				#20 ;build-ch JSR2
-				#0005 ADD2 LDA ;build-hexb JSR2 ( out-cnt: entry* on stack, +5 )
+				#0005 ADD2 LDA ;build-hexb JSR2 ( out-cnt )
 				#0a ;build-ch JSR2
-				#0a ;build-ch JSR2
+				POP2 ( the entry* leaves the stack with the row )
 				.c-i LDZ INC .c-i STZ
 				!&nod
 		&nend
@@ -1718,7 +1720,7 @@
 			&hm
 				( a space before every byte except the first;
 				  the counter's low byte is the second ZP cell )
-				.c-s1 INC2 LDZ ?&sp
+				.c-s1 INC LDZ ?&sp
 				!&nos
 				&sp
 					#20 ;build-ch JSR2

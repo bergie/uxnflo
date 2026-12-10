@@ -103,8 +103,18 @@
 		POP ( the kind )
 		.k-jt-state LDZ2 JSR2 #0031 ADD2 LDA
 		.k-jt-ipdata LDZ2 JSR2
-		POP
+		( the value: a len-2 int is the short; a len-1 bool is the
+		  zero-extended low byte — reading 2 bytes from a len-1 payload
+		  picked up the neighbouring slot's bytes as 259 )
+		DUP #01 EQU ?&v1
+		POP ( the len=2 )
 		LDA2
+		!&store
+		&v1
+			POP ( the len=1 )
+			LDA
+			#00 SWP
+		&store
 		( count++ )
 		.k-jt-state LDZ2 JSR2
 		DUP2 LDA2 INC2 SWP2 STA2
