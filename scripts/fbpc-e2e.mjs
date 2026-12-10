@@ -62,7 +62,6 @@ const fixtures = [
     name: 'arith',
     fbp: 'apps/fbpc/fx/arith.fbp',
     impls: {
-      'comp-produce': ['test/k0-test.tal', 'comp-produce'],
       'comp-consume': ['test/k0-test.tal', 'comp-consume'],
       'comp-add': ['lib/fbp/add.tal', 'comp-add'],
       'comp-sub': ['lib/fbp/sub.tal', 'comp-sub'],
@@ -82,7 +81,7 @@ const fixtures = [
       const got = `${count}:[${Array.from({length: count}, (_, i) => v(i)).join(',')}]`;
       step('arith values', ctx.want === got, `${got} (want ${ctx.want})`);
     },
-    want: 'PLACEHOLDER',
+    want: '1:[1]',
   },
 ];
 
@@ -186,6 +185,7 @@ for (const fx of fixtures) {
     '@k-cfg',
     `\t=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =${fx.name}-main =meta`,
     '\t=k-pcbs =k-conn =k-arrays =k-arena',
+    '\t0000 0000 00 ( no snapshot hook, no trace ring, tracing off )',
     '',
     '@meta 00',
     `\t"uxnflo-e2e 00`,

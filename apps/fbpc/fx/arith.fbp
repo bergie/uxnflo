@@ -1,4 +1,3 @@
-Producer(uxnflo-test/produce)
 3 -> b Mul(uxnflo/mul)
 1 -> a Mul(uxnflo/mul)
 Mul out -> value Compare(uxnflo/compare)
