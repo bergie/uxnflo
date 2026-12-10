@@ -153,12 +153,14 @@
 		!bd-next
 
 @bd-tbuild-a ( -- )
-	;bench-ta ;bd-tbuild JSR2
-	JMP2r
+	( tail-jump: bd-tbuild continues the step chain via !bd-next and
+	  parks with the scheduler's dispatch frame beneath — a JSR2 call
+	  here would strand its return frame on the RST and the later
+	  bd-twait park would unwind into this wrapper instead )
+	;bench-ta !bd-tbuild
 
 @bd-tbuild-b ( -- )
-	;bench-tb ;bd-tbuild JSR2
-	JMP2r
+	;bench-tb !bd-tbuild
 
 ( -- ; send the path base on out2 )
 @bd-psend ( -- )
