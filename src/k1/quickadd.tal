@@ -2,115 +2,112 @@
 ( k1/quickadd.tal — quick-add action: create a new task file.
   in0: commands from the counter — per action, five data IPs: the scope
   path, the title, the due date, the priority and the formatted
-  timestamp; a pill ends the stream.
+  timestamp; the counter closes the stream after the last action.
   in1: file-service replies for the REQ substream on out0.
-  out0: file REQ (a write of scope/id.md); out1: the action-done signal.
+  out0: file REQ (a write of scope/id.md); out1: the action-done signal
+  (an empty-label open bracket) to the counter.
   The id is derived deterministically from the title: two 16-bit
   mixing accumulators rendered as eight lowercase hex digits.
+  Flow: a phase machine (the file-svc-cycle pattern, same as the
+  toggle): the flow step at sb+0x8e for recv parks (resume id 1), the
+  retry target at sb+0x8f for send parks (resume id 2, the 3fb marker
+  marks the completed retry). Steps: 0-4 the five command recvs (one
+  shared take body, the dst/next parked on the return stack), 5 the
+  id/name/content build, 6 the REQ open, 7/8 the content chunks, 9 the
+  REQ close, 10 the reply drain, 11 the done bracket.
   State: scope sb+0x00, title sb+0x20, due sb+0x40, priority sb+0x60,
-  ts sb+0x80, id sb+0xa0, name sb+0xc0, REQ label sb+0xf0, content
-  buffer sb+0x140 (0x180); hash halves at sb+0x8a/0x8c; sb-util
-  cursor/len/scratch at 0x84/0x82/0x88.
+  ts sb+0xb0, id sb+0xa0, name sb+0xc0, REQ label sb+0xf0, content
+  buffer sb+0x140 (0x180); hash halves at sb+0x8a/0x8c; flow step
+  sb+0x8e, retry target sb+0x8f; sb-util cursor/len/scratch at
+  0x84/0x82/0x88.
   Requires the sb-util helpers to be included once by the ROM. )
 
-
 @comp-quickadd ( -- )
-	&loop
-		( command 1: scope )
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd1
-		DUP #02 EQU ?&eos
-		( flag 00 = would-block: park the conn and resume later. The
-		  old code closed the streams here — that prematurely ends the
-		  action stream before the counter ever sent and leaves the
-		  activation without a park code, faulting the scheduler )
-		POP ( the flag; the conn stays for pk-recv-park )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&send-cont
+	!qa-disp
+	&send-cont
+		POP ( the 3fb marker: the parked send completed )
+		#008f ;pk-ld JSR2 ( the step it was heading for )
+		#008e ;pk-st JSR2
+	!qa-disp
+
+@qa-disp ( -- )
+	#008e ;pk-ld JSR2
+	DUP #01 EQU ?&c1
+	DUP #02 EQU ?&c2
+	DUP #03 EQU ?&c3
+	DUP #05 EQU ?&build
+	DUP ?&c4
+		POP ( step 0: the scope path )
+		#00 #01
+		!qa-cmd
+	&c4
+		POP ( step 4: the timestamp )
+		#00b0 #05
+		!qa-cmd
+	&c1
+		POP ( step 1: the title )
+		#0020 #02
+		!qa-cmd
+	&c2
+		POP ( step 2: the due date )
+		#0040 #03
+		!qa-cmd
+	&c3
+		POP ( step 3: the priority )
+		#0060 #04
+		!qa-cmd
+	&build
+		POP ( step 5: the id, the name, the content )
+		;qa-idgen JSR2
+		;qa-name JSR2
+		;qa-content JSR2
+		#06 #008e ;pk-st JSR2
+		!quickadd-flow/p6
+
+( -- ; the command stream ended: close both outs, done )
+@qa-eos ( -- )
+		POP ( the flag=2 )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#00
+		JMP2r
+
+( -- ; a command recv would block: park the conn, resume id 1 )
+@qa-recv-park ( -- )
+		POP ( the flag=0; the conn follows )
 		;pk-recv-park JSR2
-		&eos
-			POP ( the EOS flag: end of stream — close both, done )
-			#00 .k-jt-close LDZ2 JSR2
-			#01 .k-jt-close LDZ2 JSR2
-			#00 JMP2r
-	&cmd1
-		POP
+
+( the command recv piece: the dst offset and the next step ride in
+  the sb cells 0x86/0x8d — the RST must stay clean across parks )
+@qa-cmd ( dst^ next^ -- )
+		#008d ;pk-st JSR2 ( the next step )
+		#0086 ;pk-st JSR2 ( the dst offset )
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #01 EQU ?&take
+	DUP #02 EQU ?qa-eos
+	!qa-recv-park
+	&take
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&data
+		POP ( the kind=1 )
 		DUP STH
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		.k-jt-state LDZ2 JSR2
+		#0086 ;pk-ld JSR2
+		#00 SWP ( the cell value is a byte — normalize to a short for the ADD2 )
+		ADD2
 		SWP2
 		;k-memcpy JSR2
 		POP2 POP2
 		STHr .k-jt-drop LDZ2 JSR2
-		( commands 2..4: title, due, priority )
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd2
-		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
-		&cmd2
-		POP
-		DUP STH
-		.k-jt-ipdata LDZ2 JSR2
-		#00 SWP
-		.k-jt-state LDZ2 JSR2 #0020 ADD2
-		SWP2
-		;k-memcpy JSR2
-		POP2 POP2
-		STHr .k-jt-drop LDZ2 JSR2
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd3
-		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
-		&cmd3
-		POP
-		DUP STH
-		.k-jt-ipdata LDZ2 JSR2
-		#00 SWP
-		.k-jt-state LDZ2 JSR2 #0040 ADD2
-		SWP2
-		;k-memcpy JSR2
-		POP2 POP2
-		STHr .k-jt-drop LDZ2 JSR2
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd4
-		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
-		&cmd4
-		POP
-		DUP STH
-		.k-jt-ipdata LDZ2 JSR2
-		#00 SWP
-		.k-jt-state LDZ2 JSR2 #0060 ADD2
-		SWP2
-		;k-memcpy JSR2
-		POP2 POP2
-		STHr .k-jt-drop LDZ2 JSR2
-		( command 5: timestamp — dst sb+0xb0, clear of sb-util
-		  bookkeeping at sb+0x82..0x8f )
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd5
-		POP POP !k-freeze ( flag0: [conn,0]; eos: [2] — either way a violation )
-		&cmd5
-		POP
-		DUP STH
-		.k-jt-ipdata LDZ2 JSR2
-		#00 SWP
-		.k-jt-state LDZ2 JSR2 #00b0 ADD2
-		SWP2
-		;k-memcpy JSR2
-		POP2 POP2
-		STHr .k-jt-drop LDZ2 JSR2
-		( derive the id from the title, build the name )
-		;qa-idgen JSR2
-		;qa-name JSR2
-		( build the file content )
-		;qa-content JSR2
-		( write it )
-		#03 ;qa-req-open JSR2
-		;qa-send-data JSR2
-		#00 ;ip-close JSR2
-		( consume the write reply )
-		;qa-drain JSR2
-		( action done: an empty-label open bracket on out1 to the counter )
-		#0000 #00 #01
-		;ip-open JSR2
-		!&loop
+		#008d ;pk-ld JSR2 #008e ;pk-st JSR2
+	!qa-disp
 
 ( -- ; id = 8 hex digits from two 16-bit title accumulators )
 @qa-idgen ( -- )
@@ -125,7 +122,7 @@
 		LDAk ?&byte
 		POP2
 		!&render
-		&byte
+	&byte
 		LDAk .k-jt-state LDZ2 JSR2 #009a ADD2 STA
 		INC2
 		.k-jt-state LDZ2 JSR2 #0098 ADD2 STA2
@@ -156,7 +153,7 @@
 		#00
 		.k-jt-state LDZ2 JSR2 #00a8 ADD2
 		STA
-		JMP2r
+	JMP2r
 
 ( n^ -- c^ ; hex digit char (lowercase) )
 @qa-hexc ( n^ -- c^ )
@@ -185,10 +182,10 @@
 	.k-s2 LDZ2 #0003 ADD2 STA
 	JMP2r
 
-( -- ; name = scope + "/" + id + ".md" at sb+0xd0 )
+( -- ; name = scope + "/" + id + ".md" at sb+0xc0 )
 @qa-name ( -- )
 	.k-jt-state LDZ2 JSR2
-	.k-jt-state LDZ2 JSR2 #00d0 ADD2
+	.k-jt-state LDZ2 JSR2 #00c0 ADD2
 	;s-copy JSR2
 	;q-s-slash SWP2
 	;s-copy JSR2
@@ -200,4 +197,5 @@
 	POP2
 	JMP2r
 
+~src/k1/quickadd-flow.tal
 ~src/k1/quickadd-build.tal

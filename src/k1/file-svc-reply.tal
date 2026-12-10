@@ -111,7 +111,7 @@
 			#00
 			JMP2r
 		&rp-block
-			#03
+			#03 ( the send park: pk-park-send stored the conn and the resume id )
 			JMP2r
 
 ( -- ; File 1 boundary: serve requests until the REQ stream closes )
@@ -133,6 +133,9 @@
 		#02 JMP2r ( the send park: the conn already at sb+0x3f0, resume id 2 )
 	&closed
 		POP
+		( the REQ stream closed: end the reply stream too, or the
+		  downstream drain parks on an open conn forever )
+		#00 .k-jt-close LDZ2 JSR2
 		#00 JMP2r
 	&cont
 		!&loop
@@ -156,6 +159,9 @@
 		#02 JMP2r ( the send park: the conn already at sb+0x3f0, resume id 2 )
 	&closed
 		POP
+		( the REQ stream closed: end the reply stream too, or the
+		  downstream drain parks on an open conn forever )
+		#00 .k-jt-close LDZ2 JSR2
 		#00 JMP2r
 	&cont
 		!&loop

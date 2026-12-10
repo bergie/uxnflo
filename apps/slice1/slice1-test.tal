@@ -106,11 +106,10 @@
 
 ~src/k-ram.tal
 
-( capture buffers in free RAM above the kernel arena (ends 0xd3e0),
-  below the trace ring (|e800) )
-|d400 @t-got $400
-|d800 @t-cap0 $380
-|db80 @t-cap1 $380
-|df00 @t-cap2 $380
-|e280 @t-cap3 $380
-|e600 @t-capl 0000 0000 0000 0000
+( capture buffers in the gap between the kernel arena (ends 0xdbe0
+  with k-pcbs at 0x6800) and the trace ring (|e800) )
+|dc00 @t-got $280
+|df00 @t-cap0 $280
+|e200 @t-cap1 $280
+|e500 @t-cap2 $280
+|e780 @t-capl 0000 0000 0000 0000

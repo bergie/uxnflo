@@ -13,16 +13,18 @@
   advances the step); recv states park with pk-recv-park and re-run the
   same step on wake. Shared states are table-driven: bd-steps holds the
   state address per step.
-  sb: +00 scope, +03 step, +20 timestamp ($14), +40 path base. )
+  sb: +00 scope ($20), +20 step, +24 timestamp ($14), +40 path base
+  ($20); the step cell must stay clear of the scope string — the
+  scope memcpy overwrote it and the step machine ran away. )
 
 ( -- ; send the current step's state, then advance )
 @bd-next ( -- )
-	#0003 ;pk-ld JSR2 INC #0003 ;pk-st JSR2
+	#0020 ;pk-ld JSR2 INC #0020 ;pk-st JSR2
 	!bd-disp
 
 ( -- ; dispatch: table[step] and a tail-jump into the state )
 @bd-disp ( -- )
-	#0003 ;pk-ld JSR2
+	#0020 ;pk-ld JSR2
 	#00 SWP #0002 MUL2
 	;bd-steps ADD2 LDA2
 	JMP2
@@ -122,7 +124,7 @@
 		DUP STH
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
-		.k-jt-state LDZ2 JSR2 #0020 ADD2
+		.k-jt-state LDZ2 JSR2 #0024 ADD2
 		SWP2
 		;k-memcpy JSR2
 		POP2 POP2
@@ -168,7 +170,7 @@
 
 ( -- ; send the timestamp ($14 bytes) on out2 )
 @bd-tsend ( -- )
-	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	.k-jt-state LDZ2 JSR2 #0024 ADD2
 	#14
 	#02
 	;ip-data JSR2
@@ -231,7 +233,7 @@
 	&ok
 		!bd-next
 @bd-q4 ( -- )
-	.k-jt-state LDZ2 JSR2 #0020 ADD2
+	.k-jt-state LDZ2 JSR2 #0024 ADD2
 	#14
 	#03
 	;ip-data JSR2
@@ -283,7 +285,7 @@
 	!k-freeze
 	&fresh
 		POP
-		#00 #0003 ;pk-st JSR2
+		#00 #0020 ;pk-st JSR2
 		!bd-disp
 	&retry
 		POP

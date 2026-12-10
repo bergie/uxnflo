@@ -105,6 +105,6 @@
 
 ~src/k-ram.tal
 
-|d400 @k-cfg
+|e000 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
 	=k-pcbs =k-conn =k-arrays =k-arena

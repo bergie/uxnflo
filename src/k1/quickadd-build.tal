@@ -69,54 +69,6 @@
 	;ip-open JSR2
 	JMP2r
 
-( -- ; send the content as one or two data IPs on port 0 )
-@qa-send-data ( -- )
-	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
-	DUP2 #0000 EQU2 ?&nodata
-	DUP2 #00ff GTH2 ?&two
-	.k-jt-state LDZ2 JSR2 #0140 ADD2
-	SWP2
-	SWP POP
-	#00
-	;ip-data JSR2
-	!&wclose
-	&two
-		.k-jt-state LDZ2 JSR2 #0140 ADD2
-		#ff
-		#00
-		;ip-data JSR2
-		.k-jt-state LDZ2 JSR2 #0140 ADD2
-		#00ff ADD2
-		.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
-		#00ff SUB2
-		SWP2
-		SWP POP
-		#00
-		;ip-data JSR2
-	!&wclose
-	&nodata
-		POP2
-	&wclose
-	JMP2r
-
-( -- ; consume the write reply: open + success byte + close )
-@qa-drain ( -- )
-	&loop
-		#01 .k-jt-recv LDZ2 JSR2
-		DUP #02 EQU ?&wopen
-		DUP #01 EQU ?&wdata
-		DUP #03 EQU ?&wclose2
-		POP POP !k-freeze
-		&wopen
-			POP .k-jt-drop LDZ2 JSR2
-			!&loop
-		&wdata
-			POP .k-jt-drop LDZ2 JSR2
-			!&loop
-		&wclose2
-			POP .k-jt-drop LDZ2 JSR2
-			JMP2r
-
 @q-s-slash "/ 00
 @q-s-lf 0a 00
 @q-s-begin "--- 0a 00

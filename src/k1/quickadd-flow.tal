@@ -1,0 +1,120 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/quickadd-flow.tal — the quickadd's send pieces and the reply
+  drain: the flow half of the phase machine (quickadd.tal holds the
+  entry, the dispatch and the command recv pieces). Same contract as
+  toggle-flow.tal: a blocked send records the retry target at sb+0x8f
+  and exits with the send park code 2; a completed send advances the
+  flow step at sb+0x8e and falls into the next piece; the drain parks
+  on would-block with the step unchanged. )
+
+( step 6: the write REQ open — label = op 03 + name, port 0 )
+@quickadd-flow/p6 ( -- )
+	#03 ;qa-req-open JSR2
+	?&p6ok
+		#07 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p6ok
+		#07 #008e ;pk-st JSR2
+	!&p7
+
+( step 7: content chunk 1 — the first 255 bytes, skipped when empty )
+@quickadd-flow/p7 ( -- )
+	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
+	DUP2 #0000 EQU2 ?&p7skip
+	.k-jt-state LDZ2 JSR2 #0140 ADD2
+	#ff
+	#00
+	;ip-data JSR2
+	?&p7ok
+		#08 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p7ok
+		#08 #008e ;pk-st JSR2
+	!&p8
+	&p7skip
+		POP2
+		#08 #008e ;pk-st JSR2
+	!&p8
+
+( step 8: content chunk 2 — the remainder past 255, skipped when short )
+@quickadd-flow/p8 ( -- )
+	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
+	DUP2 #00ff GTH2 ?&p8go
+	POP2
+	#09 #008e ;pk-st JSR2
+	!&p9
+	&p8go
+		#00ff SUB2
+		NIP ( the remainder fits a byte )
+		STH ( parked while the src is built )
+		.k-jt-state LDZ2 JSR2 #0140 ADD2
+		#00ff ADD2 ( src = sb+0x140+0xff )
+		STHr ( the remainder: ip-data wants [src, len, port] )
+		#00
+		;ip-data JSR2
+	?&p8ok
+		#09 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p8ok
+		#09 #008e ;pk-st JSR2
+	!&p9
+
+( step 9: the write REQ close )
+@quickadd-flow/p9 ( -- )
+	#00 ;ip-close JSR2
+	?&p9ok
+		#0a #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p9ok
+		#0a #008e ;pk-st JSR2
+	!&p10
+
+( step 10: drain the write reply — open, success byte, close )
+@quickadd-flow/p10
+	&dwl
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&dwp
+		DUP #02 EQU ?&dwe
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #02 EQU ?&dwopen
+		DUP #01 EQU ?&dwdata
+		DUP #03 EQU ?&dwclose
+		POP POP !k-freeze
+	&dwp
+			POP ( the flag=0: the conn follows )
+		;pk-recv-park JSR2
+	&dwe
+			POP ( the flag=2: the reply stream ended early )
+		!k-freeze
+	&dwopen
+			POP ( the kind=2 )
+		.k-jt-drop LDZ2 JSR2
+		!&dwl
+	&dwdata
+			POP ( the kind=1 )
+		.k-jt-drop LDZ2 JSR2
+		!&dwl
+	&dwclose
+		( the close bracket: kind=3 — the write is committed )
+		POP ( the kind=3 )
+		.k-jt-drop LDZ2 JSR2
+	#0b #008e ;pk-st JSR2
+	!&p11
+
+( step 11: the action-done bracket — an empty-label open on out1;
+  the next action's command recv follows )
+@quickadd-flow/p11 ( -- )
+	#0000 #00 #01
+	;ip-open JSR2
+	?&p11ok
+		#00 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p11ok
+		#00 #008e ;pk-st JSR2
+	!qa-disp

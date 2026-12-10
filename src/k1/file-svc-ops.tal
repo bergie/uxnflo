@@ -26,16 +26,38 @@
 @file3-svc ( -- )
 	&loop
 		#00a0 ;file-svc-cycle JSR2
-		?&done
+		DUP #02 EQU ?&parked
+		DUP #01 EQU ?&closed
+		POP ( 0 = served )
 		!&loop
-	&done
-	JMP2r
+	&parked
+		DUP #03 EQU ?&sendp
+		POP ( the recv park: the conn is at sb+0x3f0, the real park code 1 )
+		#01 JMP2r
+	&sendp
+		POP ( the send park: the real park code 2 )
+		#02 JMP2r
+	&closed
+		POP
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
 
 ( -- ; File 4 boundary: same page-sharing contract as file3 )
 @file4-svc ( -- )
 	&loop
 		#00a0 ;file-svc-cycle JSR2
-		?&done
+		DUP #02 EQU ?&parked
+		DUP #01 EQU ?&closed
+		POP ( 0 = served )
 		!&loop
-	&done
-	JMP2r
+	&parked
+		DUP #03 EQU ?&sendp
+		POP ( the recv park: the conn is at sb+0x3f0, the real park code 1 )
+		#01 JMP2r
+	&sendp
+		POP ( the send park: the real park code 2 )
+		#02 JMP2r
+	&closed
+		POP
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r

@@ -58,6 +58,8 @@
 				#ff EQU ?&wcnext
 				.k-t LDZ INC .k-t STZ
 				&wcnext
+					POP ( the conn byte either way — leaving it leaks one
+					  byte per scan iteration into every later activation )
 					.k-t2 LDZ INC .k-t2 STZ
 					!&wcount
 		&wcd

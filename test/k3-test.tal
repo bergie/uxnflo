@@ -142,6 +142,12 @@
 ( -- ; snapshot hook: capture the just-written index.tsv into the
   next per-rebuild buffer, called from index-write mid-run )
 @t-snap ( -- )
+	( bound the captures: 4 slots fit before the trace ring at
+	  0xe800 — unbounded, the capture pointer walks RAM and wraps
+	  the memcpy over the zero page )
+	.t-snapn LDZ #04 LTH ?&go
+	JMP2r
+	&go
 	#00a0 ;ix-name ;fd-open JSR2
 	#00a0 ;t-got #0400 ;fd-read JSR2
 	.t-len STZ2
@@ -156,15 +162,15 @@
 	.t-snapn LDZ INC .t-snapn STZ
 	JMP2r
 
-@t-msg-state "vm 20 "state 20 3d 20 30 00
+@t-msg-state "state 00
 @t-msg-done "all 20 "done 00
-@t-msg-warn "no 20 "malformed 20 "files 00
-@t-msg-free "arena 20 "all 20 "free 00
-@t-msg-gold0 "initial 20 "golden 00
-@t-msg-gold1 "toggled 20 "golden 00
-@t-msg-gold2 "quickadded 20 "golden 00
-@t-msg-toggle "toggled 20 "file 20 "ok 00
-@t-msg-add "added 20 "file 20 "ok 00
+@t-msg-warn "warn 00
+@t-msg-free "arena 20 "free 00
+@t-msg-gold0 "initial 00
+@t-msg-gold1 "toggled 00
+@t-msg-gold2 "qadd 00
+@t-msg-toggle "tog 00
+@t-msg-add "added 00
 
 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
@@ -180,10 +186,8 @@
 ( read-back buffer: 0x400 bytes, in free RAM above the kernel arena
   (which ends at 0xd3e0) — ROM data space stays well below 0x6000 so
   the config block can never collide with the PCB array )
-|d400 @t-got $400
-
-( per-rebuild index captures: 3 x 0x400 bytes plus one length byte )
-|d800 @t-cap0 $400
-|dc00 @t-cap1 $400
-|e000 @t-cap2 $400
-|e400 @t-capl 0000 0000 0000
+|e600 @t-capl 0000 0000 0000
+|dc00 @t-got $280
+|df00 @t-cap0 $280
+|e200 @t-cap1 $280
+|e500 @t-cap2 $280

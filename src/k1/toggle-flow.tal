@@ -1,0 +1,196 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( k1/toggle-flow.tal — the toggle's send pieces and reply drains: the
+  flow half of the phase machine (toggle.tal holds the entry, the
+  dispatch and the command recv pieces).
+  Send pieces check the helper's done and on a block record the retry
+  target at sb+0x8f, exiting with the send park code 2; on completion
+  they advance the flow step at sb+0x8e and fall into the next piece.
+  The drains loop on the reply substream, parking on would-block with
+  the flow step unchanged — the resume re-enters the same drain, the
+  accumulated state (the read length, the write accumulator) lives in
+  the sb. )
+
+( step 4: the read REQ open — label = op 01 + name, port 0 )
+@toggle-flow/p4 ( -- )
+	#01 ;t-req-open JSR2
+	?&p4ok
+		#05 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p4ok
+		#05 #008e ;pk-st JSR2
+	!&p5
+
+( step 5: the read REQ close )
+@toggle-flow/p5 ( -- )
+	#00 ;ip-close JSR2
+	?&p5ok
+		#06 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p5ok
+		#06 #008e ;pk-st JSR2
+	!&p6
+
+( step 6: drain the read reply into sb+0x100, length at sb+0x80 )
+@toggle-flow/p6
+	&drl
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&drp
+		DUP #02 EQU ?&dre
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #02 EQU ?&dropen
+		DUP #01 EQU ?&drdata
+		DUP #03 EQU ?&drclose
+		POP POP !k-freeze
+	&drp
+			POP ( the flag=0: the conn follows )
+		;pk-recv-park JSR2
+	&dre
+			POP ( the flag=2: the reply ended without a close bracket )
+		!k-freeze
+	&dropen
+			POP ( the kind=2 )
+		.k-jt-drop LDZ2 JSR2
+		!&drl
+	&drdata
+			POP ( the kind=1 )
+		DUP STH
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		STH2
+		( dst = sb+0x100 + length so far )
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
+		ADD2
+		STH2
+		STH2r STH2r
+		;k-memcpy JSR2
+		POP2
+		( length = dst-end - sb+0x100 )
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		SUB2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2
+		STA2
+		STHr
+		.k-jt-drop LDZ2 JSR2
+		!&drl
+	&drclose
+		( the close bracket: kind=3 — the read is complete; patch, then
+		  the write REQ pieces run inline )
+		POP ( the kind=3 )
+		.k-jt-drop LDZ2 JSR2
+	;t-patch JSR2
+	#08 #008e ;pk-st JSR2
+	!&p8
+
+( step 8: the write REQ open — label = op 03 + name, port 0 )
+@toggle-flow/p8 ( -- )
+	#03 ;t-req-open JSR2
+	?&p8ok
+		#09 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p8ok
+		#09 #008e ;pk-st JSR2
+	!&p9
+
+( step 9: write chunk 1 — the first 255 bytes, skipped when empty )
+@toggle-flow/p9 ( -- )
+	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
+	DUP2 #0000 EQU2 ?&p9skip
+	.k-jt-state LDZ2 JSR2 #0280 ADD2
+	#ff
+	#00
+	;ip-data JSR2
+	?&p9ok
+		#0a #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p9ok
+		#0a #008e ;pk-st JSR2
+	!&p10
+	&p9skip
+		POP2
+		#0a #008e ;pk-st JSR2
+	!&p10
+
+( step 10: write chunk 2 — the remainder past 255, skipped when short )
+@toggle-flow/p10 ( -- )
+	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
+	DUP2 #00ff GTH2 ?&p10go
+	POP2
+	#0b #008e ;pk-st JSR2
+	!&p11
+	&p10go
+		#00ff SUB2
+		NIP ( the remainder fits a byte )
+		STH ( parked while the src is built )
+		.k-jt-state LDZ2 JSR2 #0280 ADD2
+		#00ff ADD2 ( src = sb+0x280+0xff )
+		STHr ( the remainder: ip-data wants [src, len, port] )
+		#00
+		;ip-data JSR2
+	?&p10ok
+		#0b #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p10ok
+		#0b #008e ;pk-st JSR2
+	!&p11
+
+( step 11: the write REQ close )
+@toggle-flow/p11 ( -- )
+	#00 ;ip-close JSR2
+	?&p11ok
+		#0c #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p11ok
+		#0c #008e ;pk-st JSR2
+	!&p12
+
+( step 12: drain the write reply — open, success byte, close )
+@toggle-flow/p12
+	&dwl
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&dwp
+		DUP #02 EQU ?&dwe
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #02 EQU ?&dwopen
+		DUP #01 EQU ?&dwdata
+		POP POP !k-freeze
+	&dwp
+			POP ( the flag=0: the conn follows )
+		;pk-recv-park JSR2
+	&dwe
+			POP ( the flag=2 )
+		!k-freeze
+	&dwopen
+			POP ( the kind=2 )
+		.k-jt-drop LDZ2 JSR2
+		!&dwl
+	&dwdata
+			POP ( the kind=1 )
+		.k-jt-drop LDZ2 JSR2
+		!&dwl
+	( the close bracket: kind=3 — the write is committed )
+		POP ( the kind=3 )
+		.k-jt-drop LDZ2 JSR2
+	#0d #008e ;pk-st JSR2
+	!&p13
+
+( step 13: the action-done bracket — an empty-label open on out1;
+  the next action's command recv follows )
+@toggle-flow/p13 ( -- )
+	#0000 #00 #01
+	;ip-open JSR2
+	?&p13ok
+		#00 #008f ;pk-st JSR2
+		#02
+		JMP2r
+	&p13ok
+		#00 #008e ;pk-st JSR2
+	!toggle-disp

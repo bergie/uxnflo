@@ -184,7 +184,7 @@
 
 ~src/k-ram.tal
 
-|d400 @k-cfg
+|e000 @k-cfg
 	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
 	=k-pcbs =k-conn =k-arrays =k-arena
 	0000 =k-trace-ring 00 ( no snapshot hook; trace ring on, all classes )

@@ -99,58 +99,7 @@
 		&done
 	JMP2r
 
-( -- ; send the write REQ: open(03 ^ name) + content chunks + close )
-@t-req-write ( -- )
-	#03 ;t-req-open JSR2
-	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
-	DUP2 #0000 EQU2 ?&nodata
-	DUP2 #00ff GTH2 ?&two
-	( one chunk: up to 255 bytes )
-	.k-jt-state LDZ2 JSR2 #0280 ADD2
-	SWP2
-	SWP POP
-	#00
-	;ip-data JSR2
-	!&wclose
-	&two
-		( 255 bytes then the remainder )
-		.k-jt-state LDZ2 JSR2 #0280 ADD2
-		#ff
-		#00
-		;ip-data JSR2
-		.k-jt-state LDZ2 JSR2 #0280 ADD2
-		#00ff ADD2
-		.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
-		#00ff SUB2
-		SWP2
-		SWP POP
-		#00
-		;ip-data JSR2
-	!&wclose
-	&nodata
-		POP2
-	&wclose
-	#00 ;ip-close JSR2
-	JMP2r
-
-( -- ; consume a write reply: open + success byte + close )
-@t-drain-write ( -- )
-	&loop
-		#01 .k-jt-recv LDZ2 JSR2
-		DUP #02 EQU ?&wopen
-		DUP #01 EQU ?&wdata
-		DUP #03 EQU ?&wclose2
-		POP POP !k-freeze
-		&wopen
-			POP .k-jt-drop LDZ2 JSR2
-			!&loop
-		&wdata
-			POP .k-jt-drop LDZ2 JSR2
-			!&loop
-		&wclose2
-			POP .k-jt-drop LDZ2 JSR2
-			JMP2r
-
+( the string constants: the name suffix and the patch keywords )
 @t-s-md ".md 00
 @t-s-lf 0a 00
 @t-k-status "status: 20 00
@@ -159,4 +108,3 @@
 @t-k-by2 "updated_by: 20 "uxnflo-bench 0a 00
 @t-k-done "done 00
 @t-k-open "open 00
-

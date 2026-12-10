@@ -2,7 +2,7 @@
 ( k1/toggle.tal — task status toggle action.
   in0: commands from the counter — per action, three data IPs: the scope
   path, the path base "scope/<id>" without extension, and the formatted
-  timestamp; a pill ends the stream.
+  timestamp; the counter closes the stream after the last action.
   in1: file-service replies for the REQ substream on out0.
   out0: file REQ (a read then a write of <path>.md through the file
   boundary); out1: the action-done signal (an empty-label open bracket)
@@ -10,67 +10,108 @@
   The toggle flips "status: open" <-> "status: done" and rewrites
   "updated:" with the timestamp and "updated_by:" with uxnflo-bench,
   rebuilding the file line by line into a second buffer.
+  Flow: a phase machine (the file-svc-cycle pattern). Every piece that
+  can block parks through the sb helpers and the entry re-dispatches:
+  the flow step at sb+0x8e for recv parks (resume id 1), the retry
+  target at sb+0x8f for send parks (resume id 2, the 3fb marker marks
+  the completed retry). Steps: 0-2 the three command recvs, 3 the name
+  build, 4/5 the read REQ open/close, 6 the read drain, 7 the patch,
+  8-11 the write REQ open/data/close, 12 the write drain, 13 the done
+  bracket.
   State: path base sb+0x00, ts sb+0x20, scope sb+0x40, name sb+0x60,
   REQ label sb+0xa0, read length sb+0x80, patch src cursor sb+0x86,
-  line-end scan sb+0x8a, read buffer sb+0x100 (0x180), write buffer
-  sb+0x280 (0x180); sb-util cursor/len/scratch at 0x84/0x82/0x88.
+  line-end scan sb+0x8a, flow step sb+0x8e, retry target sb+0x8f,
+  read buffer sb+0x100 (0x180), write buffer sb+0x280 (0x180);
+  sb-util cursor/len/scratch at 0x84/0x82/0x88.
   Requires the sb-util helpers to be included once by the ROM. )
 
 
 @comp-toggle ( -- )
-	&loop
-		( command 1: scope )
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd1
-		DUP #02 EQU ?&eos
-		( flag 00 = would-block: park the conn and resume later — the
-		  old code closed the streams on the first would-block, which
-		  killed the ack stream before the counter sent anything )
-		POP ( the flag; the conn stays for pk-recv-park )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&send-cont
+	!toggle-disp
+	&send-cont
+		POP ( the 3fb marker: the parked send completed )
+		#008f ;pk-ld JSR2 ( the step it was heading for )
+		#008e ;pk-st JSR2
+	!toggle-disp
+
+@toggle-disp ( -- )
+	#008e ;pk-ld JSR2
+	DUP #01 EQU ?&c1
+	DUP #02 EQU ?&c2
+	DUP #03 EQU ?&c3
+	DUP #04 EQU ?toggle-flow/p4
+	DUP #05 EQU ?toggle-flow/p5
+	DUP #06 EQU ?toggle-flow/p6
+	DUP #08 EQU ?toggle-flow/p8
+	DUP #09 EQU ?toggle-flow/p9
+	DUP #0a EQU ?toggle-flow/p10
+	DUP #0b EQU ?toggle-flow/p11
+	DUP #0c EQU ?toggle-flow/p12
+	DUP #0d EQU ?toggle-flow/p13
+	POP ( step 0: the scope )
+	#0040 #01
+	!t-cmd
+	&c1
+		POP ( step 1: the path base )
+		#00 #02
+		!t-cmd
+	&c2
+		POP ( step 2: the timestamp )
+		#0020 #03
+		!t-cmd
+	&c3
+		POP ( step 3: the name build, then the read REQ )
+		!t-ts-cont
+
+( -- ; the command stream ended: close both outs, done )
+@t-eos ( -- )
+		POP ( the flag=2 )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#00
+		JMP2r
+
+( -- ; a command recv would block: park the conn, resume id 1 )
+@t-recv-park
+		POP ( the flag=0; the conn follows )
 		;pk-recv-park JSR2
-		&eos
-			POP ( the EOS flag: end of stream — close both, done )
-			#00 .k-jt-close LDZ2 JSR2
-			#01 .k-jt-close LDZ2 JSR2
-			#00 JMP2r
-	&cmd1
-		POP
-		DUP STH
-		.k-jt-ipdata LDZ2 JSR2
-		#00 SWP
-		.k-jt-state LDZ2 JSR2 #0040 ADD2
-		SWP2
-		;k-memcpy JSR2
-		POP2 POP2
-		STHr .k-jt-drop LDZ2 JSR2
-		( command 2: path base )
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd2
+
+( the command recv piece: the dst offset and the next step ride in
+	  the sb cells 0x8c/0x8d — the RST must stay clean across parks,
+	  the pk-recv-park's POP2r consumes its own call frame )
+@t-cmd ( dst^ next^ -- )
+		#008d ;pk-st JSR2 ( the next step )
+		#008c ;pk-st JSR2 ( the dst offset )
+	#00 .k-jt-recv LDZ2 JSR2
+	DUP #01 EQU ?&take
+	DUP #02 EQU ?t-eos
+	!t-recv-park
+	&take
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #01 EQU ?&data
 		POP POP !k-freeze
-		&cmd2
-		POP
+	&data
+		POP ( the kind=1 )
 		DUP STH
 		.k-jt-ipdata LDZ2 JSR2
 		#00 SWP
 		.k-jt-state LDZ2 JSR2
+		#008c ;pk-ld JSR2
+		#00 SWP ( the cell value is a byte — normalize to a short for the ADD2 )
+		ADD2
 		SWP2
 		;k-memcpy JSR2
 		POP2 POP2
 		STHr .k-jt-drop LDZ2 JSR2
-		( command 3: timestamp )
-		#00 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&cmd3
-		POP POP !k-freeze
-		&cmd3
-		POP
-		DUP STH
-		.k-jt-ipdata LDZ2 JSR2
-		#00 SWP
-		.k-jt-state LDZ2 JSR2 #0020 ADD2
-		SWP2
-		;k-memcpy JSR2
-		POP2 POP2
-		STHr .k-jt-drop LDZ2 JSR2
+		#008d ;pk-ld JSR2 #008e ;pk-st JSR2
+	!toggle-disp
+
+( the ts take continues inline: the name build (step 3) and the read
+  REQ pieces (steps 4-5) run in the same activation )
+@t-ts-cont ( -- )
 		( name = path base + ".md" at sb+0x60 )
 		.k-jt-state LDZ2 JSR2
 		.k-jt-state LDZ2 JSR2 #0060 ADD2
@@ -78,22 +119,11 @@
 		;t-s-md SWP2
 		;s-copy JSR2
 		POP2
-		( read the file )
-		#01 ;t-req-open JSR2
-		#00 ;ip-close JSR2
-		;t-drain-read JSR2
-		( rebuild the patched file into sb+0x280 )
-		;t-patch JSR2
-		( write it back )
-		;t-req-write JSR2
-		;t-drain-write JSR2
-		( action done: an empty-label open bracket on out1 to the counter )
-		#0000 #00 #01
-		;ip-open JSR2
-		!&loop
+		#04 #008e ;pk-st JSR2
+	!toggle-flow/p4
 
-( op^ -- ; send a REQ open+close on port 0: label = op + name )
-@t-req-open ( op^ -- )
+( op^ -- done^ ; send a REQ open on port 0: label = op + name )
+@t-req-open ( op^ -- done^ )
 	.k-jt-state LDZ2 JSR2 #00a0 ADD2
 	STA
 	.k-jt-state LDZ2 JSR2 #0060 ADD2
@@ -109,44 +139,5 @@
 	;ip-open JSR2
 	JMP2r
 
-( -- ; drain a read reply into sb+0x100, length at sb+0x80 )
-@t-drain-read ( -- )
-	#0000
-	.k-jt-state LDZ2 JSR2 #0080 ADD2
-	STA2
-	&loop
-		#01 .k-jt-recv LDZ2 JSR2
-		DUP #02 EQU ?&ropen
-		DUP #01 EQU ?&rdata
-		DUP #03 EQU ?&rclose
-		POP POP !k-freeze
-		&ropen
-			POP .k-jt-drop LDZ2 JSR2
-			!&loop
-		&rdata
-			POP
-			DUP STH
-			.k-jt-ipdata LDZ2 JSR2
-			#00 SWP
-			STH2
-			( dst = sb+0x100 + length so far )
-			.k-jt-state LDZ2 JSR2 #0100 ADD2
-			.k-jt-state LDZ2 JSR2 #0080 ADD2 LDA2
-			ADD2
-			STH2
-			STH2r STH2r
-			;k-memcpy JSR2
-			POP2
-			( length = dst-end - sb+0x100 )
-			.k-jt-state LDZ2 JSR2 #0100 ADD2
-			SUB2
-			.k-jt-state LDZ2 JSR2 #0080 ADD2
-			STA2
-			STHr
-			.k-jt-drop LDZ2 JSR2
-			!&loop
-		&rclose
-			POP .k-jt-drop LDZ2 JSR2
-			JMP2r
-
+~src/k1/toggle-flow.tal
 ~src/k1/toggle-patch.tal
