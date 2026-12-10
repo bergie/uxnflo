@@ -6,3 +6,4 @@ toolchain/
 node_modules/
 .DS_Store
 graphs/*.tal
+apps/fbpc/tasks/
