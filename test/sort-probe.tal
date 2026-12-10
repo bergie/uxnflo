@@ -13,6 +13,7 @@
 
 ( test state )
 @t-n $1
+@t-step $1
 @t-first $2
 @t-msgs
 
@@ -41,60 +42,124 @@
 @row-c "b2c3d4e5 09 "open 09 "2026-03-01 09 "normal 09 "Test 20 "three 0a 00
 
 @t-main ( -- )
+	( 1. retry a parked send first: completes it or re-parks —
+	  the ip helpers parked conn + resume id 2, pk-send-resume retries
+	  on the wake and sets the 3fb completion marker on success )
+	pk-send-resume
+	#03fb ;pk-ld JSR2
+	DUP ?&resume-step
+	POP ( the marker=0 )
+	#03fa ;pk-ld JSR2
+	DUP #01 EQU ?&collect ( recv-park resume: straight into the loop )
+	POP ( fresh run: start at step 0 )
 	tap-init
 	#0003 tap-plan
-	( send the three rows on port 0, then a batch-close bracket
-	  (kind 03: triggers the rebuild+emit) followed by the stream pill )
-	;row-a #26 #00 ;ip-data JSR2
-	;row-b #26 #00 ;ip-data JSR2
-	;row-c #28 #00 ;ip-data JSR2
-	#00 ;ip-close JSR2
-	#00 .k-jt-close LDZ2 JSR2
-	( collect the three emitted rows in the expected order:
-	  open/03-01 (b2c3d4e5) first, then open/03-02 (a1b2c3d4),
-	  then done/03-01 (a7b8c9d0) )
-	;collect JSR2
-	tap-done
-	JMP2r
+	#00 ;t-step STA
+	!&step-dispatch
+&resume-step
+	POP ( the marker byte — the DUP test leaves it )
+	#00 #03fb ;pk-st JSR2 ( clear the completion marker )
+	!&step-dispatch
 
-@collect ( -- )
-	#00 ;t-n STA
-	&loop
-		#01 .k-jt-recv LDZ2 JSR2
-		DUP #01 EQU ?&data
-		DUP #03 EQU ?&close
-		( flag 00 = would-block: park the conn and resume when the
-		  sort's output arrives — the old code closed the conn and
-		  gave up before any data existed, and a spin-wait here would
-		  starve the scheduler of dispatch cycles )
-		pk-recv-park
-	&data
-		( [ip^, kind^] )
-		POP
-		DUP STH                    ( RS [ip^]; W [ip^] )
-		.k-jt-ipdata LDZ2 JSR2     ( consumes one ip; W [addr*, len^] )
-		STH                        ( RS [ip^, len^]; W [addr*] )
-		LDA                        ( W [first-char] )
-		( first char: b/a/a in the expected order )
-		;t-n LDA #00 EQU ?&c0
-		;t-n LDA #01 EQU ?&c1
-		( n=2: expect a7b8c9d0 )
-		#61 EQU ;t-msg-r0 tap-ok
-		!&adv
-	&c0
-		#62 EQU ;t-msg-r2 tap-ok
-		!&adv
-	&c1
-		#61 EQU ;t-msg-r1 tap-ok
-	&adv
-		STHr POP                   ( drop len^ )
-		STHr                       ( pull ip^ )
-		.k-jt-drop LDZ2 JSR2
-		;t-n LDA INC ;t-n STA
-		!&loop
-	&close
-		POP .k-jt-drop LDZ2 JSR2
-		JMP2r
+( step dispatch — entry level, so every park helper entered here
+  sees exactly the scheduler's dispatch frame beneath its own )
+&step-dispatch
+	;t-step LDA
+	DUP #00 EQU ?&s0
+	DUP #01 EQU ?&s1
+	DUP #02 EQU ?&s2
+	DUP #03 EQU ?&s3
+	POP
+	!&collect
+&s0
+	#01 ;t-step STA ( the next step: reached on done and on resume )
+	;row-a #26 #00 ;ip-data JSR2
+	DUP ?&adv0
+	POP
+	#02 JMP2r ( the send parked: ip-data's pk-park-send stored conn+id 2 )
+&adv0
+	POP
+	!&step-dispatch
+&s1
+	#02 ;t-step STA
+	;row-b #26 #00 ;ip-data JSR2
+	DUP ?&adv1
+	POP
+	#02 JMP2r
+&adv1
+	POP
+	!&step-dispatch
+&s2
+	#03 ;t-step STA
+	;row-c #28 #00 ;ip-data JSR2
+	DUP ?&adv2
+	POP
+	#02 JMP2r
+&adv2
+	POP
+	!&step-dispatch
+&s3
+	#04 ;t-step STA
+	#00 ;ip-close JSR2
+	DUP ?&adv3
+	POP
+	#02 JMP2r
+&adv3
+	POP
+	!&step-dispatch
+&s4
+	( the batch close: close the conn itself — the close bracket
+	  above triggers the rebuild+emit, the close ends the stream )
+	#00 .k-jt-close LDZ2 JSR2
+	!&collect
+
+( collect the three emitted rows in the expected order:
+  open/03-01 (b2c3d4e5) first, then open/03-02 (a1b2c3d4),
+  then done/03-01 (a7b8c9d0) )
+&collect
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&park-recv
+	DUP #02 EQU ?&eos
+	POP ( the flag=1: [kind, ip] beneath )
+	SWP                   ( [ip, kind] )
+	DUP #03 EQU ?&bracket
+	POP ( the kind — the DUP test consumed its own flag; keep the ip )
+	DUP STH                    ( RS [ip^]; W [ip^] )
+	.k-jt-ipdata LDZ2 JSR2     ( consumes one ip; W [addr*, len^] )
+	STH                        ( RS [ip^, len^]; W [addr*] )
+	LDA                        ( W [first-char] )
+	( first char: b/a/a in the expected order )
+	;t-n LDA #00 EQU ?&c0
+	;t-n LDA #01 EQU ?&c1
+	#61 EQU ;t-msg-r0 tap-ok
+	!&adv
+&c0
+	#62 EQU ;t-msg-r2 tap-ok
+	!&adv
+&c1
+	#61 EQU ;t-msg-r1 tap-ok
+&adv
+	STHr POP                   ( drop len^ )
+	STHr                       ( pull ip^ )
+	.k-jt-drop LDZ2 JSR2
+	;t-n LDA INC ;t-n STA
+	!&collect
+&bracket
+	POP ( the kind=3: the emit batch close — transparent )
+	.k-jt-drop LDZ2 JSR2
+	!&collect
+&park-recv
+	( flag 00 = would-block: the conn follows — park the conn and
+	  resume when the sort's output arrives. The old code closed the
+	  conn and gave up before any data existed, and a spin-wait here
+	  would starve the scheduler of dispatch cycles )
+	POP ( the flag=0; the conn follows )
+	pk-recv-park
+&eos
+	POP ( the flag=2: the stream pill )
+	tap-done
+	#00 JMP2r ( park 0: done — on the harness the tap-done DEO above
+	  already stopped the run; on stock this parks DONE normally )
 
 @t-msg-r0 "row 20 "open 2f 03 2d 30 31 20 "first 00
 @t-msg-r1 "row 20 "open 2f 03 2d 30 32 20 "second 00
