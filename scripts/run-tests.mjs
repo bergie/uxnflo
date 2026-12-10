@@ -22,7 +22,9 @@ fs.mkdirSync(path.join(root, 'tmp/ci'), { recursive: true });
 
 const suites = [
   ['test/k0-test.tal', null],
-  ['test/k0-block-test.tal', null],
+  // probes the retired live-depth System/wst|rst semantics — fails on
+  // stock VMs by design (AGENTS.md; SPEC.md §3.9)
+  ['test/k0-block-test.tal', null, 'xfail'],
   ['test/lib-test.tal', ['test/fixtures-reset-lib.sh', 'tmp/ci/lib-test']],
   ['test/kpoll-probe.tal', null],
   ['test/sort-probe.tal', null],
@@ -42,7 +44,7 @@ const suites = [
 ];
 let fail = 0;
 const only = process.argv.slice(2);
-for (const [tal, reset] of suites) {
+for (const [tal, reset, xfail] of suites) {
   if (only.length && !only.some((o) => tal.includes(o))) continue;
   try {
     if (reset) fixturesReset(path.join(root, reset[0]), path.join(root, reset[1]));
@@ -53,7 +55,7 @@ for (const [tal, reset] of suites) {
     console.log(
       `${tal}: ${r.ok ? 'PASS' : 'FAIL'} assertions=${r.assertions} leaks=${r.stackLeaks} cycles=${r.cycles}${r.ok ? '' : ' ' + (r.failure ?? '')}`,
     );
-    if (!r.ok) fail = 1;
+    if (!r.ok && !xfail) fail = 1;
     // park-protocol audit (SPEC 3.9): a second headless run on freshly
     // reset fixtures checks every park helper entry for the RST-depth
     // and conn-discipline invariants. Runs even for failing suites —
@@ -69,7 +71,7 @@ for (const [tal, reset] of suites) {
         maxCycles: 20000000,
         report: (s) => console.log(`  park-check ${tal}: ${s}`),
       });
-      console.log(`${tal}: park-check entries=${pk.checked} violations=${pk.violations}`);
+      console.log(`${tal}: park-check entries=${pk.checked} violations=${pk.violations}${xfail && !r.ok ? ' (xfail)' : ''}`);
       if (pk.violations) fail = 1;
     }
   } catch (e) {
