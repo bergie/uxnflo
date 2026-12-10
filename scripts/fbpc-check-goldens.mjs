@@ -9,6 +9,8 @@
 //   - the JSON document shape is fbpc's (nodes/edges/inits, 2-space indent)
 // Usage: node scripts/fbpc-check-goldens.mjs [--rom path] [--workdir dir]
 import { runTests } from '../vendor/pi-uxn/src/runner.js';
+import { assemble } from '../vendor/pi-uxn/src/assembler.js';
+import { createMachine } from '../vendor/pi-uxn/src/devices.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,7 +27,7 @@ const { parse } = await import(url.pathToFileURL(path.join(refDir, 'src/parse.js
 
 const accepted = fs.readdirSync(fxDir).filter((f) => f.endsWith('.fbp')).sort();
 
-// build the multi-chunk worklist IIP: pairs joined by ", ", chunked at
+// the multi-chunk worklist IIP: pairs joined by ", ", chunked at
 // pair boundaries to fit the kernel slot payload cap ($100 bytes)
 const names = accepted.map((f) => f.replace(/\.fbp$/, ''));
 const pairs = names.map((n) => `apps/fbpc/fx/${n}.fbp, build/fbpc/${n}.json`);
@@ -37,6 +39,32 @@ for (const p of pairs) {
   if (cand.length > 250 && cur) { chunks.push(cur); cur = p; } else { cur = cand; }
 }
 chunks.push(cur);
+
+// one-pair worklist variant: fbpc with the fixture's pair embedded, the
+// same pattern scripts/fbpc-e2e.mjs uses — one failing fixture no longer
+// kills the whole worklist flow
+const variant = (inPath, outPath) => {
+  const main = fs.readFileSync(path.join(root, 'apps/fbpc/main.tal'), 'utf8');
+  const graph = fs.readFileSync(path.join(root, 'apps/fbpc/graph.tal'), 'utf8');
+  const wl = `${inPath}, ${outPath}`;
+  const patched = graph
+    .replace(/@gt-iips [\s\S]*?(?=@gt-names)/, `@gt-iips 01\n\t00 00 01 03 ${wl.length.toString(16).padStart(2, '0')} 0000\n`)
+    .replace(/@gt-data .+$/m, `@gt-data "${inPath}, "${outPath}`);
+  const tal = path.join(root, 'tmp/fbpc-e2e/fbpc-golden.tal');
+  fs.mkdirSync(path.dirname(tal), { recursive: true });
+  fs.writeFileSync(tal, main.replace('~apps/fbpc/graph.tal', patched));
+  return tal;
+};
+
+const runVariant = async (tal) => {
+  const a = await assemble(path.relative(root, tal), { engine: 'js' });
+  if (!a.ok) return { ok: false, failure: 'assembly failed: ' + (a.errors ?? []).map((e) => `${e.file}:${e.line} ${e.message}`).join('; ') };
+  const m = createMachine({ workDir: root, strict: true });
+  m.uxn.setSymbols(a.symbols);
+  m.loadRom(new Uint8Array(fs.readFileSync(a.romPath)));
+  const res = await m.uxn.evalVector(0x0100, 4000000);
+  return { ok: res.ok, failure: res.fault ?? undefined, stderr: m.console.drainOutput().stderr };
+};
 
 // translate a reference graph to fbpc's output document
 const esc = (s) => JSON.stringify(s).slice(1, -1);
@@ -125,16 +153,16 @@ for (const n of names) {
   fs.writeFileSync(path.join(outDir, `golden-${n}.json`), want);
 }
 
-// run the flow
-const r = await runTests('apps/fbpc/main.tal', { workDir: root, maxCycles: 4000000 });
-if (!r.ok) {
-  console.log('FLOW FAIL:', r.failure, r.stderr ? r.stderr.toString('latin1').slice(0, 200) : '');
-  process.exitCode = 1;
-  process.exit();
-}
-
+// run one flow per fixture — a parser gap in one fixture reports as
+// that fixture's failure instead of killing the whole batch
 let fail = 0;
 for (const n of names) {
+  const r = await runVariant(variant(`apps/fbpc/fx/${n}.fbp`, `build/fbpc/${n}.json`));
+  if (!r.ok) {
+    console.log(`${n}: FLOW FAIL ${r.failure ?? ''}${r.stderr ? ' stderr=' + r.stderr.toString('latin1').slice(0, 120) : ''}`);
+    fail = 1;
+    continue;
+  }
   const got = path.join(outDir, `${n}.json`);
   const want = path.join(outDir, `golden-${n}.json`);
   if (!fs.existsSync(got)) { console.log(`${n}: NO OUTPUT`); fail = 1; continue; }
