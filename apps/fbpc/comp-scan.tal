@@ -789,9 +789,24 @@
 		JMP2r
 	&paren
 		POP
+		( a '(' with a parked word attaches the component — the space
+		  between name and port is whitespace per the FBP norm; a bare
+		  '(' with no parked word declares an anonymous component )
+		;scan-sb JSR2 #0047 ADD2 LDA
+		DUP #01 EQU ?&attach
+		POP
 		;scan-anon JSR2
 		#01
 		JMP2r
+		&attach
+			( the parked word: the component attaches like the word-post )
+			#01 ;scan-sb JSR2 #0048 ADD2 STA
+			;scan-sb JSR2 #0047 ADD2 LDA
+			;scan-sb JSR2 #004a ADD2 STA ( comp-at )
+			;scan-adv JSR2 ( past the '(' — the comp-body peeks from +1 )
+			;scan-comp-body JSR2
+			#01
+			JMP2r
 	&str1
 		POP
 		#13 ;scan-elem-beg JSR2
