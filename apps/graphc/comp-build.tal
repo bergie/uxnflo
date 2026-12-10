@@ -31,6 +31,11 @@
       +1a cur-label(2) +1c fmt-cur(2) +1e (spare)
       +20 ctx-stack $08 )
 
+( registry entry, 64 bytes each: +0 name-off(2) +2 label-off(2)
+  +4 in-count +5 out-count +6 in-port name-offs(8x2) +0x16 out-port
+  name-offs(8x2) +0x38 in-port datatype bytes: 0 any 1 bool 2 int
+  3 string 4 bang )
+
 @b-e-too "too-many-nodes 00
 @b-e-ec "too-many-edges 00
 @b-e-iic "too-many-inits 00
@@ -47,6 +52,7 @@
 @b-e-iipbig "init-too-large 00
 @b-e-iipport "init-port-not-input 00
 @b-e-str "key-not-string 00
+@b-e-dtn "datatype-without-port 00
 @b-e-empty "no-nodes 00
 @b-e-nodef "node-missing-id 00
 @b-k-comps "components 00
@@ -56,6 +62,13 @@
 @b-k-id "id 00
 @b-k-comp "component 00
 @b-k-name "name 00
+@b-k-dtype "datatype 00
+@s-p-any "any 00
+@s-p-bool "bool 00
+@s-p-int "int 00
+@s-p-num "number 00
+@s-p-str "string 00
+@s-p-bang "bang 00
 @b-k-path "path 00
 @b-k-sig "signature 00
 @b-k-in "inports 00
@@ -582,7 +595,7 @@
 		JMP2r
 		&more
 			( compare entry[i].name with the parked string )
-			.c-i LDZ #00 SWP #0038 MUL2
+			.c-i LDZ #00 SWP #0040 MUL2
 			;g-regs ADD2 LDA2 ( name-off )
 			;n-pool ADD2 ( pool* )
 			.c-s1 LDZ2 ;n-pool ADD2 ( the queried name as a pool ptr )
@@ -627,11 +640,11 @@
 		( the count: in-count at entry+4, out-count at entry+5 )
 		.c-s3 LDZ ?&incnt
 		( out: entry+5 )
-		.c-s1 LDZ #00 SWP #0038 MUL2
+		.c-s1 LDZ #00 SWP #0040 MUL2
 		;g-regs ADD2 #0005 ADD2 LDA
 		!&cnt
 		&incnt
-			.c-s1 LDZ #00 SWP #0038 MUL2
+			.c-s1 LDZ #00 SWP #0040 MUL2
 			;g-regs ADD2 #0004 ADD2 LDA
 		&cnt
 			( the count on the stack: park it )
@@ -645,7 +658,7 @@
 			  (out) — hence the inversion: out-resolves read the out list )
 			.c-i LDZ #00 SWP #0002 MUL2 ( i*2 )
 			.c-s3 LDZ #01 SWP SUB #00 SWP #0010 MUL2 ADD2 ( i*2 + (1-dir)*16 )
-			.c-s1 LDZ #00 SWP #0038 MUL2 ( ci*56 )
+			.c-s1 LDZ #00 SWP #0040 MUL2 ( ci*56 )
 			;g-regs ADD2 ADD2 ( the field addr )
 			#0006 ADD2 ( the list start )
 			LDA2 ( name-off )
@@ -822,15 +835,15 @@
 					STA
 					( zero the label-off at +2 and the counts at +4/+5 )
 					#00
-					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0040 MUL2 ;g-regs ADD2
 					INC2 INC2
 					STA
 					#00
-					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0040 MUL2 ;g-regs ADD2
 					#0004 ADD2
 					STA
 					#00
-					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0040 MUL2 ;g-regs ADD2
 					#0005 ADD2
 					STA
 					( intern the name; store at entry+0: the val first, then the addr )
@@ -838,7 +851,7 @@
 					;build-intern JSR2
 					.c-s4 STZ2 ( park the off )
 					.c-s4 LDZ2 ( the val first )
-					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0038 MUL2 ;g-regs ADD2
+					;build-sb JSR2 #0019 ADD2 LDA #01 SUB #00 SWP #0040 MUL2 ;g-regs ADD2
 					( the addr on top )
 					STA2
 					JMP2r
@@ -869,14 +882,16 @@
 					.c-s4 STZ2 ( park the off )
 					( the store: the val first, then the addr on top )
 					.c-s4 LDZ2
-					;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0038 MUL2
+					;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0040 MUL2
 					;g-regs ADD2 INC2 INC2
 					STA2
 					JMP2r
 	&v5
-		( the port entry: the name appends to the current list )
+		( the port entry: the name appends to the current list; the
+		  datatype maps to the type id byte stored per in-port )
 		POP
 		;build-key JSR2 ;b-k-name ;s-eq JSR2 ?&vpn
+		;build-key JSR2 ;b-k-dtype ;s-eq JSR2 ?&vdt
 		JMP2r
 		&vpn
 			.c-s3 LDZ #03 EQU ?&vpn1
@@ -887,7 +902,7 @@
 				;build-intern JSR2
 				.c-s4 STZ2 ( park the name off )
 				( the count cell: entry + 4 + flag; the addr first, then the val )
-				;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0038 MUL2
+				;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0040 MUL2
 				;g-regs ADD2 ( entry* )
 				;build-sb JSR2 #0010 ADD2 LDA #00 SWP #0004 ADD2 ADD2 ( the count addr* )
 				.c-s3 STZ2 ( park the count addr )
@@ -905,13 +920,71 @@
 					( the name slot: entry + 6 + flag*16 + (new-1)*2 )
 					( the val first, then the addr on top )
 					.c-s4 LDZ2
-					;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0038 MUL2
+					;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0040 MUL2
 					;g-regs ADD2 ( entry* )
 					;build-sb JSR2 #0010 ADD2 LDA #00 SWP #0010 MUL2 ADD2 ( flag*16 )
 					.c-j LDZ #01 SUB #00 SWP #0002 MUL2 ADD2 ( idx*2 )
 					#0006 ADD2 ( the list base )
 					STA2
 					JMP2r
+		&vdt
+			.c-s3 LDZ #03 EQU ?&dt1
+			;b-e-str ;build-fail JSR2
+			&dt1
+				( the value is a raw source pointer + length (like every
+				  string value) — intern it first, then compare the
+				  NUL-terminated pool copy against the ROM literals.
+				  Comparing n-pool + raw-pointer was garbage and made
+				  every datatype map to the default any=0 )
+				.c-s1 LDZ2 .c-s2 LDZ
+				;build-intern JSR2
+				;n-pool ADD2
+				( the mapping: any=0 bool=1 int=2 number=2 string=3
+				  bang=4; unknown names parse as any — the strict end is
+				  the runtime's contract check, not the compiler's )
+				DUP2 ;s-p-any ;s-eq JSR2 ?&dtany
+				DUP2 ;s-p-bool ;s-eq JSR2 ?&dtbool
+				DUP2 ;s-p-int ;s-eq JSR2 ?&dtint
+				DUP2 ;s-p-num ;s-eq JSR2 ?&dtint
+				DUP2 ;s-p-str ;s-eq JSR2 ?&dtstr
+				DUP2 ;s-p-bang ;s-eq JSR2 ?&dtbang
+				POP2
+				#00
+				!&dtst
+				&dtany POP2 #00 !&dtst
+				&dtbool POP2 #01 !&dtst
+				&dtint POP2 #02 !&dtst
+				&dtstr POP2 #03 !&dtst
+				&dtbang POP2 #04
+				&dtst
+					( the slot: entry+0x38+(count-1) in the current dir;
+					  out-port datatypes are not tracked — only in-ports
+					  receive inits )
+					.c-j STZ ( park the type id )
+					;build-sb JSR2 #0011 ADD2 LDA #00 SWP #0040 MUL2
+					;g-regs ADD2 ( entry* )
+					;build-sb JSR2 #0010 ADD2 LDA #00 SWP #0004 ADD2 ADD2 ( cnt* )
+					LDA ( count )
+					DUP ?&dtok
+					POP
+					;b-e-dtn ;build-fail JSR2
+					&dtok
+						#01 SUB ( the idx = count-1 )
+						.c-i STZ ( park the idx )
+						( the val first, then the addr on top — the store order
+						  every other site in this file uses; the reversed order
+						  made STA store the g-regs pointer bytes as the value and
+						  corrupt kernel RAM with the type id )
+						.c-j LDZ ( the type id )
+						;build-sb JSR2 #0011 ADD2 LDA ( cur-comp )
+						#00 SWP ( short )
+						#0040 MUL2
+						;g-regs ADD2 ( entry* )
+						#00 .c-i LDZ ( [entry, 0, idx] for the ADD2 )
+						ADD2 ( entry+idx )
+						#0038 ADD2 ( entry+0x38+idx )
+						STA
+						JMP2r
 	&vb
 		( the ref object: id, port )
 		POP
@@ -1289,6 +1362,30 @@
 		.c-s4 LDZ2 ( val )
 		.c-s3 LDZ2 #0005 ADD2 ( addr )
 		STA2
+		( the datatype coercion: a bool port converts an int init to
+		  a len-1 bool payload — the value's low byte already sits at
+		  off+1 in the pool, so the record's off advances one, the type
+		  becomes 1 and the len 1 )
+		( the target port's datatype: node → class → reg idx → entry )
+		;build-sb JSR2 #001e ADD2 LDA #00 SWP #0008 MUL2 ;g-nodes ADD2 #0004 ADD2 LDA ( class )
+		#00 SWP ;g-clsmap ADD2 LDA ( reg idx )
+		#00 SWP #0040 MUL2 ;g-regs ADD2 ( entry* )
+		;build-sb JSR2 #001f ADD2 LDA #00 SWP ADD2 #0038 ADD2 ( the dt addr )
+		LDA .c-j STZ ( park the datatype )
+		.c-j LDZ #01 EQU ?&bcvt
+		!&binc
+		&bcvt
+			#01 ( the type )
+			.c-s3 LDZ2 #0003 ADD2
+			STA
+			#01 ( the len )
+			.c-s3 LDZ2 #0004 ADD2
+			STA
+			( the off: past the 2-byte BE pair's first byte )
+			;build-sb JSR2 #0014 ADD2 LDA2 INC2
+			.c-s3 LDZ2 #0005 ADD2
+			STA2
+		&binc
 		( n-iips++ )
 		;build-sb JSR2 #0018 ADD2 LDA INC
 		;build-sb JSR2 #0018 ADD2
@@ -1436,7 +1533,7 @@
 				( the label: the class map maps the id to the registry
 				  entry, whose label-off lives at +2 )
 				#00 SWP ;g-clsmap ADD2 LDA ( the reg idx )
-				#00 SWP #0038 MUL2 ;g-regs ADD2 INC2 INC2 LDA2
+				#00 SWP #0040 MUL2 ;g-regs ADD2 INC2 INC2 LDA2
 				#0000 EQU2 ?&nolabel
 				.c-i LDZ INC .c-i STZ
 				!&chk
@@ -1463,7 +1560,7 @@
 				  registry entry )
 				#3d ;build-ch JSR2 ( = )
 				.c-i LDZ #00 SWP ;g-clsmap ADD2 LDA ( the reg idx )
-				#00 SWP #0038 MUL2 ;g-regs ADD2 INC2 INC2 LDA2 ( label-off )
+				#00 SWP #0040 MUL2 ;g-regs ADD2 INC2 INC2 LDA2 ( label-off )
 				;build-str-from JSR2
 				#20 ;build-ch JSR2
 				.c-i LDZ INC .c-i STZ
@@ -1600,8 +1697,9 @@
 			.c-s1 LDZ2 .d-top LDZ2 LTH2 ?&hm
 			!&hend
 			&hm
-				( a space before every byte except the first )
-				.c-s1 LDZ ?&sp
+				( a space before every byte except the first;
+				  the counter's low byte is the second ZP cell )
+				.c-s1 INC2 LDZ ?&sp
 				!&nos
 				&sp
 					#20 ;build-ch JSR2

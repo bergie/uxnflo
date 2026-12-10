@@ -59,9 +59,9 @@
 @g-iips $80
 
 |de20
-@g-regs $400
+@g-regs $800
 
-|e220
+|e620
 @g-clsmap $10
 
 |e630
