@@ -316,12 +316,13 @@
 		;scan-sb JSR2 #0044 ADD2 LDA ?&cok
 		;scan-e-char ;scan-err JSR2
 		&cok
+		( the comma is consumed in BOTH paths: when the close paces
+		  with the flow, the resumed lex must start after the comma,
+		  else it re-peeks the now-closed statement's comma and errors )
 		;scan-end-stmt JSR2
-		?&cadv
-		JMP2r
-		&cadv
 		;scan-adv JSR2
-		!&tok
+		?&tok
+		JMP2r
 	&eof
 		( close any open element and statement: an unfinished
 		  statement at EOF ends there )
@@ -359,6 +360,7 @@
 	DUP #0f EQU ?&ff
 	DUP #10 EQU ?&f10
 	DUP #11 EQU ?&f11
+	DUP #12 EQU ?&f12
 	DUP #13 EQU ?&f13
 	POP ( the unknown step: the flow cell is stale )
 	#00
@@ -412,8 +414,7 @@
 			JMP2r
 		&g2 ( node: src sb+0x94, len f-node +0x50; type = the anon flag )
 			POP
-			( absent in the comp-only shapes 8/9 )
-			#0154 ;pk-ld JSR2 #08 AND ?&g2s
+			#0154 ;pk-ld JSR2 #08 AND ?&g2a
 			;scan-sb JSR2 #0094 ADD2
 			;scan-sb JSR2 #0050 ADD2 LDA
 			#01
@@ -425,11 +426,21 @@
 			#03 #0155 ;pk-st JSR2
 			#04
 			JMP2r
-			&g2s #03 #0155 ;pk-st JSR2 #04 JMP2r
+			( the anon shape: the comp IS the node — emit f-node as
+			  a COMP token into the node slot; comp-to-node moved it )
+			&g2a
+			;scan-sb JSR2 #0094 ADD2
+			;scan-sb JSR2 #0050 ADD2 LDA
+			#01 #02
+			;scan-emit JSR2
+			#03 #0155 ;pk-st JSR2
+			#04
+			JMP2r
 		&g3 ( comp: src sb+0x114, len f-comp +0x52 )
 			POP
 			( present when flags 04 and not the empty-comp 0x10 )
-			#0154 ;pk-ld JSR2 #04 AND ?&g3t2 POP !&g3s
+			( the AND result is consumed by the branch — no POP on the fall-through )
+			#0154 ;pk-ld JSR2 #04 AND ?&g3t2 !&g3s
 			&g3t2
 				#0154 ;pk-ld JSR2 #10 AND #00 EQU ?&g3e
 				&g3s
@@ -501,13 +512,12 @@
 		( the value: scan inline — no emits until the name token )
 		;scan-adv JSR2 ( past '=' )
 		#0000 .s-i STZ2
-		#01 #015a ;pk-st JSR2
 		&f6val
 			;scan-peek JSR2
 			DUP ;scan-c-word JSR2 ?&f6put
 			POP
 			( the value ends: park the length, the next step emits it )
-			#015a ;pk-ld JSR2
+			.s-i LDZ #015a ;pk-st JSR2
 			#07 #0158 ;pk-st JSR2
 			#04
 			JMP2r
@@ -609,6 +619,17 @@
 		POP
 		;scan-close-f JSR2
 		#01 #0158 ;pk-st JSR2
+		#04
+		JMP2r
+	&f12 ( the anon-open step: the statement opens when the leading
+	  '(' begins it; the comp body already parks its state, the body
+	  scan resumes inline since no emit happens here )
+		POP
+		#03 ;scan-open-b JSR2
+		#03 ;scan-sb JSR2 #0044 ADD2 STA
+		#00 ;scan-sb JSR2 #0046 ADD2 STA
+		;scan-comp-body JSR2
+		#13 #0158 ;pk-st JSR2
 		#04
 		JMP2r
 	&f13 ( the tokenization step: the lex runs the items inline until
@@ -790,7 +811,6 @@
 	&paren
 		POP
 		;scan-anon JSR2
-		#01
 		JMP2r
 	&str1
 		POP
@@ -949,15 +969,19 @@
 	&many
 		;scan-e-word ;scan-err JSR2
 
-( -- ; an element-starting '(' declares an anonymous component )
-@scan-anon ( -- )
-	#13 ;scan-elem-beg JSR2
-	POP ( the elem-beg's flag: the assemble overwrites the flow )
-	;scan-adv JSR2
+( -- f^ ; an element-starting '(' declares an anonymous component )
+@scan-anon ( -- f^ )
+	;scan-adv JSR2 ( past '(' )
 	#01 ;scan-sb JSR2 #0048 ADD2 STA
 	#01 ;scan-sb JSR2 #0049 ADD2 STA
 	#00 ;scan-sb JSR2 #004a ADD2 STA ( comp-at 0: stands alone )
+	#12 ;scan-elem-beg JSR2
+	?&body
+	#00
+	JMP2r
+	&body
 	;scan-comp-body JSR2
+	#01
 	JMP2r
 
 ( -- ; scan the component body into f-comp up to the closing paren )

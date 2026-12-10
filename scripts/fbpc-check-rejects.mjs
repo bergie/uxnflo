@@ -28,6 +28,7 @@ const expected = {
   badrange: 'number-out-of-range',
   broken: 'arrow-without-target',
   dangling: 'dangling-iip',
+  emptycomp: 'process-without-component',
   doublecomma: 'unexpected-char',
   exports: 'exports-unsupported',
   float: 'iip-float-unsupported',

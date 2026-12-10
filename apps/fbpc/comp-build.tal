@@ -857,8 +857,11 @@
 	;build-lookup JSR2
 	.b-off3 STZ2
 	.b-off3 LDZ2 #ffff EQU2 ?&new
-	( hit: update the comp when set )
+	( hit: update the comp when set; an empty comp never overwrites —
+	  the reference keeps the earlier component on `A(comp/One) -> A(comp/Two)`
+	  followed by `A()` )
 	.b-off2 LDZ2 #ffff EQU2 ?&done
+	.b-off2 LDZ2 ;n-pool ADD2 LDA #00 EQU ?&done
 	.b-off2 LDZ2 ( val )
 	.b-off3 LDZ2 #0004 MUL2 ;g-nodes ADD2 INC2 INC2
 	STA2
@@ -1132,11 +1135,21 @@
 		&n1
 			;build-sb JSR2 #0036 ADD2 LDA #00 SWP #0004 MUL2 ;g-nodes ADD2
 			INC2 INC2 LDA2
-			#ffff EQU2 ?&nocomp
+			DUP2 #ffff EQU2 ?&nocomp
+			( the empty-comp intern: the node ended up without a component —
+			  `X()` with no prior declaration is the reference's
+			  validation failure )
+			DUP2 ;n-pool ADD2 LDA #00 EQU ?&nocomp2
+			POP2
 			;build-sb JSR2 #0036 ADD2 LDA INC
 			;build-sb JSR2 #0036 ADD2
 			STA
 			!&nodes
+		&nocomp2
+			POP2
+			;b-e-comp
+			.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2 LDA2
+			;build-fail-node JSR2
 		&nocomp
 			;b-e-comp
 			.c-i LDZ #00 SWP #0004 MUL2 ;g-nodes ADD2 LDA2
