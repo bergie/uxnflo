@@ -63,10 +63,11 @@
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #01 EQU ?&data
 		DUP #03 EQU ?&close
-		( kind 00 = end of stream )
-		POP POP
-		#00 .k-jt-close LDZ2 JSR2
-		JMP2r
+		( flag 00 = would-block: park the conn and resume when the
+		  sort's output arrives — the old code closed the conn and
+		  gave up before any data existed, and a spin-wait here would
+		  starve the scheduler of dispatch cycles )
+		pk-recv-park
 	&data
 		( [ip^, kind^] )
 		POP
