@@ -110,6 +110,15 @@
 		!&loop
 	&close
 		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		( the graph delimiter: emit the file-close bracket, reset
+		  the lex state, and keep waiting for the next graph's open )
+		;scan-close-f JSR2
+		;scan-elem-clear JSR2
+		#00 ;scan-sb JSR2 #0044 ADD2 STA
+		#00 ;scan-sb JSR2 #0045 ADD2 STA
+		#00 ;scan-sb JSR2 #0046 ADD2 STA
+		#00 ;scan-sb JSR2 #0158 ADD2 STA
+		#00 ;scan-sb JSR2 #0155 ADD2 STA
 		!&loop
 	&data
 		POP ( the kind=1 )
@@ -357,10 +366,11 @@
 	JMP2r
 
 	&f11 ( the iip-number post: the accumulation runs inline —
-	  no emits — then back to the recv loop )
+	  then the tokenization resumes: the statement's arrow and
+	  port words still need scanning )
 		POP
 		;scan-iip-num JSR2
-		#01 #0158 ;pk-st JSR2
+		#13 #0158 ;pk-st JSR2
 		#04
 		JMP2r
 
@@ -757,16 +767,21 @@
 	&paren
 		POP
 		;scan-anon JSR2
+		#01
 		JMP2r
 	&str1
 		POP
-		;scan-elem-beg JSR2
+		#13 ;scan-elem-beg JSR2
 		;scan-iip-quote JSR2
+		POP ( the elem-beg's flag: the IIP flow paces at the assemble )
+		#01
 		JMP2r
 	&str2
 		POP
-		;scan-elem-beg JSR2
+		#13 ;scan-elem-beg JSR2
 		;scan-iip-json JSR2
+		POP ( the elem-beg's flag: the IIP flow paces at the assemble )
+		#01
 		JMP2r
 	&obj
 		DUP #7b EQU ?&obji
@@ -913,7 +928,8 @@
 
 ( -- ; an element-starting '(' declares an anonymous component )
 @scan-anon ( -- )
-	;scan-elem-beg JSR2
+	#13 ;scan-elem-beg JSR2
+	POP ( the elem-beg's flag: the assemble overwrites the flow )
 	;scan-adv JSR2
 	#01 ;scan-sb JSR2 #0048 ADD2 STA
 	#01 ;scan-sb JSR2 #0049 ADD2 STA

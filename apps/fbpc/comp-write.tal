@@ -14,13 +14,14 @@
 
 ( -- ; the component loop )
 @comp-write ( -- )
-	( resume: sb+0x38: 1 = the setup-loop recv, 2 = the path recv,
-	  3 = the text-stream drain — each resume re-enters the phase
-	  whose recv parked )
+	( resume: sb+0x38: 1 = the open wait, 2 = the path wait,
+	  3 = the text-stream drain, 4 = the close wait — each resume
+	  re-enters the phase whose recv parked )
 	#0038 ;pk-ld JSR2
 	DUP #01 EQU ?&resume
-	DUP #02 EQU ?&resume
+	DUP #02 EQU ?&p-resume
 	DUP #03 EQU ?&t-resume
+	DUP #04 EQU ?&c-resume
 	POP
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
@@ -36,8 +37,14 @@
 			POP ( the flag=0: the conn follows )
 	#01 ;pk-recv-park-id JSR2
 	&resume
-		POP ( the resume id: the setup loop is sb-stateless )
+		POP ( the resume id 1: the open wait — the setup loop is stateless )
 		!&loop
+	&p-resume
+		POP ( the resume id 2: the path wait )
+		!&s-pathwait
+	&c-resume
+		POP ( the resume id 4: the close wait )
+		!&s-closewait
 	&t-resume
 		POP
 		( the text stream continues from where it parked )
@@ -51,6 +58,7 @@
 		#00 JMP2r ( park 0: done, without signalling )
 	&s-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
+	&s-pathwait
 		( the path: one data token )
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&s-park
@@ -87,13 +95,23 @@
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-drop LDZ2 JSR2
 		( the path is armed: the text stream may now arrive )
 		#01 .k-jt-state LDZ2 JSR2 STA
-		( the close )
+		!&s-closewait
+	&s-closewait
+		( the close: the recv returns [kind, ip, flag] with the
+		  flag on top — the same dispatch idiom as the setup loop )
 		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&c-park
+		DUP #02 EQU ?&s-data-eos
+		POP ( the flag=1 )
+		SWP
 		DUP #03 EQU ?&s-close
 		POP POP
 		;w-e-form ;write-fail JSR2
+	&c-park
+			POP ( the flag=0: the conn follows )
+		#04 ;pk-recv-park-id JSR2
 	&s-close
-		POP .k-jt-drop LDZ2 JSR2
+		POP ( the kind copy ) .k-jt-drop LDZ2 JSR2
 		( the setup is complete: drain the text stream for this graph,
 		  write the file and signal done — then the next setup )
 		;comp-write-text JSR2
@@ -110,7 +128,6 @@
 		DUP #03 EQU ?&t-done
 		( the data chunk: the kind copy consumed by the test, the ip
 		  rides on top — same dispatch idiom as the component handlers )
-		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 LDA
 		.c-j STZ ( len )
