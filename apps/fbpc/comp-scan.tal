@@ -273,9 +273,9 @@
 		DUP #0d EQU ?&cr
 		DUP #23 EQU ?&hash
 		DUP #2c EQU ?&comma
+		POP ( the peeked byte: the item re-peeks its own )
 		;scan-item JSR2
 		?&tok
-		#00
 		JMP2r
 	&sp
 		POP
@@ -287,7 +287,6 @@
 		;scan-adv JSR2
 		;scan-eol JSR2
 		?&tok
-		#00
 		JMP2r
 	&cr
 		POP
@@ -330,8 +329,11 @@
 		  one byte per file and scan-run rides it out the door )
 		#00 ;scan-sb JSR2 #0046 ADD2 STA
 		;scan-end-stmt JSR2
-		( the statement is closed: pace the file-close bracket )
-		#10 ;scan-sb JSR2 #0158 ADD2 STA
+		( the file boundary is the drive's delimiter close token
+		  (the &close handler below) — the EOF must clear the flow:
+		  leaving the lex step set would re-run the lex at EOF forever,
+		  and it must not emit a second file-close bracket either )
+		#00 ;scan-sb JSR2 #0158 ADD2 STA
 		JMP2r
 
 ( -- f^ ; run ONE step of the emit flow machine. The flow cell at
@@ -356,6 +358,7 @@
 	DUP #0e EQU ?&fe
 	DUP #0f EQU ?&ff
 	DUP #10 EQU ?&f10
+	DUP #11 EQU ?&f11
 	DUP #13 EQU ?&f13
 	POP ( the unknown step: the flow cell is stale )
 	#00
@@ -1598,6 +1601,7 @@
 @scan-iip-num ( -- )
 	#0000 .c-s1 STZ2 ( accumulator )
 	#00 .c-s2 STZ ( negative flag )
+	#00 .s-j STZ ( digits seen )
 	;scan-peek JSR2 #2d EQU ?&neg
 	!&dig
 	&neg
@@ -1607,6 +1611,7 @@
 		;scan-peek JSR2
 		DUP #30 LTH ?&end
 		DUP #39 GTH ?&end
+		#01 .s-j STZ
 		( overflow: acc > 6552 consumes the next digit unsafely )
 		.c-s1 LDZ2 #6553 LTH2 ?&ok
 		!&rng
@@ -1626,8 +1631,11 @@
 		DUP #65 EQU ?&flt
 		DUP #45 EQU ?&flt
 		POP
-		( the first digit must exist )
-		.c-s1 LDZ2 #0000 EQU2 ?&bad
+		( a digit must have been consumed: the accumulator is zero
+		  for the legitimate literal 0, so track consumption )
+		.s-j LDZ ?&digits
+		;scan-e-num ;scan-err JSR2
+		&digits
 		( the signed 16-bit range )
 		.c-s2 LDZ ?&negv
 		.c-s1 LDZ2 #8000 LTH2 ?&fin
@@ -1636,17 +1644,20 @@
 		.c-s1 LDZ2 #8001 LTH2 ?&fin
 		!&rng
 	&fin
-		( park the IIP: a negative magnitude becomes two's
-		  complement so b-snum renders the sign — STZ2: .s-num is
-		  a zero-page label and a 1-byte push; STA2 would pop a
-		  2-byte absolute address and store into the ROM image )
+		( park the IIP at the sb+0x168: the payload emit (the fa flow
+		  step) reads it across the flow-paced activation boundary —
+		  the shared zero-page .s-num is clobbered while suspended.
+		  A negative magnitude becomes two's complement )
 		#02 ;scan-sb JSR2 #004b ADD2 STA
 		.c-s2 LDZ #00 EQU ?&pos
 		#0000 .c-s1 LDZ2 SUB2
-		.s-num STZ2
+		;scan-sb JSR2 #0168 ADD2
+		STA2
 		JMP2r
 		&pos
-		.c-s1 LDZ2 .s-num STZ2
+		.c-s1 LDZ2
+		;scan-sb JSR2 #0168 ADD2
+		STA2
 		JMP2r
 	&flt
 		POP

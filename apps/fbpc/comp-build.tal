@@ -325,16 +325,17 @@
 		&cok
 		&cokp
 			( a fresh statement starts with no pending source; the
-			  IIP init (pend 2) stays parked as the edge's source )
+			  IIP init (pend 2) stays parked as the edge's source —
+			  only a fresh statement clears the pending-source cells )
 			;build-sb JSR2 #0020 ADD2 LDA #02 EQU ?&pendk
 			#00 ;build-sb JSR2 #0020 ADD2 STA
-			&pendk
-			#02 ;build-sb JSR2 #0004 ADD2 STA
-			#00 ;build-sb JSR2 #0007 ADD2 STA
 			#00 ;build-sb JSR2 #0010 ADD2 STA
 			#ffff
 			;build-sb JSR2 #0018 ADD2
 			STA2
+			&pendk
+			#02 ;build-sb JSR2 #0004 ADD2 STA
+			#00 ;build-sb JSR2 #0007 ADD2 STA
 			JMP2r
 	&dir
 		;build-sb JSR2 #0004 ADD2 LDA ?&bad2
@@ -374,7 +375,9 @@
 		;b-e-form ;build-fail JSR2
 		&ok
 			( the pending init: dtype/val park where build-pair's
-			  init branch reads them )
+			  init branch reads them, and the pair kind marks the
+			  pending source as an init — build-pair dispatches on it )
+			#02 ;build-sb JSR2 #0010 ADD2 STA
 			;build-sb JSR2 #0027 ADD2 LDA
 			;build-sb JSR2 #0015 ADD2
 			STA
@@ -1083,6 +1086,9 @@
 	;build-sb JSR2 #002c ADD2
 	STA2
 	#00
+	;build-sb JSR2 #0040 ADD2
+	STA
+	#00
 	;build-sb JSR2 #002e ADD2
 	STA
 	#00
@@ -1431,28 +1437,33 @@
 	POP2
 	JMP2r
 
-( c^ -- ; append one byte, flushing at the chunk cap )
+( c^ -- ; append one byte, flushing at the chunk cap. The chunk
+  cursor parks in the build's own sb (+0x40): the emit walks multiple
+  flushes across activations, and the shared zero-page cursor would
+  resume with another process's garbage )
 @b-put ( c^ -- )
-	.c-k LDZ #f0 LTH ?&go
+	;build-sb JSR2 #0040 ADD2 LDA #f0 LTH ?&go
 	;b-flush JSR2
 	&go
 	;b-line
-	.c-k LDZ #00 SWP ADD2
+	;build-sb JSR2 #0040 ADD2 LDA #00 SWP ADD2
 	STA
-	.c-k LDZ INC .c-k STZ
+	;build-sb JSR2 #0040 ADD2 LDA INC
+	;build-sb JSR2 #0040 ADD2
+	STA
 	JMP2r
 
 ( -- ; emit the pending chunk on port 1 )
 @b-flush ( -- )
-	.c-k LDZ ?&have
+	;build-sb JSR2 #0040 ADD2 LDA ?&have
 	JMP2r
 	&have
 		;b-line ( src )
-		.c-k LDZ ( len )
+		;build-sb JSR2 #0040 ADD2 LDA ( len )
 		#01 #03 ( kind: data, type: string )
 		#00 ( the port )
 		;ip-emit JSR2
-		#00 .c-k STZ
+		#00 ;build-sb JSR2 #0040 ADD2 STA
 		JMP2r
 
 ( n* -- ; unsigned decimal )

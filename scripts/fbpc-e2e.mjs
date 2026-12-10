@@ -69,6 +69,7 @@ const fixtures = [
       'comp-mul': ['lib/fbp/mul.tal', 'comp-mul'],
       'comp-div': ['lib/fbp/div.tal', 'comp-div'],
       'comp-compare': ['lib/fbp/compare.tal', 'comp-compare'],
+      'comp-cmp': ['lib/fbp/compare.tal', 'comp-cmp'],
       'comp-and': ['lib/fbp/and.tal', 'comp-and'],
       'comp-or': ['lib/fbp/or.tal', 'comp-or'],
       'comp-xor': ['lib/fbp/xor.tal', 'comp-xor'],
@@ -156,7 +157,7 @@ for (const fx of fixtures) {
   if (!nodesLine) { console.log(`${fx.name}: graphc output missing @gt-nodes`); process.exit(1); }
   const nodeRows = nodesLine[2].trim().split('\n').map((l) => l.trim().split(/\s+/));
   const pidOfClass = {};
-  nodeRows.forEach((row, i) => { pidOfClass[classLabels[parseInt(row[4], 16)]] = i; });
+  nodeRows.forEach((row, i) => { pidOfClass[classLabels[parseInt(row[2], 16)]] = i; });
 
   const blocks = [];
   const seen = new Set();
@@ -235,10 +236,10 @@ for (const fx of fixtures) {
   {
     const rom = path.join(root, `build/fbpc/${fx.name}-main.rom`);
     try {
-      execFileSync(path.join(root, '../../uxncli/bin/uxncli'),
+      execFileSync(path.join(root, '../uxncli/bin/uxncli'),
         [path.join(root, 'toolchain/drifblim.rom'), path.relative(root, mainTal), path.relative(root, rom)],
         { cwd: root, stdio: 'pipe', timeout: 60000 });
-      execFileSync(path.join(root, '../../uxncli/bin/uxncli'), [rom],
+      execFileSync(path.join(root, '../uxncli/bin/uxncli'), [rom],
         { cwd: root, stdio: 'pipe', input: '', timeout: 60000 });
       step(`${fx.name} stock`, true, 'quiesced on stock uxncli');
     } catch (e) {
