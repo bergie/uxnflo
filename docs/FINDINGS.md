@@ -2264,3 +2264,20 @@ dispatch checker still reports single-digit violations per suite. The
 suspend-by-exit design tolerates them (the entry re-runs from the top),
 but they are SPEC 3.9 violations and the checker will pin them the same
 way it pinned these.
+
+## Session 19 — park-protocol auditor (`build/park-check.mjs`)
+
+Tooling time. Built a runtime park-protocol auditor: hooks every call into the sb-util park helpers (`pk-recv-park`, `pk-recv-park-id`, `pk-send-park`, `pk-park-send`, `pk-arena-park`, `pk-send-resume`) and checks the two invariants their POP2r/JMP2r contract depends on:
+
+1. **RST depth 6** at helper entry (`k-sched frame + dispatch frame + helper frame`). Deeper (8) = the park returns into a component caller, never the scheduler; shallower (4) = the helper was tail-called and its POP2r eats the dispatch frame.
+2. **Conn discipline**: the WST byte the helper reads as the conn must be a valid conn (0x00–0x1e, not 0xff/out-of-range). No WST-depth invariant: components carry small bounded WST residue across parks by design (the sb is the source of truth); observed depth plateaus at 1–5 in math-add.
+
+Mechanics learned:
+- The kernel trace ring was **never wired in sort-probe's k-cfg** (+0x18 snap, +0x1a ring, +0x1c mask absent) — `dump-ring.mjs` dumped stale RAM with no warning. Wired `0000 =k-trace-ring 00` (mask 0 = record everything); snap hook stays unused by the kernel (components call `.k-jt-snap` explicitly).
+- With the ring on, sort-probe's trace showed: `act-begin(main)` + 3 sends + `send-close`, then **no act-end and no sort activation** — main's activation never returns to the scheduler.
+- Root cause: sort-probe's `collect` is `;collect JSR2`-called from `t-main`, then calls `pk-recv-park` bare (a bare label compiles to **JSI/0x60 = relative call**, pushes a frame — verified against stock `uxn.c`: 0x20 JCI, 0x40 JMI, 0x60 JSI, 0xa0 LIT2). `pk-recv-park`'s POP2r drops its own frame and JMP2r pops collect's frame → lands in t-main after the `;collect JSR2` → tap-done runs mid-activation → test exit with 0 assertions. Secondary bugs in the same lines: the recv flag tests leave no residue (DUP/EQU/JCN all consume), but `collect` never POPs the flag before parking (stores flag 0 as the wait-conn) and tests EOS as `#03` where k-recv-try returns **2**.
+- The park protocol requires park helpers entered with exactly the scheduler's dispatch frame beneath — flow pieces reached via JMI (bare-label/`!` jumps) satisfy this; pieces reached via `;jsr JSR2` do not.
+
+Wired into `scripts/run-tests.mjs`: after each TAP suite (fixtures re-reset first), the same ROM runs through the auditor; violations fail the suite. Green suite (k0/kpoll/lib/k1/math*/logic*/k2/k3): 0 violations. Findings:
+- `test/sort-probe.tal`: 1 violation (collect's nested park — the FAIL cause above).
+- `apps/slice1/slice1-test.tal`: 2 violations — `bd-twait/eos` calls `pk-recv-park` from inside `bd-tbuild-a`/`bd-tbuild-b` (RST depth 8); the park returns into tbuild instead of the scheduler. Same class as the sort-probe bug; suspected root cause of `not ok 7 - toggle-b golden`.

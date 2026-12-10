@@ -6,6 +6,8 @@
 // System/wst|rst DEI).
 // Run: node scripts/run-tests.mjs [suite ...]
 import { runTests } from '../vendor/pi-uxn/src/runner.js';
+import { assemble } from '../vendor/pi-uxn/src/assembler.js';
+import { checkParkProtocol } from '../build/park-check.mjs';
 import { execFileSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
@@ -52,6 +54,24 @@ for (const [tal, reset] of suites) {
       `${tal}: ${r.ok ? 'PASS' : 'FAIL'} assertions=${r.assertions} leaks=${r.stackLeaks} cycles=${r.cycles}${r.ok ? '' : ' ' + (r.failure ?? '')}`,
     );
     if (!r.ok) fail = 1;
+    // park-protocol audit (SPEC 3.9): a second headless run on freshly
+    // reset fixtures checks every park helper entry for the RST-depth
+    // and conn-discipline invariants. Runs even for failing suites —
+    // the audit often pinpoints why the suite failed.
+    const asm = await assemble(tal);
+    if (asm.ok && asm.romPath) {
+      if (reset) fixturesReset(path.join(root, reset[0]), path.join(root, reset[1]));
+      const romBytes = fs.readFileSync(asm.romPath);
+      const pk = checkParkProtocol({
+        rom: new Uint8Array(romBytes),
+        symbols: asm.symbols,
+        workDir: reset ? path.join(root, reset[1]) : root,
+        maxCycles: 20000000,
+        report: (s) => console.log(`  park-check ${tal}: ${s}`),
+      });
+      console.log(`${tal}: park-check entries=${pk.checked} violations=${pk.violations}`);
+      if (pk.violations) fail = 1;
+    }
   } catch (e) {
     console.log(`${tal}: ERROR ${e.message?.slice(0, 200)}`);
     fail = 1;
