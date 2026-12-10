@@ -931,6 +931,12 @@
 			.c-s3 LDZ #03 EQU ?&dt1
 			;b-e-str ;build-fail JSR2
 			&dt1
+				( out-ports are not tracked: their slot would land at
+				  entry+0x38+(outcount-1) and overwrite the in-port
+				  datatypes — compare's bool OUTS clobbered its int INS )
+				;build-sb JSR2 #0010 ADD2 LDA
+				?&dtskip
+				&dtin
 				( the value is a raw source pointer + length (like every
 				  string value) — intern it first, then compare the
 				  NUL-terminated pool copy against the ROM literals.
@@ -985,6 +991,7 @@
 						#0038 ADD2 ( entry+0x38+idx )
 						STA
 						JMP2r
+				&dtskip JMP2r
 	&vb
 		( the ref object: id, port )
 		POP
@@ -1509,8 +1516,8 @@
 ( n* -- ; one hex short: four chars )
 @build-hexs ( n* -- )
 	.c-s4 STZ2 ( park the short; nothing else holds c-s4 during emit )
-	.c-s4 LDZ2 INC2 LDA ;build-hexb JSR2 ( the hi byte )
-	.c-s4 LDZ ;build-hexb JSR2 ( the lo byte )
+	.c-s4 LDZ ;build-hexb JSR2 ( the hi byte: STZ2 parks it at the base )
+	.c-s4 INC2 LDZ ;build-hexb JSR2 ( the lo byte: one cell up )
 	JMP2r
 
 ( -- ; the graph is complete: validate, format the tables, close out )
@@ -1587,6 +1594,18 @@
 				#20 ;build-ch JSR2
 				INC2 INC2 INC2 INC2 LDA ( comp-id )
 				;build-hexb JSR2
+				#20 ;build-ch JSR2
+				( the class port counts: the registry entry of this
+				  node's class, at +4 in-count / +5 out-count — the
+				  kernel sizes its port arrays from these so unwired
+				  class ports map to conn 0xff and drop per the FBP
+				  norm instead of aliasing the next node's slots )
+				#00 SWP ;g-clsmap ADD2 LDA ( reg idx )
+				#00 SWP #0040 MUL2 ;g-regs ADD2 ( entry* )
+				DUP2 #0004 ADD2 LDA ;build-hexb JSR2 ( in-cnt )
+				#20 ;build-ch JSR2
+				#0005 ADD2 LDA ;build-hexb JSR2 ( out-cnt: entry* on stack, +5 )
+				#0a ;build-ch JSR2
 				#0a ;build-ch JSR2
 				.c-i LDZ INC .c-i STZ
 				!&nod
