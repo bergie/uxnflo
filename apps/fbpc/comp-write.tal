@@ -14,10 +14,11 @@
 
 ( -- ; the component loop )
 @comp-write ( -- )
-	( resume: sb+0x38: 1 = the open wait, 2 = the path wait,
-	  3 = the text-stream drain, 4 = the close wait — each resume
-	  re-enters the phase whose recv parked )
-	#0038 ;pk-ld JSR2
+	( resume: sb+0x3fa holds the id pk-recv-park-id parked (1 = the
+	  open wait, 2 = the path wait, 3 = the text-stream drain,
+	  4 = the close wait — each resume re-enters the phase whose
+	  recv parked ); 0 = fresh, the setup loop starts )
+	#03fa ;pk-ld JSR2
 	DUP #01 EQU ?&resume
 	DUP #02 EQU ?&p-resume
 	DUP #03 EQU ?&t-resume
@@ -34,7 +35,6 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&park
-			POP ( the flag=0: the conn follows )
 	#01 ;pk-recv-park-id JSR2
 	&resume
 		POP ( the resume id 1: the open wait — the setup loop is stateless )
@@ -108,7 +108,6 @@
 		POP POP
 		;w-e-form ;write-fail JSR2
 	&c-park
-			POP ( the flag=0: the conn follows )
 		#04 ;pk-recv-park-id JSR2
 	&s-close
 		POP ( the kind copy ) .k-jt-drop LDZ2 JSR2
@@ -150,7 +149,6 @@
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 LDA .k-jt-drop LDZ2 JSR2
 		!&loop
 	&t-park
-			POP ( the flag=0: the conn follows )
 	#03 ;pk-recv-park-id JSR2
 	&t-eos
 		POP ( the flag=2: the conn closed without a done marker )

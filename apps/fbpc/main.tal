@@ -45,8 +45,11 @@
   Unused cells (c-s5, c-payload, d-top, g-ch, e-*) are gone. )
 @c-s1 $2 @c-s2 $2 @c-s3 $2 @c-s4 $2 @c-s5 $1
 @c-i $1 @c-j $1 @c-k $1 @c-payload $1 @d-top $2 @g-ch $1
-|0070
-( the builder's interning cells )
+|0088
+( the builder's interning cells — must sit above the scanner's
+  token scratch: an earlier |0070 pad rewound the pointer so these
+  aliased c-s2..d-top and s-i..s-type, which corrupted the token
+  type byte in c-s3 every time an offset was interned )
 @b-off $2 @b-off2 $2 @b-off3 $2 @b-off4 $2 @b-off5 $2 @b-off6 $2
 |0080
 ( the scanner's token scratch )

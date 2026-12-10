@@ -397,6 +397,12 @@
 			JMP2r
 		&g1 ( left: src sb+0x54, len f-left +0x4f )
 			POP
+			( present only in the odd shapes: 1,3,5,7,9 )
+			#0154 ;pk-ld JSR2 #01 AND ?&g1e
+			#02 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+			&g1e
 			;scan-sb JSR2 #0054 ADD2
 			;scan-sb JSR2 #004f ADD2 LDA
 			#01 #01
@@ -407,6 +413,8 @@
 			JMP2r
 		&g2 ( node: src sb+0x94, len f-node +0x50; type = the anon flag )
 			POP
+			( absent in the comp-only shapes 8/9 )
+			#0154 ;pk-ld JSR2 #08 AND ?&g2s
 			;scan-sb JSR2 #0094 ADD2
 			;scan-sb JSR2 #0050 ADD2 LDA
 			#01
@@ -418,8 +426,18 @@
 			#03 #0155 ;pk-st JSR2
 			#04
 			JMP2r
+			&g2s #03 #0155 ;pk-st JSR2 #04 JMP2r
 		&g3 ( comp: src sb+0x114, len f-comp +0x52 )
 			POP
+			( present when flags 04 and not the empty-comp 0x10 )
+			#0154 ;pk-ld JSR2 DUP #04 AND ?&g3t2 POP POP !&g3s
+			&g3t2
+				#0154 ;pk-ld JSR2 #10 AND #00 EQU ?&g3e
+				&g3s
+					#04 #0155 ;pk-st JSR2
+					#04
+					JMP2r
+			&g3e
 			;scan-sb JSR2 #0114 ADD2
 			;scan-sb JSR2 #0052 ADD2 LDA
 			#01 #02
@@ -429,6 +447,12 @@
 			JMP2r
 		&g4 ( right: src sb+0xd4, len f-right +0x51 )
 			POP
+			( present only when flags 02 )
+			#0154 ;pk-ld JSR2 #02 AND ?&g4e
+			#05 #0155 ;pk-st JSR2
+			#04
+			JMP2r
+			&g4e
 			;scan-sb JSR2 #00d4 ADD2
 			;scan-sb JSR2 #0051 ADD2 LDA
 			#01 #01

@@ -310,15 +310,32 @@
 		#00 ;build-sb JSR2 #0027 ADD2 STA
 		JMP2r
 	&conn
-		;build-sb JSR2 #0004 ADD2 LDA ?&bad2
-		#02 ;build-sb JSR2 #0004 ADD2 STA
-		#00 ;build-sb JSR2 #0007 ADD2 STA
-		#00 ;build-sb JSR2 #0010 ADD2 STA
-		#ffff
-		;build-sb JSR2 #0018 ADD2
-		STA2
-		#00 ;build-sb JSR2 #0020 ADD2 STA
-		JMP2r
+		( the statement opens: fresh (phase 0) or with an IIP init
+		  pending (phase 2, pend 2 — the init stays the edge's source;
+		  the IIP close restores phase 2 with pend 2) )
+		;build-sb JSR2 #0004 ADD2 LDA
+		DUP #00 EQU ?&cok
+		DUP #02 EQU ?&cok2
+		POP
+		;b-e-form ;build-fail JSR2
+		&cok2
+			POP ( the phase copy )
+			;build-sb JSR2 #0020 ADD2 LDA #02 NEQ ?&bad2
+			!&cokp
+		&cok
+		&cokp
+			( a fresh statement starts with no pending source; the
+			  IIP init (pend 2) stays parked as the edge's source )
+			;build-sb JSR2 #0020 ADD2 LDA #02 EQU ?&pendk
+			#00 ;build-sb JSR2 #0020 ADD2 STA
+			&pendk
+			#02 ;build-sb JSR2 #0004 ADD2 STA
+			#00 ;build-sb JSR2 #0007 ADD2 STA
+			#00 ;build-sb JSR2 #0010 ADD2 STA
+			#ffff
+			;build-sb JSR2 #0018 ADD2
+			STA2
+			JMP2r
 	&dir
 		;build-sb JSR2 #0004 ADD2 LDA ?&bad2
 		#01 ;build-sb JSR2 #0004 ADD2 STA
