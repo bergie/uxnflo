@@ -161,6 +161,7 @@
 		SWP
 		DUP #02 EQU ?&dwopen
 		DUP #01 EQU ?&dwdata
+		DUP #03 EQU ?&dwclose
 		POP POP !k-freeze
 	&dwp
 			POP ( the flag=0: the conn follows )
@@ -176,7 +177,8 @@
 			POP ( the kind=1 )
 		.k-jt-drop LDZ2 JSR2
 		!&dwl
-	( the close bracket: kind=3 — the write is committed )
+	&dwclose
+		( the close bracket: kind=3 — the write is committed )
 		POP ( the kind=3 )
 		.k-jt-drop LDZ2 JSR2
 	#0d #008e ;pk-st JSR2
