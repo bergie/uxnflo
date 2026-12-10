@@ -23,6 +23,9 @@
 
 ( step 5: the read REQ close )
 @toggle-flow/p5 ( -- )
+	#0000 .k-jt-state LDZ2 JSR2 #0080 ADD2 STA2
+	( reset the read length: the drain below accumulates from it, and
+	  the sb keeps the previous action's length across commands )
 	#00 ;ip-close JSR2
 	?&p5ok
 		#06 #008f ;pk-st JSR2
