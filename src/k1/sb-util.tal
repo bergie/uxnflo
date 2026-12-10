@@ -61,10 +61,10 @@
   dispatches on it and clears it) and clears the resume id )
 @pk-send-resume ( -- )
 	#03fa ;pk-ld JSR2 DUP #02 EQU ?&retry
-		POP POP ( the resume id copies: nothing to retry )
+		POP ( the resume id: nothing to retry )
 		JMP2r
 	&retry
-			POP POP ( the resume id copies: the retry continues )
+			POP ( the resume id is consumed here )
 		#03fc ;pk-ld JSR2
 		#03fd ;pk-ld JSR2
 		.k-jt-send LDZ2 JSR2

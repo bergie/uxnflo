@@ -40,8 +40,9 @@
 	;pk-send-resume JSR2
 	#03fb ;pk-ld JSR2 DUP ?&cont
 	POP
-	#004d ;pk-ld JSR2 DUP ?&tokflow
-	POP
+	( the phase dispatch: the id rides for the JCI, scan-phase
+	  re-reads the cell — no stack residue may survive the dispatch )
+	#004d ;pk-ld JSR2 ?&tokflow
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
@@ -55,7 +56,7 @@
 	&cont
 		( the send retry completed: the phase cell is advanced; the
 		  machine continues with the next step )
-		POP
+		POP POP ( both marker copies )
 		#00 #03fb ;pk-st JSR2
 		!&tokflow
 	&tokflow

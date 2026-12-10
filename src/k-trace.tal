@@ -18,6 +18,8 @@
   Record: tick* event^ proc^ port^ conn^ slot^ len^ pad — 8 bytes,
   768 records, drop-oldest-when-full (ring order is time order). )
 @k-trace ( base^ -- )
+	( the ring pointer gates: the ORA folds the short pointer to a
+	  byte, so a zero ring means tracing is off regardless of base )
 	.k-p-trace LDZ2 ORA ?&on
 	POP JMP2r
 	&on
