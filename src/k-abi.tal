@@ -41,10 +41,10 @@
 	  conn follows and the caller keeps IP ownership )
 	.k-t2 STZ ( port )
 	.k-t STZ ( ip )
-	( port must be within the node's mapped out-count, else the
-	  obase+port index would alias the next node's out-conn slot )
+	( beyond the mapped out-count is an UNWIRED port: the FBP norm
+	  drop (SPEC §3.7), not a freeze; no conn lookup happens )
 	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 ADD2 LDA ( outcnt )
-	.k-t2 LDZ SWP LTH ?&pok !k-freeze
+	.k-t2 LDZ SWP LTH ?&pok POP !&unm
 	&pok
 	( conn = outconn[ obase[ cur ] + port ] )
 	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0020 ADD2 ADD2 LDA

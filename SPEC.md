@@ -541,7 +541,7 @@ A runtime MAY additionally offer a memory-image freeze (kernel, tables and compo
 **Graph tables (draft).** The declarative part of a graph is a set of fixed-stride tables, byte-identical in the `.tal`-embedded form and in the kernel's live RAM (the class table excepted, rule 5 below), so building a graph at boot is copy-shaped and needs no parser. An exporter emits them as literals from its converged copy; the fbpc/graphc toolchain generates them from `.fbp` source (see above).
 
 ```
-@gt-nodes   count, records: name-off, comp-off, comp-id
+@gt-nodes   count, records: name-off, comp-off, comp-id, in-cnt, out-cnt
 @gt-edges   count, records: from-node, from-port, to-node, to-port, ring-cap
 @gt-iips    count, records: node, port, kind, type, len, data-off
 @gt-names   one blob of zero-terminated names, addressed by byte offset

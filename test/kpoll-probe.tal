@@ -110,9 +110,9 @@
 @g-classes =comp-produce =comp-poller =comp-produce
 
 @gt-nodes 03
-	0000 0012 00
-	0900 1a00 01
-	1200 2300 02
+	0000 0012 00 01 01
+	0900 1a00 01 03 00
+	1200 2300 02 01 01
 @gt-edges 02
 	00 00 01 00 04
 	02 00 01 02 04

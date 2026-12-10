@@ -14,13 +14,23 @@
 	;k-cfg #0002 ADD2 LDA2 LDA .k-ec STZ
 	;k-cfg #0004 ADD2 LDA2 LDA .k-ic STZ
 	#00 .k-syn STZ
-	( nodes -> PCB entries )
+	( nodes -> PCB entries; the records carry the class port counts:
+	  name-off(2) comp-off(2) comp-id(1) in-cnt(1) out-cnt(1). The
+	  arrays are sized by the CLASS signature so unwired ports read
+	  the k-init 0xff and drop per the FBP norm, instead of aliasing
+	  the next node's slots )
 	#00 .k-i STZ
 	&nd
 		.k-i LDZ .k-nc LDZ LTH ?&ndb !&ndd
 		&ndb
-			( rec = gt-nodes + 1 + i*5 )
-			;k-cfg LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
+			( rec = gt-nodes + 1 + i*7 )
+			;k-cfg LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
+			( outcnt = the class out-count at rec+6 )
+			.k-s1 LDZ2 INC2 INC2 INC2 INC2 INC2 INC2 LDA
+			.k-p-arrays LDZ2 .k-i LDZ #00 SWP ADD2 STA
+			( incnt = the class in-count at rec+5 )
+			.k-s1 LDZ2 INC2 INC2 INC2 INC2 INC2 LDA
+			.k-p-arrays LDZ2 #0010 ADD2 .k-i LDZ #00 SWP ADD2 STA
 			( entry = classes[ comp-id at rec+4 ] )
 			.k-s1 LDZ2 INC2 INC2 INC2 INC2 LDA #00 SWP #0002 MUL2
 			;k-cfg #000a ADD2 LDA2 ADD2 LDA2 ( entry* )
@@ -30,48 +40,9 @@
 			.k-i LDZ INC .k-i STZ
 			!&nd
 		&ndd
-	( edges pass 1: port-count maxima )
-	#00 .k-i STZ
-	&e1
-		.k-i LDZ .k-ec LDZ LTH ?&e1b !&e1d
-		&e1b
-			;k-cfg #0002 ADD2 LDA2 .k-i LDZ #00 SWP #0005 MUL2 ADD2 INC2 .k-s1 STZ2
-			( outcnt at from-node becomes max of current and from-port+1 )
-			.k-s1 LDZ2 LDA .k-t STZ
-			.k-s1 LDZ2 INC2 LDA INC .k-t2 STZ
-			.k-p-arrays LDZ2 .k-t LDZ #00 SWP ADD2 LDA
-			.k-t2 LDZ LTH ?&up1 !&e1t
-			&up1
-				.k-t2 LDZ .k-p-arrays LDZ2 .k-t LDZ #00 SWP ADD2 STA
-			&e1t
-			( incnt at to-node becomes max of current and to-port+1 )
-			.k-s1 LDZ2 INC2 INC2 LDA .k-t STZ
-			.k-s1 LDZ2 INC2 INC2 INC2 LDA INC .k-t2 STZ
-			.k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 LDA
-			.k-t2 LDZ LTH ?&up2 !&e1i
-			&up2
-				.k-t2 LDZ .k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 STA
-			&e1i
-				.k-i LDZ INC .k-i STZ
-				!&e1
-		&e1d
-	( iips pass 1: in-port-count maxima )
-	#00 .k-i STZ
-	&i1
-		.k-i LDZ .k-ic LDZ LTH ?&i1b !&i1d
-		&i1b
-			;k-cfg #0004 ADD2 LDA2 .k-i LDZ #00 SWP #0007 MUL2 ADD2 INC2 .k-s1 STZ2
-			.k-s1 LDZ2 LDA .k-t STZ
-			.k-s1 LDZ2 INC2 LDA INC .k-t2 STZ
-			.k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 LDA
-			.k-t2 LDZ LTH ?&upi !&i1i
-			&upi
-				.k-t2 LDZ .k-p-arrays LDZ2 #0010 ADD2 .k-t LDZ #00 SWP ADD2 STA
-			&i1i
-				.k-i LDZ INC .k-i STZ
-				!&i1
-		&i1d
-	( prefix sums -> obase/ibase )
+	( prefix sums -> obase/ibase: the class port counts from the node
+	  records are already in place; no edge/IIP maxima needed — the
+	  class signature strictly dominates every wired port index )
 	#00 .k-t STZ
 	#00 .k-i STZ
 	&ob

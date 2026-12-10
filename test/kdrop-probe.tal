@@ -21,7 +21,7 @@
 @m-freed "drop 20 "freed 00
 
 @gt-nodes 01
-	0000 0000 00
+	0000 0000 00 00 00
 @gt-edges 00
 @gt-iips 00
 @gt-names 00

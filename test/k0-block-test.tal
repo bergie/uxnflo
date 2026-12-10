@@ -69,8 +69,8 @@
 @g-classes =comp-produce =comp-consume
 
 @gt-nodes 02
-	0000 0012 00
-	0900 1a00 01
+	0000 0012 00 01 01
+	0900 1a00 01 01 00
 @gt-edges 01
 	00 00 01 00 01
 @gt-iips 01
