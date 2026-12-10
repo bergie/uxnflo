@@ -22,6 +22,7 @@
 // Usage: node scripts/fbpc-e2e.mjs
 import { assemble } from '../vendor/pi-uxn/src/assembler.js';
 import { createMachine } from '../vendor/pi-uxn/src/devices.js';
+import { attachZpStale, reportZpStale } from '../build/zp-stale.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -104,8 +105,13 @@ const runRom = async (tal, maxCycles) => {
   const m = createMachine({ workDir: root, strict: true });
   m.uxn.setSymbols(a.symbols);
   m.loadRom(new Uint8Array(fs.readFileSync(a.romPath)));
+  // stale zero-page-scratch watch: components must not carry ZP state
+  // across parks (any activation may run in between and rewrite the
+  // cell). Auto-scoped: only ROMs that define @c-* tool cells are
+  // checked — linked graph ROMs have none and pass vacuously.
+  const zp = attachZpStale(m.uxn, a.symbols);
   const res = await m.uxn.evalVector(0x0100, maxCycles);
-  return { asm: a, m, res, stderr: m.console.drainOutput().stderr };
+  return { asm: a, m, res, stderr: m.console.drainOutput().stderr, stale: reportZpStale(zp.findings()) };
 };
 
 // one-pair worklist variants of a tool's own graph block
@@ -131,8 +137,9 @@ for (const fx of fixtures) {
   {
     const tal = variant('fbpc-e2e', 'apps/fbpc/main.tal', 'apps/fbpc/graph.tal', fx.fbp, `build/fbpc/${fx.name}.json`);
     const r = await runRom(tal, 2000000);
-    step(`${fx.name} fbpc`, r.res?.ok && fs.existsSync(jsonPath),
-      `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    step(`${fx.name} fbpc`, r.res?.ok && fs.existsSync(jsonPath) && r.stale.length === 0,
+      `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}${r.stale.length ? ` staleZP=[${r.stale[0]}…]` : ''}`);
+    for (const l of r.stale) console.log('  ' + l);
     if (fail) process.exit(1);
   }
 
@@ -140,8 +147,9 @@ for (const fx of fixtures) {
   {
     const tal = variant('graphc-e2e', 'apps/graphc/main.tal', 'apps/graphc/graph.tal', path.relative(root, jsonPath), `build/fbpc/${fx.name}.tal`);
     const r = await runRom(tal, 20000000);
-    step(`${fx.name} graphc`, r.res?.ok && fs.existsSync(talPath),
-      `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    step(`${fx.name} graphc`, r.res?.ok && fs.existsSync(talPath) && r.stale.length === 0,
+      `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}${r.stale.length ? ` staleZP=[${r.stale[0]}…]` : ''}`);
+    for (const l of r.stale) console.log('  ' + l);
     if (fail) process.exit(1);
   }
 
