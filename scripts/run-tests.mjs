@@ -45,6 +45,7 @@ const suites = [
   ['test/flow-demux-test.tal', null],
   ['test/flow-merge-test.tal', null],
   ['test/flow-split-test.tal', null],
+  ['test/flow-once-test.tal', null],
   ['test/not-test.tal', null],
   ['test/and-test.tal', null],
   ['test/or-test.tal', null],
