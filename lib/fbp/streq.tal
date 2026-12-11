@@ -1,0 +1,207 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/streq.tal — the layer-0 exact string equality check, doc 3.
+  MicroFlo math/StrEqual's interface: expected (latch, str), value
+  (trigger, str); match (bool), yes/no (bang) outs. On each value
+  trigger: match = latched AND lengths equal AND bytes equal — the
+  hasLatched gate: a trigger before any expected yields match 0. Strings are length-delimited raw bytes (SPEC
+  3.5, not validated; payloads <= 255 bytes, the kernel's IP cap). The
+  bang convention: yes/no carry a 1-byte boolean 01 — the receiver
+  cares that an IP arrived, not what's inside; only the match out
+  carries a meaningful payload. Unconnected outs drop their sends (SPEC
+  3.x FBP norm). Runs until both in-streams have ended (EOS), then
+  closes all three outs with k-close and terminates. Open/close
+  brackets are transparent and dropped. Contract violations freeze:
+  unknown recv kinds (string ports accept any data payload).
+  State block: +00 the has-latch flag, +01 the expected length,
+  +02.. the expected bytes, +0101 the equal flag for the pending
+  send (re-derived on resume), +0102 the send index (0 match, 1 bang
+  pending; 2 none), +0103 the poll mask. The sb tail from +0x3ec is
+  reserved for the kernel park cells — see lib/fbp/ip.tal and
+  src/k1/sb-util.tal. )
+
+@comp-streq ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( no latch from zeroed RAM: has stays 0 )
+		!&loop
+	&resend
+		POP
+		( clear the resume id: the retry succeeds or re-parks fresh )
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the send index still names the pending send )
+		!&send
+	&cont
+		POP
+		( the parked send completed: clear the marker, advance )
+		#00 #03fb ;pk-st JSR2
+		#0102 ;pk-ld JSR2 INC #0102 ;pk-st JSR2
+		!&send
+
+	&loop
+		#0103 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#02 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-exp
+		POP
+		( the trigger port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-val
+		POP
+		SWP
+		DUP #01 EQU ?&val-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-exp
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-exp
+		POP
+		SWP
+		DUP #01 EQU ?&exp-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-exp
+		POP
+		#0103 ;pk-ld JSR2 #01 ORA #0103 ;pk-st JSR2
+		!&loop
+	&eos-val
+		POP
+		#0103 ;pk-ld JSR2 #02 ORA #0103 ;pk-st JSR2
+		!&loop
+
+	&exp-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		DUP
+		STH
+		#0001 ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 #0002 ADD2
+		STHr #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		#01 #0000 ;pk-st JSR2
+		!&loop
+
+	&val-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		;comp-veq JSR2
+		STH
+		.k-jt-drop LDZ2 JSR2
+		STHr
+		#0101 ;pk-st JSR2
+		#00 #0102 ;pk-st JSR2
+		!&send
+
+	( the send flow: one IP per activation step, parks between;
+	  the payloads re-derive from the sb state )
+	&send
+		#0102 ;pk-ld JSR2
+		DUP #02 EQU ?&send-done
+		DUP #00 EQU ?&send-match
+		POP
+		( idx 1: the bang — boolean 01 on yes or no per the equal flag )
+		#0101 ;pk-ld JSR2
+		DUP ?&bang-yes
+		POP
+		( no: val 01, port 2 )
+		#01 #02
+		!&bang-send
+	&bang-yes
+		POP
+		( yes: val 01, port 1 )
+		#01 #01
+	&bang-send
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		( blocked: ip-bool parked the conn; end with park code 2 )
+		#02 JMP2r
+	&send-match
+		POP
+		#0101 ;pk-ld JSR2
+		#00
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&sent
+		POP
+		#0102 ;pk-ld JSR2 INC #0102 ;pk-st JSR2
+		!&send
+	&send-done
+		POP
+		#00 #0102 ;pk-st JSR2
+		!&loop
+
+( addr* len^ -- f^ ; the equality verdict for the value payload:
+  latched AND lengths equal AND bytes equal. Compares in place —
+  the value IP is never copied into the state block. Uses the
+  kernel's zp scratch cells s1/s2 across the byte loop; no kernel
+  routine runs inside the loop, so the borrow is legal per the
+  ZP ownership rule )
+@comp-veq ( addr* len^ -- f^ )
+	.k-jt-state LDZ2 JSR2
+	DUP2 LDA ?&has
+	POP2 POP POP2
+	#00
+	JMP2r
+	&has
+	#0001 ADD2 LDA
+	EQU ?&lenok
+	POP2
+	#00
+	JMP2r
+	&lenok
+	.k-s1 STZ2
+	.k-jt-state LDZ2 JSR2 #0002 ADD2
+	.k-s2 STZ2
+	.k-jt-state LDZ2 JSR2 #0001 ADD2 LDA
+	&loop
+		DUP ?&cmp
+		POP
+		#01
+		JMP2r
+	&cmp
+		#01 SUB
+		.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 .k-s1 STZ2
+		.k-s2 LDZ2 LDA .k-s2 LDZ2 INC2 .k-s2 STZ2
+		EQU ?&loop
+		POP
+		#00
+		JMP2r
