@@ -1,0 +1,19 @@
+{
+  "nodes": [
+    { "id": "_a_1", "component": "a" },
+    { "id": "B", "component": "b" },
+    { "id": "P", "component": "p" },
+    { "id": "Q", "component": "q" },
+    { "id": "R", "component": "r" },
+    { "id": "S", "component": "s" },
+    { "id": "T", "component": "t" }
+  ],
+  "edges": [
+    { "source": { "id": "_a_1", "port": "OUT" }, "target": { "id": "B", "port": "IN" } },
+    { "source": { "id": "P", "port": "OUT" }, "target": { "id": "Q", "port": "IN" } },
+    { "source": { "id": "Q", "port": "OUT" }, "target": { "id": "R", "port": "IN" } }
+  ],
+  "inits": [
+    { "data": "cut", "target": { "id": "T", "port": "IN" } }
+  ]
+}

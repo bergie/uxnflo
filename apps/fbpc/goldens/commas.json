@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    { "id": "A", "component": "a" },
+    { "id": "B", "component": "b" },
+    { "id": "C", "component": "c" },
+    { "id": "D", "component": "d" },
+    { "id": "E", "component": "e" }
+  ],
+  "edges": [
+    { "source": { "id": "A", "port": "OUT" }, "target": { "id": "B", "port": "IN" } },
+    { "source": { "id": "C", "port": "OUT" }, "target": { "id": "B", "port": "IN" } },
+    { "source": { "id": "D", "port": "OUT" }, "target": { "id": "B", "port": "IN" } }
+  ],
+  "inits": [
+    { "data": "x", "target": { "id": "E", "port": "IN" } },
+    { "data": "y", "target": { "id": "E", "port": "IN" } }
+  ]
+}

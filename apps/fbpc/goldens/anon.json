@@ -1,0 +1,23 @@
+{
+  "nodes": [
+    { "id": "A", "component": "a" },
+    { "id": "_core_Repeat_1", "component": "core/Repeat" },
+    { "id": "B", "component": "b" },
+    { "id": "_rep_1", "component": "rep" },
+    { "id": "C", "component": "c" },
+    { "id": "D", "component": "d" },
+    { "id": "_sink_Null_1", "component": "sink/Null" },
+    { "id": "_x_y_1", "component": "x/y" },
+    { "id": "_x_y_2", "component": "x/y" },
+    { "id": "E", "component": "e" }
+  ],
+  "edges": [
+    { "source": { "id": "A", "port": "OUT" }, "target": { "id": "_core_Repeat_1", "port": "IN" } },
+    { "source": { "id": "_core_Repeat_1", "port": "OUT" }, "target": { "id": "B", "port": "IN" } },
+    { "source": { "id": "_rep_1", "port": "OUT" }, "target": { "id": "C", "port": "IN" } },
+    { "source": { "id": "D", "port": "OUT" }, "target": { "id": "_sink_Null_1", "port": "IN" } },
+    { "source": { "id": "_x_y_1", "port": "OUT" }, "target": { "id": "_x_y_2", "port": "IN" } },
+    { "source": { "id": "_x_y_2", "port": "OUT" }, "target": { "id": "E", "port": "IN" } }
+  ],
+  "inits": []
+}

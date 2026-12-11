@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    { "id": "Standalone", "component": "decl/One" },
+    { "id": "Two", "component": "decl/Two" },
+    { "id": "Three", "component": "decl/Three" }
+  ],
+  "edges": [
+    { "source": { "id": "Two", "port": "OUT" }, "target": { "id": "Three", "port": "IN" } }
+  ],
+  "inits": []
+}

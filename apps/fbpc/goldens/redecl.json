@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    { "id": "A", "component": "comp/Two" },
+    { "id": "B", "component": "b" },
+    { "id": "Only", "component": "decl/Only" }
+  ],
+  "edges": [
+    { "source": { "id": "A", "port": "OUT" }, "target": { "id": "A", "port": "IN" } },
+    { "source": { "id": "A", "port": "OUT" }, "target": { "id": "B", "port": "IN" } }
+  ],
+  "inits": []
+}

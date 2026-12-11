@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: EUPL-1.2
 // fbpc golden check: compiles every fixture in apps/fbpc/fx/ through the
 // vendored pi-uxn harness and compares each output JSON against the
-// reference @noflo/fbp parser's graph, translated to fbpc's exact output
-// shape. The documented strict-profile deviations are applied:
+// committed reference goldens in apps/fbpc/goldens/. The goldens are the
+// reference @noflo/fbp parser's graphs, translated to fbpc's exact output
+// shape — generated once from the sibling noflo checkout and committed,
+// so CI needs no sibling repository. Refresh them with `make goldens-regen`
+// (or `node scripts/fbpc-check-goldens.mjs --regen`) after changing the
+// fixtures or adopting a parser-semantics change; that mode requires the
+// sibling noflo checkout and applies the documented strict-profile
+// deviations:
 //   - `-(ring=N)>` and `-(highWaterMark=N)>` both normalize to a numeric
 //     `metadata.ring` on the target side (the reference keeps them as
 //     separate edge metadata keys, ring as a string)
 //   - the JSON document shape is fbpc's (nodes/edges/inits, 2-space indent)
-// Usage: node scripts/fbpc-check-goldens.mjs [--rom path] [--workdir dir]
+// Usage: node scripts/fbpc-check-goldens.mjs [--rom path] [--workdir dir] [--regen]
 import { runTests } from '../vendor/pi-uxn/src/runner.js';
 import { assemble } from '../vendor/pi-uxn/src/assembler.js';
 import { createMachine } from '../vendor/pi-uxn/src/devices.js';
@@ -18,12 +24,11 @@ import url from 'node:url';
 
 const root = path.dirname(path.dirname(url.fileURLToPath(import.meta.url)));
 const fxDir = path.join(root, 'apps/fbpc/fx');
+const goldenDir = path.join(root, 'apps/fbpc/goldens');
 const outDir = path.join(root, 'build/fbpc');
 fs.mkdirSync(outDir, { recursive: true });
 
-// the reference parser runs from the sibling noflo checkout
-const refDir = path.join(root, '../noflo/packages/fbp');
-const { parse } = await import(url.pathToFileURL(path.join(refDir, 'src/parse.js')));
+const regen = process.argv.includes('--regen');
 
 const accepted = fs.readdirSync(fxDir).filter((f) => f.endsWith('.fbp')).sort();
 
@@ -66,59 +71,6 @@ const runVariant = async (tal) => {
   return { ok: res.ok, failure: res.fault ?? undefined, stderr: m.console.drainOutput().stderr };
 };
 
-// translate a reference graph to fbpc's output document
-const esc = (s) => JSON.stringify(s).slice(1, -1);
-const hex = (n) => n.toString(16).padStart(2, '0');
-const fmtNum = (n) => {
-  // two's complement 16-bit signed rendering, b-snum's contract
-  const v = n & 0xffff;
-  return v >= 0x8000 ? -(0x10000 - v) : v;
-};
-const refGraph = (name) => {
-  const src = fs.readFileSync(path.join(fxDir, `${name}.fbp`), 'utf8');
-  return parse(src);
-};
-const expected = (name) => {
-  const g = refGraph(name);
-  const lines = ['{'];
-  // nodes
-  const procs = Object.entries(g.processes);
-  if (procs.length === 0) lines.push('  "nodes": [],');
-  else {
-    lines.push('  "nodes": [');
-    lines.push(procs.map(([id, p]) => `    { "id": "${esc(id)}", "component": "${esc(p.component)}" }`).join(',\n'));
-    lines.push('  ],');
-  }
-  // edges
-  const edges = g.connections.filter((c) => c.src);
-  if (edges.length === 0) lines.push('  "edges": [],');
-  else {
-    lines.push('  "edges": [');
-    lines.push(edges.map((c) => {
-      let t = `    { "source": { "id": "${esc(c.src.process)}", "port": "${esc(c.src.port)}" }, "target": { "id": "${esc(c.tgt.process)}", "port": "${esc(c.tgt.port)}"`;
-      if (c.metadata && c.metadata.ring !== undefined) t += `, "metadata": { "ring": ${fmtNum(Number(c.metadata.ring))} }`;
-      if (c.metadata && c.metadata.highWaterMark !== undefined) t += `, "metadata": { "ring": ${fmtNum(Number(c.metadata.highWaterMark))} }`;
-      return t + ' } }';
-    }).join(',\n'));
-    lines.push('  ],');
-  }
-  // inits
-  const inits = g.connections.filter((c) => c.data !== undefined);
-  if (inits.length === 0) lines.push('  "inits": []');
-  else {
-    lines.push('  "inits": [');
-    lines.push(inits.map((c) => {
-      const v = typeof c.data === 'number'
-        ? String(fmtNum(c.data))
-        : `"${esc(c.data)}"`;
-      return `    { "data": ${v}, "target": { "id": "${esc(c.tgt.process)}", "port": "${esc(c.tgt.port)}" } }`;
-    }).join(',\n'));
-    lines.push('  ]');
-  }
-  lines.push('}');
-  return lines.join('\n') + '\n';
-};
-
 // generate the worklist data block for the current graph.tal shape and
 // GUARD against drift: the flow compiles graph.tal's embedded worklist, so
 // the script's pair list must match it exactly (else the check would
@@ -148,9 +100,68 @@ console.log('worklist bytes:', worklist.length, 'chunks:', chunks.map((c) => c.l
     process.exit();
   }
 }
-for (const n of names) {
-  const want = expected(n);
-  fs.writeFileSync(path.join(outDir, `golden-${n}.json`), want);
+if (regen) {
+  // refresh apps/fbpc/goldens/ from the reference parser (the sibling
+  // noflo checkout) — a maintainer action, not part of the CI gate
+  const refDir = path.join(root, '../noflo/packages/fbp');
+  const { parse } = await import(url.pathToFileURL(path.join(refDir, 'src/parse.js')))
+    .catch(() => { console.error('regen needs the sibling noflo checkout at ' + refDir); process.exit(1); });
+  // translate a reference graph to fbpc's output document
+  const esc = (s) => JSON.stringify(s).slice(1, -1);
+  const fmtNum = (n) => {
+    // two's complement 16-bit signed rendering, b-snum's contract
+    const v = n & 0xffff;
+    return v >= 0x8000 ? -(0x10000 - v) : v;
+  };
+  const refGraph = (name) => {
+    const src = fs.readFileSync(path.join(fxDir, `${name}.fbp`), 'utf8');
+    return parse(src);
+  };
+  const expected = (name) => {
+    const g = refGraph(name);
+    const lines = ['{'];
+    // nodes
+    const procs = Object.entries(g.processes);
+    if (procs.length === 0) lines.push('  "nodes": [],');
+    else {
+      lines.push('  "nodes": [');
+      lines.push(procs.map(([id, p]) => `    { "id": "${esc(id)}", "component": "${esc(p.component)}" }`).join(',\n'));
+      lines.push('  ],');
+    }
+    // edges
+    const edges = g.connections.filter((c) => c.src);
+    if (edges.length === 0) lines.push('  "edges": [],');
+    else {
+      lines.push('  "edges": [');
+      lines.push(edges.map((c) => {
+        let t = `    { "source": { "id": "${esc(c.src.process)}", "port": "${esc(c.src.port)}" }, "target": { "id": "${esc(c.tgt.process)}", "port": "${esc(c.tgt.port)}"`;
+        if (c.metadata && c.metadata.ring !== undefined) t += `, "metadata": { "ring": ${fmtNum(Number(c.metadata.ring))} }`;
+        if (c.metadata && c.metadata.highWaterMark !== undefined) t += `, "metadata": { "ring": ${fmtNum(Number(c.metadata.highWaterMark))} }`;
+        return t + ' } }';
+      }).join(',\n'));
+      lines.push('  ],');
+    }
+    // inits
+    const inits = g.connections.filter((c) => c.data !== undefined);
+    if (inits.length === 0) lines.push('  "inits": []');
+    else {
+      lines.push('  "inits": [');
+      lines.push(inits.map((c) => {
+        const v = typeof c.data === 'number'
+          ? String(fmtNum(c.data))
+          : `"${esc(c.data)}"`;
+        return `    { "data": ${v}, "target": { "id": "${esc(c.tgt.process)}", "port": "${esc(c.tgt.port)}" } }`;
+      }).join(',\n'));
+      lines.push('  ]');
+    }
+    lines.push('}');
+    return lines.join('\n') + '\n';
+  };
+  fs.mkdirSync(goldenDir, { recursive: true });
+  for (const n of names) {
+    fs.writeFileSync(path.join(goldenDir, `${n}.json`), expected(n));
+    console.log(`golden ${n}: regenerated`);
+  }
 }
 
 // run one flow per fixture — a parser gap in one fixture reports as
@@ -164,8 +175,9 @@ for (const n of names) {
     continue;
   }
   const got = path.join(outDir, `${n}.json`);
-  const want = path.join(outDir, `golden-${n}.json`);
+  const want = path.join(goldenDir, `${n}.json`);
   if (!fs.existsSync(got)) { console.log(`${n}: NO OUTPUT`); fail = 1; continue; }
+  if (!fs.existsSync(want)) { console.log(`${n}: NO GOLDEN (run --regen with the sibling noflo checkout)`); fail = 1; continue; }
   const a = fs.readFileSync(got);
   const b = fs.readFileSync(want);
   if (a.equals(b)) console.log(`${n}: OK (${a.length} bytes)`);

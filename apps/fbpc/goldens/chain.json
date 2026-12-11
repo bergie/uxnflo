@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    { "id": "Read", "component": "ReadFile" },
+    { "id": "Split", "component": "SplitStr" },
+    { "id": "Display", "component": "Output" }
+  ],
+  "edges": [
+    { "source": { "id": "Read", "port": "DATA" }, "target": { "id": "Split", "port": "IN" } },
+    { "source": { "id": "Split", "port": "OUT" }, "target": { "id": "Display", "port": "IN" } }
+  ],
+  "inits": []
+}

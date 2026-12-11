@@ -68,6 +68,13 @@ test:
 	node scripts/fbpc-check-rejects.mjs
 	node scripts/fbpc-e2e.mjs
 
+# Refresh the committed fbpc reference goldens (apps/fbpc/goldens/) from
+# the reference @noflo/fbp parser in the sibling noflo checkout — a
+# maintainer action after fixture or parser-semantics changes. The CI
+# gate only compares fbpc's output against the committed files.
+goldens-regen:
+	node scripts/fbpc-check-goldens.mjs --regen
+
 # Module discipline (app.md §8): every .tal module under src/ and lib/
 # stays under 200 non-blank lines; entry points and test suites warn only.
 lint:

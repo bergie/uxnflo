@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    { "id": "Printer", "component": "lpr/Print" },
+    { "id": "Counter", "component": "uxnflo-test/counter" }
+  ],
+  "edges": [],
+  "inits": [
+    { "data": "stay ' quoted' end", "target": { "id": "Printer", "port": "in" } },
+    { "data": "tab\tnext", "target": { "id": "Printer", "port": "in" } },
+    { "data": -4095, "target": { "id": "Counter", "port": "in" } },
+    { "data": 42, "target": { "id": "Counter", "port": "in" } }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "nodes": [
+    { "id": "Mul", "component": "uxnflo/mul" },
+    { "id": "Compare", "component": "uxnflo/compare" },
+    { "id": "Or", "component": "uxnflo/or" },
+    { "id": "Xor", "component": "uxnflo/xor" },
+    { "id": "And", "component": "uxnflo/and" },
+    { "id": "Consumer", "component": "uxnflo-test/consume" }
+  ],
+  "edges": [
+    { "source": { "id": "Mul", "port": "out" }, "target": { "id": "Compare", "port": "value" } },
+    { "source": { "id": "Compare", "port": "below" }, "target": { "id": "Or", "port": "a" } },
+    { "source": { "id": "Compare", "port": "equal" }, "target": { "id": "Xor", "port": "a" } },
+    { "source": { "id": "Or", "port": "out" }, "target": { "id": "And", "port": "b" } },
+    { "source": { "id": "Xor", "port": "out" }, "target": { "id": "And", "port": "a" } },
+    { "source": { "id": "And", "port": "out" }, "target": { "id": "Consumer", "port": "value" } }
+  ],
+  "inits": [
+    { "data": 3, "target": { "id": "Mul", "port": "b" } },
+    { "data": 1, "target": { "id": "Mul", "port": "a" } },
+    { "data": 6, "target": { "id": "Compare", "port": "threshold" } },
+    { "data": 0, "target": { "id": "Or", "port": "b" } },
+    { "data": 1, "target": { "id": "Xor", "port": "b" } }
+  ]
+}
