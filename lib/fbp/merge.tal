@@ -1,0 +1,125 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/merge.tal — the layer-0 deterministic fan-in, doc 3.
+  MicroFlo flow/Merge's interface: in0..in3 (triggers, any); out
+  (any). Any IP arriving on any in-port is forwarded verbatim to out
+  — data of any type/length AND open/close brackets (the merge sits
+  transparently inside substreams). "Deterministic" here means the
+  forwarding preserves per-wire order: each activation forwards one
+  IP, so interleaving across wires follows the scheduler's scan order
+  and never reorders within a wire. Unconnected outs drop their sends
+  (SPEC 3.x FBP norm).
+  Runs until all four in-streams have ended (EOS), then closes its
+  out-port with k-close and terminates. Contract violations freeze:
+  unknown recv kinds.
+  State block: +00 the poll mask. The parked forward keeps the arena
+  slot: the kernel-owned resume path (sb+3fc slot, sb+3fd port)
+  re-sends it unchanged on wake. The sb tail from +0x3ec is reserved
+  for the kernel park cells — see lib/fbp/ip.tal and
+  src/k1/sb-util.tal. )
+
+@comp-merge ( -- )
+	( retry a parked forward first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the parked slot retries as-is )
+		!&fwd
+	&cont
+		POP
+		( the parked forward completed: clear the marker, loop )
+		#00 #03fb ;pk-st JSR2
+		!&loop
+
+	&loop
+		( the mask skips ports whose stream has ended )
+		#0000 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the out, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		( stash the port across the recv: stash, pull, dup, re-stash )
+		STH
+		STHr
+		DUP
+		STH
+		.k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos
+		POP
+		SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		POPr
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POPr
+		POP
+		pk-recv-park
+
+	&eos
+		( the ready port's stream ended: mask its bit )
+		POP
+		STHr
+		DUP #00 EQU ?&e0
+		DUP #01 EQU ?&e1
+		DUP #02 EQU ?&e2
+		POP
+		#0000 ;pk-ld JSR2 #08 ORA #0000 ;pk-st JSR2
+		!&loop
+	&e0
+		POP
+		#0000 ;pk-ld JSR2 #01 ORA #0000 ;pk-st JSR2
+		!&loop
+	&e1
+		POP
+		#0000 ;pk-ld JSR2 #02 ORA #0000 ;pk-st JSR2
+		!&loop
+	&e2
+		POP
+		#0000 ;pk-ld JSR2 #04 ORA #0000 ;pk-st JSR2
+		!&loop
+
+	&data
+		POP
+		POPr
+	&fwd
+		( [ip] — park it with the out port, then try )
+		#00 #03fd ;pk-st JSR2
+		#03fc ;pk-st JSR2
+		#03fc ;pk-ld JSR2
+		#03fd ;pk-ld JSR2
+		.k-jt-send LDZ2 JSR2
+		DUP ?&sent
+		POP
+		pk-park-send
+		#02
+		JMP2r
+	&sent
+		POP
+		( the send went through: clear the park markers )
+		#00 #03fc ;pk-st JSR2
+		#00 #03fd ;pk-st JSR2
+		#00 #03fa ;pk-st JSR2
+		!&loop

@@ -1,0 +1,157 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( flow-merge-graph.tal — the graph fixture for flow-merge-test: the
+  test driver, the number observers, and the gt tables.
+  Graph: the driver feeds mg's four in-ports (in0: 1/2, in1: 3, in2:
+  4/5, in3: 6) — every IP is forwarded to out, so the observer sees
+  0001 0002 0003 0004 0005 0006 in the scheduler's scan order with
+  per-wire order preserved. The out conn runs at cap 1 so sends block
+  mid-flow and park until the observer drains. )
+
+( test driver: 4 out-ports, per-port counts in t-cnt; records are
+  5-byte stride: op(1: 01 num), len(1), 2 bytes payload, pad.
+  State: +00 idx, +01 port. )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&loop
+		#0001 ;pk-ld JSR2
+		DUP #04 EQU ?&d-done
+		POP
+		#0000 ;pk-ld JSR2
+		#0001 ;pk-ld JSR2
+		#00 SWP ;t-cnt ADD2 LDA
+		SWP EQU ?&do-close
+		#0000 ;pk-ld JSR2
+		#00 SWP #0005 MUL2
+		#0001 ;pk-ld JSR2
+		DUP #00 EQU ?&p0
+		DUP #01 EQU ?&p1
+		DUP #02 EQU ?&p2
+		POP
+		;t-in4 ADD2
+		!&sendit
+	&p0
+		POP
+		;t-in1 ADD2
+		!&sendit
+	&p1
+		POP
+		;t-in2 ADD2
+		!&sendit
+	&p2
+		POP
+		;t-in3 ADD2
+	&sendit
+		DUP2 LDA
+		( op 01: a num record )
+		POP
+		INC2 INC2 LDA2
+		;t-any STA2
+		;t-any
+		#0001 ;pk-ld JSR2
+		;ip-num JSR2
+	&after
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&do-close
+		#0001 ;pk-ld JSR2
+		.k-jt-close LDZ2 JSR2
+		#0001 ;pk-ld JSR2 INC #0001 ;pk-st JSR2
+		#00 #0000 ;pk-st JSR2
+		!&loop
+	&d-done
+		POP
+		#00 JMP2r
+
+( number observer: records 2-byte int payloads into its state block
+  and terminates on EOS. State: +00 count, +01.. payload bytes )
+@comp-nbob ( -- )
+	#0010 ;pk-ld JSR2
+	DUP ?&ninit-done
+	POP
+	#01 #0010 ;pk-st JSR2
+	#00 #0000 ;pk-st JSR2
+	!&nloop
+	&ninit-done
+		POP
+	&nloop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&npark
+		DUP #02 EQU ?&ndone
+		POP
+		SWP
+		DUP #01 EQU ?&ndata
+		DUP #02 EQU ?&nbrk
+		DUP #03 EQU ?&nbrk
+		!k-freeze
+	&nbrk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&nloop
+	&npark
+		POP
+		pk-recv-park
+	&ndone
+		POP
+		#00 JMP2r
+	&ndata
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&nlen
+		!k-freeze
+	&nlen
+		( dst = sb + 1 + count*2 )
+		#0000 ;pk-ld JSR2
+		#00 SWP #0002 MUL2
+		.k-jt-state LDZ2 JSR2 INC2 ADD2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		#0000 ;pk-ld JSR2 #01 ADD #0000 ;pk-st JSR2
+		!&nloop
+
+@g-classes =comp-driver =comp-merge =comp-nbob
+
+@gt-nodes 03
+	0000 0000 00 00 04
+	0007 0000 01 04 01
+	000c 0000 02 01 00
+@gt-edges 05
+	00 00 01 00 04
+	00 01 01 01 04
+	00 02 01 02 04
+	00 03 01 03 04
+	01 00 02 00 01
+@gt-iips 00
+@gt-names "driver 00 "mg 00 "o1 00
+@gt-data
+@t-cnt 02 01 02 01
+@t-in1 01 02 00 01 00 01 02 00 02 00
+@t-in2 01 02 00 03 00
+@t-in3 01 02 00 04 00 01 02 00 05 00
+@t-in4 01 02 00 06 00
+@t-any 0000
