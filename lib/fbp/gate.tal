@@ -1,0 +1,144 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/gate.tal — the layer-0 valve, doc 3. MicroFlo flow/Gate's
+  interface: open (latch, bool, default false from zeroed RAM), in
+  (trigger, any), out (any). On each in trigger the IP is forwarded
+  verbatim when open, dropped when closed — the FBP valve. Any kind
+  forwards: data IPs (any type, any length) and open/close brackets
+  (the gate sits transparently inside substreams; a closed gate drops
+  the whole substream segment, which keeps downstream bracket balance
+  since the segment never enters). The open latch follows the library
+  bool convention: a 1-byte payload (len != 1 freezes). Unconnected
+  outs drop their sends (SPEC 3.x FBP norm).
+  Runs until both in-streams have ended (EOS), then closes its
+  out-port with k-close and terminates. Contract violations freeze:
+  non-boolean payloads on the open port (len != 1), unknown recv
+  kinds on the in port.
+  State block: +00 the open flag, +01 the poll mask. The parked
+  forward keeps the arena slot: the kernel-owned resume path (sb+3fc
+  slot, sb+3fd port) re-sends it unchanged on wake. The sb tail from
+  +0x3ec is reserved for the kernel park cells — see lib/fbp/ip.tal
+  and src/k1/sb-util.tal. )
+
+@comp-gate ( -- )
+	( retry a parked forward first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the open flag defaults to 0 from zeroed RAM — closed )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the parked slot retries as-is )
+		!&fwd
+	&cont
+		POP
+		( the parked forward completed: clear the marker, loop )
+		#00 #03fb ;pk-st JSR2
+		!&loop
+
+	&loop
+		( the mask skips ports whose stream has ended )
+		#0001 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the out, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-open
+		POP
+		( the in port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-in
+		POP
+		SWP
+		DUP #01 EQU ?&in-data
+		DUP #02 EQU ?&fwd-dec
+		DUP #03 EQU ?&fwd-dec
+		!k-freeze
+	&p-open
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-open
+		POP
+		SWP
+		DUP #01 EQU ?&open-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		( brackets on the open port are transparent: drop )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-open
+		POP
+		#0001 ;pk-ld JSR2 #01 ORA #0001 ;pk-st JSR2
+		!&loop
+	&eos-in
+		POP
+		#0001 ;pk-ld JSR2 #02 ORA #0001 ;pk-st JSR2
+		!&loop
+
+	&open-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#01 EQU ?&olen
+		!k-freeze
+	&olen
+		LDA
+		#0000 ;pk-st JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&in-data
+		POP
+		!&check
+	&fwd-dec
+		POP
+	&check
+		( [ip] — forward when open, drop when closed )
+		.k-jt-state LDZ2 JSR2 LDA
+		?&fwd
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&fwd
+		( park the ip and port BEFORE the try: the parked values are the
+		  correct retry state on a block, and the resume's pk-send-resume
+		  re-sends exactly this slot )
+		#03fc ;pk-st JSR2
+		#00 #03fd ;pk-st JSR2
+		#03fc ;pk-ld JSR2
+		#00
+		.k-jt-send LDZ2 JSR2
+		DUP ?&sent
+		POP
+		pk-park-send
+		#02
+		JMP2r
+	&sent
+		POP
+		( the send went through: clear the park markers )
+		#00 #03fc ;pk-st JSR2
+		#00 #03fd ;pk-st JSR2
+		#00 #03fa ;pk-st JSR2
+		!&loop

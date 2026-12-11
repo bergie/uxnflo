@@ -1,0 +1,181 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( flow-gate-graph.tal — the graph fixture for flow-gate-test: the test
+  driver, the number observers, and the gt tables.
+  Graph: g1 (open IIP 1) receives nums 1/2/3 on its in port — forwarded
+  to o1 (0001 0002 0003); g2 (open IIP 0) receives nums 1/2 — dropped,
+  o2 stays empty; g3 (open IIP 1) receives an open bracket, num 7, and
+  a close bracket — the substream passes through the valve, o3 records
+  the value (0007). The out conns run at cap 1 so sends block mid-flow
+  and park until the observers drain. )
+
+( test driver: 3 out-ports, per-port record counts in t-cnt; records
+  are 5-byte stride: op(1: 01 num, 02 open, 03 close), len(1), 2 bytes
+  payload, pad. State: +00 idx, +01 port. )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&loop
+		#0001 ;pk-ld JSR2
+		DUP #03 EQU ?&d-done
+		POP
+		#0000 ;pk-ld JSR2
+		#0001 ;pk-ld JSR2
+		#00 SWP ;t-cnt ADD2 LDA
+		SWP EQU ?&do-close
+		( the record for this idx on this port )
+		#0000 ;pk-ld JSR2
+		#00 SWP #0005 MUL2
+		#0001 ;pk-ld JSR2
+		DUP #00 EQU ?&p0
+		DUP #01 EQU ?&p1
+		POP
+		;t-brk ADD2
+		!&sendit
+	&p0
+		POP
+		;t-va ADD2
+		!&sendit
+	&p1
+		POP
+		;t-vals ADD2
+	&sendit
+		DUP2 LDA
+		DUP #01 EQU ?&r-num
+		DUP #02 EQU ?&r-open
+		( op 03: close bracket )
+		POP
+		POP2
+		#0001 ;pk-ld JSR2
+		.k-jt-close LDZ2 JSR2
+		!&after
+	&r-num
+		POP
+		INC2 INC2 LDA2
+		;t-any STA2
+		;t-any
+		#0001 ;pk-ld JSR2
+		;ip-num JSR2
+		!&after
+	&r-open
+		POP
+		DUP INC2 LDA
+		STH
+		INC2 INC2
+		STH2
+		STH2r
+		STHr
+		#0001 ;pk-ld JSR2
+		;ip-open JSR2
+		!&after
+	&after
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&do-close
+		#0001 ;pk-ld JSR2
+		.k-jt-close LDZ2 JSR2
+		#0001 ;pk-ld JSR2 INC #0001 ;pk-st JSR2
+		#00 #0000 ;pk-st JSR2
+		!&loop
+	&d-done
+		POP
+		#00 JMP2r
+
+( number observer: records 2-byte int payloads into its state block
+  and terminates on EOS. State: +00 count, +01.. payload bytes )
+@comp-nbob ( -- )
+	#0010 ;pk-ld JSR2
+	DUP ?&ninit-done
+	POP
+	#01 #0010 ;pk-st JSR2
+	#00 #0000 ;pk-st JSR2
+	!&nloop
+	&ninit-done
+		POP
+	&nloop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&npark
+		DUP #02 EQU ?&ndone
+		POP
+		SWP
+		DUP #01 EQU ?&ndata
+		DUP #02 EQU ?&nbrk
+		DUP #03 EQU ?&nbrk
+		!k-freeze
+	&nbrk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&nloop
+	&npark
+		POP
+		pk-recv-park
+	&ndone
+		POP
+		#00 JMP2r
+	&ndata
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&nlen
+		!k-freeze
+	&nlen
+		( dst = sb + 1 + count*2 )
+		#0000 ;pk-ld JSR2
+		#00 SWP #0002 MUL2
+		.k-jt-state LDZ2 JSR2 INC2 ADD2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		#0000 ;pk-ld JSR2 #01 ADD #0000 ;pk-st JSR2
+		!&nloop
+
+@g-classes =comp-driver =comp-gate =comp-nbob
+
+@gt-nodes 07
+	0000 0000 00 00 03
+	0007 0000 01 02 01
+	000b 0000 01 02 01
+	000f 0000 01 02 01
+	0013 0000 02 01 00
+	0016 0000 02 01 00
+	0019 0000 02 01 00
+@gt-edges 06
+	00 00 01 01 04
+	00 01 02 01 04
+	00 02 03 01 04
+	01 00 04 00 01
+	02 00 05 00 01
+	03 00 06 00 01
+@gt-iips 03
+	01 00 01 01 01 0000
+	02 00 01 01 01 0001
+	03 00 01 01 01 0002
+@gt-names "driver 00 "g1 00 "g2 00 "g3 00 "o1 00 "o2 00 "o3 00
+@gt-data 01 00 01
+@t-cnt 03 02 03
+@t-va 01 02 00 01 00 01 02 00 02 00 01 02 00 03 00
+@t-vals 01 02 00 01 00 01 02 00 02 00
+@t-brk 02 00 00 00 00 01 02 00 07 00 03 00 00 00 00
+@t-any 0000
