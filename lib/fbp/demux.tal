@@ -1,0 +1,145 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/demux.tal — the layer-0 index router, doc 3. MicroFlo
+  flow/Demux's interface: index (latch, int, default 0), in (trigger,
+  any); out0..out3 (any). On each in trigger the IP is forwarded
+  verbatim to out<index>; an index above 3 drops the IP (unsigned
+  16-bit, so negative indices cannot occur). Data of any type/length
+  AND open/close brackets route through (the router sits transparently
+  inside substreams). Unconnected outs drop their sends (SPEC 3.x FBP
+  norm).
+  Runs until both in-streams have ended (EOS), then closes all four
+  outs with k-close and terminates. Open/close brackets on the index
+  port are transparent and dropped. Contract violations freeze:
+  non-number payloads on the index port (len != 2), unknown recv
+  kinds on the in port.
+  State block: +00/01 the index latch, +02 the poll mask. The parked
+  forward keeps the arena slot: the kernel-owned resume path (sb+3fc
+  slot, sb+3fd port) re-sends it unchanged on wake. The sb tail from
+  +0x3ec is reserved for the kernel park cells — see lib/fbp/ip.tal
+  and src/k1/sb-util.tal. )
+
+@comp-demux ( -- )
+	( retry a parked forward first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the index defaults to 0 from zeroed RAM — out0 )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the parked slot retries as-is )
+		!&route
+	&cont
+		POP
+		( the parked forward completed: clear the marker, loop )
+		#00 #03fb ;pk-st JSR2
+		!&loop
+
+	&loop
+		( the mask skips ports whose stream has ended )
+		#0002 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#02 .k-jt-close LDZ2 JSR2
+		#03 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-idx
+		POP
+		( the in port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-in
+		POP
+		SWP
+		DUP #01 EQU ?&in-data
+		DUP #02 EQU ?&fwd-dec
+		DUP #03 EQU ?&fwd-dec
+		!k-freeze
+	&p-idx
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-idx
+		POP
+		SWP
+		DUP #01 EQU ?&idx-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-idx
+		POP
+		#0002 ;pk-ld JSR2 #01 ORA #0002 ;pk-st JSR2
+		!&loop
+	&eos-in
+		POP
+		#0002 ;pk-ld JSR2 #02 ORA #0002 ;pk-st JSR2
+		!&loop
+
+	&idx-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&ilen
+		!k-freeze
+	&ilen
+		.k-jt-state LDZ2 JSR2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&in-data
+		POP
+		!&route
+	&fwd-dec
+		POP
+	&route
+		( [ip] — the index picks the out port; above 3 drops )
+		.k-jt-state LDZ2 JSR2 LDA2
+		#0003 GTH2 ?&drop
+		.k-jt-state LDZ2 JSR2 INC2 LDA
+		#03fd ;pk-st JSR2
+		#03fc ;pk-st JSR2
+		#03fc ;pk-ld JSR2
+		#03fd ;pk-ld JSR2
+		.k-jt-send LDZ2 JSR2
+		DUP ?&sent
+		POP
+		pk-park-send
+		#02
+		JMP2r
+	&sent
+		POP
+		( the send went through: clear the park markers )
+		#00 #03fc ;pk-st JSR2
+		#00 #03fd ;pk-st JSR2
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&drop
+		.k-jt-drop LDZ2 JSR2
+		!&loop

@@ -1,0 +1,117 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( flow-demux-test.tal — the layer-0 library component: flow/Demux.
+  Graph: m1 (index IIP 1) receives nums 10/11 — out1 gets 0010 0011;
+  m2 (index IIP 3) receives num 12 — out3 gets 0012; m3 (index IIP 7)
+  receives num 13 — dropped above 3, nothing emitted; m4 (no index —
+  the default 0) receives num 14 — out0 gets 0014. The out conns run
+  at cap 1: sends block mid-flow and park until the observers drain.
+  Expected: o1 = 0010 0011; o2 = 0012; o3 = 0014; the index latches
+  match the IIPs / the default; m3's drop leaves the arena clean. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/demux.tal
+~test/tap.tal
+~test/fx/flow-demux-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+( sb* i^ -- addr* ; pointer to the i-th recorded int payload )
+@t-at ( sb* i^ -- addr* )
+	#00 SWP DUP2 ADD2 ADD2 INC2
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0007 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all eight processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #08 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: o1 saw m1's out1 stream 0010 0011 )
+	#05 ;t-sb JSR2 LDA #02 EQU
+	#05 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0010 EQU2
+	#05 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0011 EQU2
+	AND AND
+	;t-msg-o1 tap-ok
+	( 5: o2 saw m2's out3 value 0012 )
+	#06 ;t-sb JSR2 LDA #01 EQU
+	#06 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0012 EQU2
+	AND
+	;t-msg-o2 tap-ok
+	( 6: o3 saw m4's default-routed value 0014 )
+	#07 ;t-sb JSR2 LDA #01 EQU
+	#07 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0014 EQU2
+	AND
+	;t-msg-o3 tap-ok
+	( 7: the index latches: m1=1, m2=3, m3=7, m4=0 (the default) )
+	#01 ;t-sb JSR2 LDA2 #0001 EQU2
+	#02 ;t-sb JSR2 LDA2 #0003 EQU2
+	#03 ;t-sb JSR2 LDA2 #0007 EQU2
+	#04 ;t-sb JSR2 LDA2 #0000 EQU2
+	AND AND AND
+	;t-msg-idx tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-o1 "m1 20 "out1 00
+@t-msg-o2 "m2 20 "out3 00
+@t-msg-o3 "m4 20 "out0 00
+@t-msg-idx "index 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-flow-demux 00
+	01
+	56 0050
+
+~src/k-ram.tal
