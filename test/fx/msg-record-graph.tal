@@ -1,0 +1,129 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( msg-record-graph.tal — the graph fixture for msg-record-test: the
+  test driver, the bytes observers, and the gt tables.
+  Graph: the driver feeds r1's in port with three different payloads
+  (a num, a 3-byte blob, another num) — every packet is consumed and
+  one empty MsgPack map (the 1-byte fixmap(0) 0x80) is emitted, so
+  each observer records three empty records. The out conns run at cap
+  1 so sends block mid-flow and park until the observers drain. )
+
+( test driver: 1 out-port, 3 records; 5-byte stride: op(1: 01 num,
+  04 bytes), len(1), 2 bytes payload, pad.
+  State: +00 idx, +01 port. )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&loop
+		#0000 ;pk-ld JSR2
+		#03 EQU ?&do-close
+		#0000 ;pk-ld JSR2
+		#00 SWP #0005 MUL2
+		;t-in ADD2
+		DUP2 LDA
+		DUP #01 EQU ?&r-num
+		( op 04: raw bytes )
+		POP
+		INC2
+		DUP2 LDA
+		STH
+		INC2
+		STHr
+		#0001 ;pk-ld JSR2
+		;ip-data JSR2
+		!&after
+	&r-num
+		POP
+		INC2 INC2 LDA2
+		;t-any STA2
+		;t-any
+		#0001 ;pk-ld JSR2
+		;ip-num JSR2
+	&after
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&do-close
+		#00
+		.k-jt-close LDZ2 JSR2
+		#00 JMP2r
+
+( bytes observer: counts IPs and records each payload's length and
+  first byte. State: +00 count, +01 the last len, +02 the last b0.
+  Bytes and int payloads both land here — the count is what the test
+  checks. )
+@comp-bbob ( -- )
+	#0010 ;pk-ld JSR2
+	DUP ?&binit-done
+	POP
+	#01 #0010 ;pk-st JSR2
+	#00 #0000 ;pk-st JSR2
+	!&bloop
+	&binit-done
+		POP
+	&bloop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&bpark
+		DUP #02 EQU ?&bdone
+		POP
+		SWP
+		DUP #01 EQU ?&bdata
+		DUP #02 EQU ?&bbrk
+		DUP #03 EQU ?&bbrk
+		!k-freeze
+	&bbrk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&bloop
+	&bpark
+		POP
+		pk-recv-park
+	&bdone
+		POP
+		#00 JMP2r
+	&bdata
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		( the pk-st consumes the len as its value: the off sits on top )
+		#0001 ;pk-st JSR2
+		LDA
+		#0002 ;pk-st JSR2
+		.k-jt-drop LDZ2 JSR2
+		#0000 ;pk-ld JSR2 #01 ADD #0000 ;pk-st JSR2
+		!&bloop
+
+@g-classes =comp-driver =comp-msgrecord =comp-bbob
+
+@gt-nodes 03
+	0000 0000 00 00 01
+	0007 0000 01 01 01
+	000c 0000 02 01 00
+@gt-edges 02
+	00 00 01 00 04
+	01 00 02 00 01
+@gt-iips 00
+@gt-names "driver 00 "r1 00 "b 00
+@gt-data
+@t-in 01 02 00 07 00 04 03 61 62 00 01 02 00 09 00
+@t-any 0000

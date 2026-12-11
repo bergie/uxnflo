@@ -1,0 +1,90 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( msg-record-test.tal — the layer-0 library component: msg/Record.
+  Graph: the driver feeds r1's in port with three different payloads
+  (a num, a 3-byte blob, another num) — every packet is consumed and
+  one empty MsgPack map (the 1-byte fixmap(0) 0x80) is emitted.
+  Expected: b = 3 records; each is exactly 1 byte (0x80). )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/msgrecord.tal
+~test/tap.tal
+~test/fx/msg-record-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0004 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all three processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #03 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: the observer saw three records, each the 1-byte 0x80 map )
+	( pid 2's sb: +00 count, +01 the last len, +02 the last b0 )
+	#02 ;t-sb JSR2 LDA #03 EQU
+	#02 ;t-sb JSR2 INC2 LDA #01 EQU
+	#02 ;t-sb JSR2 INC2 INC2 LDA #80 EQU
+	AND AND
+	;t-msg-record tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-record "map 20 "3d 20 38 30 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-msg-record 00
+	01
+	56 0050
+
+~src/k-ram.tal
