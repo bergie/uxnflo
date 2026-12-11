@@ -1,13 +1,13 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( lib/fbp/streq.tal — the layer-0 exact string equality check, doc 3.
   MicroFlo math/StrEqual's interface: expected (latch, str), value
-  (trigger, str); match (bool), yes/no (bang) outs. On each value
-  trigger: match = latched AND lengths equal AND bytes equal — the
-  hasLatched gate: a trigger before any expected yields match 0. Strings are length-delimited raw bytes (SPEC
+  (trigger, str); match/yes/no (bool) outs. On each value trigger:
+  match = latched AND lengths equal AND bytes equal — the hasLatched
+  gate: a trigger before any expected yields match 0. Strings are length-delimited raw bytes (SPEC
   3.5, not validated; payloads <= 255 bytes, the kernel's IP cap). The
-  bang convention: yes/no carry a 1-byte boolean 01 — the receiver
-  cares that an IP arrived, not what's inside; only the match out
-  carries a meaningful payload. Unconnected outs drop their sends (SPEC
+  port annotation, NoFlo practice: yes/no carry a 1-byte boolean 01 —
+  the usual "just something" payload; consumers ignore it. Only the
+  match out carries a meaningful payload. Unconnected outs drop their sends (SPEC
   3.x FBP norm). Runs until both in-streams have ended (EOS), then
   closes all three outs with k-close and terminates. Open/close
   brackets are transparent and dropped. Contract violations freeze:

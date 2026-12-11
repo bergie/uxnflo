@@ -6,9 +6,9 @@
   pulse the value clears and count emits 0; on an inc pulse the value
   increments by the latched step — saturating at 0xffff, MicroFlo's
   satAdd (our arithmetic is unsigned 16-bit) — and count emits the new
-  value. The bang convention: reset/inc accept any data IP and ignore
-  its payload — the receiver cares that an IP arrived, not what's
-  inside. Unconnected outs drop their sends (SPEC 3.x FBP norm).
+  value. Bang in-port annotation: reset/inc eat the IP without looking
+  inside — the receiver cares that an IP arrived, not what's inside.
+  Unconnected outs drop their sends (SPEC 3.x FBP norm).
   Runs until all three in-streams have ended (EOS), then closes its
   out-port with k-close and terminates. Open/close brackets are
   transparent and dropped. Contract violations freeze: non-number

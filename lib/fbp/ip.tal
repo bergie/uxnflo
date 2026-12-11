@@ -1,22 +1,25 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( lib/fbp/ip.tal — IP construction helpers for uxnflo components.
-  Each helper creates, fills and sends one IP on the given port.
-  The length argument is a BYTE: payloads are at most 255 bytes.
+  Each helper creates, fills and sends one IP on the given port; the
+  length argument is a BYTE: payloads are at most 255 bytes.
   Try/park discipline, SPEC 3.9 stock-uxn revision: the helpers return
   done^ — 1 sent, 0 would-block. On a block the created slot byte is
   parked at sb+0x3fc, the port at sb+0x3fd, the conn at sb+0x3f0 and
   the resume id 2 at sb+0x3fa; the caller propagates the block to its
-  top level, where #02 POP2r JMP2r ends the activation with park code
-  2. The component entry calls ;pk-send-resume, which re-sends the
-  already-filled parked slot on the parked port and sets the
-  continuation marker at sb+0x3fb for the entry's dispatch.
-  An arena-full park ends the activation with park code 3 and resume
-  id 7; the entry re-runs the send flow from the current sb state.
+  top level (park code 2). The component entry calls ;pk-send-resume,
+  which re-sends the parked slot on the parked port and sets the
+  continuation marker at sb+0x3fb. An arena-full park ends the
+  activation with park code 3, resume id 7; the entry re-runs the send
+  flow from the current sb state.
 
-  Number convention, doc 3 the layer-0 library: a number is a fixed
-  2-byte big-endian payload sent with IP type 02 — see ip-num. )
+  Number convention, doc 3: a number is a fixed 2-byte big-endian
+  payload, IP type 02 — see ip-num. Port annotations, doc 3: "bang" is an IN-PORT annotation only (the component eats the IP
+  without looking inside); "any" is the relay annotation (payload
+  ignored, forwarded as-is) — neither is a wire type. To send "just
+  something" on an out-port, a 1-byte boolean 01 (ip-bool) is the usual
+  payload; consumers ignore it. )
 
-( label* len^ port^ -- done^ ; send an open bracket carrying the label )
+( label* len^ port^ -- done^ ; send an open bracket with the label )
 @ip-open ( label* len^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&o-ok
@@ -62,7 +65,7 @@
 		POP
 		pk-arena-park
 
-( src* len^ port^ -- done^ ; send a data IP carrying len bytes copied from src )
+( src* len^ port^ -- done^ ; send a data IP of len bytes from src )
 @ip-data ( src* len^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&d-ok
@@ -103,7 +106,7 @@
 		POP
 		pk-arena-park
 
-( port^ -- done^ ; send a close bracket with an empty label )
+( port^ -- done^ ; send a close bracket, empty label )
 @ip-close ( port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&c-ok
@@ -131,8 +134,7 @@
 		POP
 		pk-arena-park
 
-( src* port^ -- done^ ; send a 2-byte big-endian number IP:
-  len 2, kind 1, type 02 (int) — the library's number convention )
+( src* port^ -- done^ ; send a 2-byte big-endian number IP, type 02 )
 @ip-num ( src* port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&n-ok
@@ -172,10 +174,10 @@
 		POP
 		pk-arena-park
 
-( val^ port^ -- done^ ; send a 1-byte boolean IP: len 1, kind 1,
-  type 01 (bool) — the library's boolean convention, MicroFlo's
-  WireType::Bool. On an arena-full park the value is lost; the
-  component's resume flow re-derives it from its sb state )
+( val^ port^ -- done^ ; send a 1-byte boolean IP (type 01 — the
+  library's boolean convention). Also the "just something" pulse
+  payload. On an arena-full park the value is lost; the component's
+  resume flow re-derives it from its sb state )
 @ip-bool ( val^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&b-ok

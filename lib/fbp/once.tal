@@ -5,8 +5,8 @@
   when armed and disarms; a reset pulse re-arms. Unarmed triggers
   drop. The armed default is TRUE (MicroFlo's armed_ = true), so the
   first activation initialises it — the zeroed-RAM flag alone would
-  read false. The bang convention: the reset port accepts any data IP
-  and ignores its payload. Data of any type/length AND open/close
+  read false. Bang in-port annotation: the reset port eats the IP
+  without looking inside. Data of any type/length AND open/close
   brackets forward through. Unconnected outs drop their sends (SPEC
   3.x FBP norm).
   Runs until both in-streams have ended (EOS), then closes its
@@ -101,7 +101,7 @@
 
 	&reset-data
 		POP
-		( the bang convention: the payload is ignored )
+		( the bang in-port annotation: the payload is ignored )
 		.k-jt-drop LDZ2 JSR2
 		#01 #0000 ;pk-st JSR2
 		!&loop

@@ -6,8 +6,8 @@
   has flag, type, length and up to 255 payload bytes; the equality is
   type + length + byte-wise (MicroFlo compares Packets: type and
   payload). A reset pulse clears the last (the next in always
-  forwards). The bang convention: the reset port accepts any data IP
-  and ignores its payload. Any type/length AND brackets forward when
+  forwards). Bang in-port annotation: the reset port eats the IP
+  without looking inside. Any type/length AND brackets forward when
   new; unconnected outs drop their sends (SPEC 3.x FBP norm).
   Runs until both in-streams end (EOS), then closes its out-port.
   Contract violations freeze: unknown recv kinds.
@@ -96,7 +96,7 @@
 
 	&reset-data
 		POP
-		( the bang convention: the payload is ignored )
+		( the bang in-port annotation: the payload is ignored )
 		.k-jt-drop LDZ2 JSR2
 		#00 #0000 ;pk-st JSR2
 		!&loop

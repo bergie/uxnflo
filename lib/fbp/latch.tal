@@ -6,8 +6,8 @@
   release pulse emits a COPY of the latched value on out — kind 01
   with the latched type and payload preserved — so the latch keeps
   holding for the next release (MicroFlo's hasLatched semantics: no
-  send while nothing is latched). The bang convention: the release
-  port accepts any data IP and ignores its payload. Unconnected outs
+  send while nothing is latched). Bang in-port annotation: the release
+  port eats the IP without looking inside. Unconnected outs
   drop their sends (SPEC 3.x FBP norm).
   Runs until both in-streams have ended (EOS), then closes its
   out-port with k-close and terminates. Open/close brackets arriving
