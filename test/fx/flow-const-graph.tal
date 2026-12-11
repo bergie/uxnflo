@@ -1,0 +1,133 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( flow-const-graph.tal — the graph fixture for flow-const-test: the
+  test driver, the number observers, and the gt tables.
+  Graph: c1 (value IIP 0007) receives two trigger bangs — out emits
+  0007 0007 (the constant re-emits per trigger); c2 (nothing latched)
+  receives two trigger bangs — out stays empty (the hasLatched gate).
+  The out conns run at cap 1 so sends block mid-flow and park until
+  the observers drain. )
+
+( test driver: 2 out-ports, per-port counts in t-cnt; the records are
+  bangs (empty data IPs). State: +00 idx, +01 port. )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&loop
+		#0001 ;pk-ld JSR2
+		DUP #02 EQU ?&d-done
+		POP
+		#0000 ;pk-ld JSR2
+		#0001 ;pk-ld JSR2
+		#00 SWP ;t-cnt ADD2 LDA
+		SWP EQU ?&do-close
+		( a bang: an empty data IP, contents ignored )
+		;t-any #00
+		#0001 ;pk-ld JSR2
+		;ip-data JSR2
+		DUP ?&b-sent
+		POP
+		#02 JMP2r
+	&b-sent
+		POP
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&do-close
+		#0001 ;pk-ld JSR2
+		.k-jt-close LDZ2 JSR2
+		#0001 ;pk-ld JSR2 INC #0001 ;pk-st JSR2
+		#00 #0000 ;pk-st JSR2
+		!&loop
+	&d-done
+		POP
+		#00 JMP2r
+
+( number observer: records 2-byte int payloads into its state block
+  and terminates on EOS. State: +00 count, +01.. payload bytes )
+@comp-nbob ( -- )
+	#0010 ;pk-ld JSR2
+	DUP ?&ninit-done
+	POP
+	#01 #0010 ;pk-st JSR2
+	#00 #0000 ;pk-st JSR2
+	!&nloop
+	&ninit-done
+		POP
+	&nloop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&npark
+		DUP #02 EQU ?&ndone
+		POP
+		SWP
+		DUP #01 EQU ?&ndata
+		DUP #02 EQU ?&nbrk
+		DUP #03 EQU ?&nbrk
+		!k-freeze
+	&nbrk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&nloop
+	&npark
+		POP
+		pk-recv-park
+	&ndone
+		POP
+		#00 JMP2r
+	&ndata
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&nlen
+		!k-freeze
+	&nlen
+		( dst = sb + 1 + count*2 )
+		#0000 ;pk-ld JSR2
+		#00 SWP #0002 MUL2
+		.k-jt-state LDZ2 JSR2 INC2 ADD2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		#0000 ;pk-ld JSR2 #01 ADD #0000 ;pk-st JSR2
+		!&nloop
+
+@g-classes =comp-driver =comp-const =comp-nbob
+
+@gt-nodes 05
+	0000 0000 00 00 02
+	0007 0000 01 02 01
+	000c 0000 01 02 01
+	0011 0000 02 01 00
+	0014 0000 02 01 00
+@gt-edges 04
+	00 00 01 01 04
+	00 01 02 01 04
+	01 00 03 00 01
+	02 00 04 00 01
+@gt-iips 01
+	01 00 01 02 02 0000
+@gt-names "driver 00 "c1 00 "c2 00 "o1 00 "o2 00
+@gt-data 0007
+@t-cnt 02 02
+@t-any 00

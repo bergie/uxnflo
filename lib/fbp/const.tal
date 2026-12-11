@@ -1,0 +1,18 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/const.tal — the layer-0 constant source, doc 3. MicroFlo
+  flow/Const's interface: value (latch, any), trigger (bang); out
+  (any). Emits the latched value whenever trigger fires, nothing
+  while unlatched — MicroFlo's hasLatched gate. The bang convention:
+  the trigger port accepts any data IP and ignores its payload.
+  Unconnected outs drop their sends (SPEC 3.x FBP norm).
+  Runs until both in-streams have ended (EOS), then closes its
+  out-port with k-close and terminates.
+  Behaviorally this is flow/Latch: the same latched-value/emit-on-
+  trigger semantics with only the intent differing (a constant source
+  vs a hold cell). One Uxntal body serves both — this entry tail-jumps
+  to the Latch implementation, preserving the scheduler's dispatch
+  frame, so the park/resume discipline is shared verbatim. See
+  lib/fbp/latch.tal for the state-block layout and contract details. )
+
+@comp-const ( -- )
+	;comp-latch JMP2
