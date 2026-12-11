@@ -1,0 +1,120 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( flow-droprepeat-test.tal — the layer-0 library component:
+  flow/DropRepeat. Graph: dr1 receives 5/5/9/5 — 0005 forwards, the
+  repeat drops, 0009 forwards, 0005 forwards again (the last became
+  0009); dr2 receives 1/1/1 — only the first forwards; dr3 receives a
+  reset bang first then 2/2 — the reset clears the last, so 0002
+  forwards and the repeat drops. The out conns run at cap 1: sends
+  block mid-flow and park until the observers drain.
+  Expected: n1 = [0005, 0009, 0005]; n2 = [0001]; n3 = [0002];
+  the has-last flags: all 1 (a value was forwarded). )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/droprepeat.tal
+~test/tap.tal
+~test/fx/flow-droprepeat-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+( sb* i^ -- addr* ; pointer to the i-th recorded int payload )
+@t-at ( sb* i^ -- addr* )
+	#00 SWP DUP2 ADD2 ADD2 INC2
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0007 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all seven processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #07 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: n1 = 0005 0009 0005 — the second 0005 dropped, the last-0009
+	  then the fresh 0005 forwards )
+	#04 ;t-sb JSR2 LDA #03 EQU
+	#04 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0005 EQU2
+	#04 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0009 EQU2
+	#04 ;t-sb JSR2 #02 ;t-at JSR2 LDA2 #0005 EQU2
+	AND AND AND
+	;t-msg-n1 tap-ok
+	( 5: n2 = [0001] only — two repeats dropped )
+	#05 ;t-sb JSR2 LDA #01 EQU
+	#05 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0001 EQU2
+	AND
+	;t-msg-n2 tap-ok
+	( 6: n3 = [0002] — the reset cleared the last, then the repeat
+	  dropped )
+	#06 ;t-sb JSR2 LDA #01 EQU
+	#06 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0002 EQU2
+	AND
+	;t-msg-n3 tap-ok
+	( 7: the has-last flags are all 1 — a value was forwarded )
+	#01 ;t-sb JSR2 LDA #01 EQU
+	#02 ;t-sb JSR2 LDA #01 EQU
+	#03 ;t-sb JSR2 LDA #01 EQU
+	AND AND
+	;t-msg-has tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-n1 "dr1 20 "stream 00
+@t-msg-n2 "dr2 20 "first 00
+@t-msg-n3 "dr3 20 "reset 00
+@t-msg-has "has 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-flow-droprepeat 00
+	01
+	56 0050
+
+~src/k-ram.tal
