@@ -1,0 +1,125 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( math-count-test.tal — the layer-0 library component: math/Count.
+  Graph: c1 (step IIP 2) receives three inc bangs — count 0002 0004
+  0006; c2 (no step IIP — the default 1 is initialised on the first
+  activation) receives two incs — 0001 0002; c3 receives one reset
+  bang only — 0000. The count outs run at cap 1: sends block mid-flow
+  and park until the observers drain.
+  Expected: o1 = 0002 0004 0006; o2 = 0001 0002; o3 = 0000; c1's step
+  latch = 0002, c2's = 0001 (the initialized default), c1's final
+  value = 0006, c2's = 0002. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/count.tal
+~test/tap.tal
+~test/fx/math-count-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+( sb* i^ -- addr* ; pointer to the i-th recorded int payload )
+@t-at ( sb* i^ -- addr* )
+	#00 SWP DUP2 ADD2 ADD2 INC2
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0009 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all seven processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #07 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: c1's count stream = 0002 0004 0006 — step 2, three incs )
+	#04 ;t-sb JSR2 LDA #03 EQU
+	#04 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0002 EQU2
+	#04 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0004 EQU2
+	#04 ;t-sb JSR2 #02 ;t-at JSR2 LDA2 #0006 EQU2
+	AND AND AND
+	;t-msg-o1 tap-ok
+	( 5: c2's count stream = 0001 0002 — the default step 1 )
+	#05 ;t-sb JSR2 LDA #02 EQU
+	#05 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0001 EQU2
+	#05 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0002 EQU2
+	AND AND
+	;t-msg-o2 tap-ok
+	( 6: c3's count stream = 0000 — the reset emitted zero )
+	#06 ;t-sb JSR2 LDA #01 EQU
+	#06 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0000 EQU2
+	AND
+	;t-msg-o3 tap-ok
+	( 7-8: the step latches — c1 latched the IIP, c2 the default )
+	#01 ;t-sb JSR2 #0002 ADD2 LDA2 #0002 EQU2
+	;t-msg-step1 tap-ok
+	#02 ;t-sb JSR2 #0002 ADD2 LDA2 #0001 EQU2
+	;t-msg-step2 tap-ok
+	( 9: the final values )
+	#01 ;t-sb JSR2 LDA2 #0006 EQU2
+	#02 ;t-sb JSR2 LDA2 #0002 EQU2
+	AND
+	;t-msg-final tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-o1 "c1 20 "count 00
+@t-msg-o2 "c2 20 "count 00
+@t-msg-o3 "c3 20 "reset 00
+@t-msg-step1 "step 20 "iip 00
+@t-msg-step2 "step 20 "def 00
+@t-msg-final "final 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-math-count 00
+	01
+	56 0050
+
+~src/k-ram.tal

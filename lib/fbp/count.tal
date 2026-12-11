@@ -1,0 +1,186 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/count.tal — the layer-0 counter, doc 3. MicroFlo
+  math/Count's interface: reset (trigger, bang), step (latch, int,
+  DEFAULT 1 — not the zeroed-RAM 0, so the first activation
+  initialises it), inc (trigger, bang); count (int) out. On a reset
+  pulse the value clears and count emits 0; on an inc pulse the value
+  increments by the latched step — saturating at 0xffff, MicroFlo's
+  satAdd (our arithmetic is unsigned 16-bit) — and count emits the new
+  value. The bang convention: reset/inc accept any data IP and ignore
+  its payload — the receiver cares that an IP arrived, not what's
+  inside. Unconnected outs drop their sends (SPEC 3.x FBP norm).
+  Runs until all three in-streams have ended (EOS), then closes its
+  out-port with k-close and terminates. Open/close brackets are
+  transparent and dropped. Contract violations freeze: non-number
+  payloads on the step port (len != 2) and unknown recv kinds.
+  State block: +00/01 the value, +02/03 the step latch, +04 the init
+  flag (defaults stored on the first activation), +05 the
+  send-pending flag, +06 the poll mask. The sb tail from +0x3ec is
+  reserved for the kernel park cells — see lib/fbp/ip.tal and
+  src/k1/sb-util.tal. )
+
+@comp-count ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		#0004 ;pk-ld JSR2 ?&loop
+		( first activation: the step defaults to 1 )
+		#0003 ;pk-ld JSR2 #01 EQU ?&loop
+		#00 #0002 ;pk-st JSR2
+		#01 #0003 ;pk-st JSR2
+		#01 #0004 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&send
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#00 #0005 ;pk-st JSR2
+		!&loop
+
+	&loop
+		#0006 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-reset
+		DUP #01 EQU ?&p-step
+		POP
+		( the inc port )
+		#02 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-inc
+		POP
+		SWP
+		DUP #01 EQU ?&inc-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-reset
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-reset
+		POP
+		SWP
+		DUP #01 EQU ?&reset-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-step
+		POP
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-step
+		POP
+		SWP
+		DUP #01 EQU ?&step-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-reset
+		POP
+		#0006 ;pk-ld JSR2 #01 ORA #0006 ;pk-st JSR2
+		!&loop
+	&eos-step
+		POP
+		#0006 ;pk-ld JSR2 #02 ORA #0006 ;pk-st JSR2
+		!&loop
+	&eos-inc
+		POP
+		#0006 ;pk-ld JSR2 #04 ORA #0006 ;pk-st JSR2
+		!&loop
+
+	&reset-data
+		POP
+		.k-jt-drop LDZ2 JSR2
+		( value = 0 )
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		#01 #0005 ;pk-st JSR2
+		!&send
+	&step-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&step-len
+		!k-freeze
+	&step-len
+		.k-jt-state LDZ2 JSR2 INC2 INC2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&inc-data
+		POP
+		.k-jt-drop LDZ2 JSR2
+		;comp-satadd JSR2
+		#01 #0005 ;pk-st JSR2
+		!&send
+
+	( the send flow: one int per activation, parks between; the
+	  payload re-derives from the sb value )
+	&send
+		#0005 ;pk-ld JSR2
+		DUP #00 EQU ?&none
+		POP
+		.k-jt-state LDZ2 JSR2
+		#00
+		;ip-num JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&sent
+		POP
+		#00 #0005 ;pk-st JSR2
+		!&loop
+	&none
+		POP
+		!&loop
+
+( -- ; value_ = satAdd(value_, step): the sum saturates at 0xffff
+  when the step would overflow the 16-bit unsigned range )
+@comp-satadd ( -- )
+	( room = 0xffff - value ; saturate when step > room )
+	.k-jt-state LDZ2 JSR2 LDA2
+	#ffff SWP2 SUB2
+	.k-jt-state LDZ2 JSR2 #0002 ADD2 LDA2
+	LTH2 ?&sat
+	( value + step )
+	.k-jt-state LDZ2 JSR2 LDA2
+	.k-jt-state LDZ2 JSR2 #0002 ADD2 LDA2
+	ADD2
+	.k-jt-state LDZ2 JSR2
+	STA2
+	JMP2r
+	&sat
+	.k-jt-state LDZ2 JSR2
+	#ffff
+	STA2
+	JMP2r
