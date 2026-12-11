@@ -1,0 +1,189 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/mpread.tal — the MessagePack reader machine, doc 3.
+  mp/read verbatim from vendor/msgpack.tal (the reticulum project's
+  src/msgpack.tal; see lib/fbp/mpcore.tal for the adaptation note).
+  Set .mp/cp to the packed bytes, call mp/read — it returns a uniform
+  ( ptr* len* t^ ) triple and advances cp past the value header:
+    nil/bool  ptr=0            len=0          bool: t=1 false, t=2 true
+    int       ptr=&mp/num      len=1/2/4/8    raw big-endian value bytes
+    str/bin   ptr=content      len=bytes      cp still at the content
+    array/map ptr=0            len=count      cp at first element
+    float     ptr=&mp/num      len=4/8        raw big-endian bytes
+    ext       ptr=body         len=size       ext type via mp/etype
+  mp/skip (in mpcore.tal) advances past one complete value. )
+
+@mp/read ( -- ptr* len* t^ )
+	.mp/cp LDZ2 LDA
+	.mp/cp LDZ2 INC2 .mp/cp STZ2
+	DUP #80 LTH ?&mr-pfi
+	DUP #90 LTH ?&mr-pma
+	DUP #a0 LTH ?&mr-par
+	DUP #c0 LTH ?&mr-pfs
+	DUP #c4 EQU ?&mr-b8
+	DUP #c5 EQU ?&mr-b16
+	DUP #c6 EQU ?&mr-b32
+	DUP #ca EQU ?&mr-f32
+	DUP #cb EQU ?&mr-f64
+	DUP #cc EQU ?&mr-i1
+	DUP #cd EQU ?&mr-i2
+	DUP #ce EQU ?&mr-i4
+	DUP #cf EQU ?&mr-i8
+	DUP #d0 EQU ?&mr-i1
+	DUP #d1 EQU ?&mr-i2
+	DUP #d2 EQU ?&mr-i4
+	DUP #d3 EQU ?&mr-i8
+	DUP #d9 EQU ?&mr-s8
+	DUP #da EQU ?&mr-s16
+	DUP #db EQU ?&mr-s32
+	DUP #dc EQU ?&mr-a16
+	DUP #dd EQU ?&mr-a32
+	DUP #de EQU ?&mr-m16
+	DUP #df EQU ?&mr-m32
+	DUP #c7 EQU ?&mr-x8
+	DUP #c8 EQU ?&mr-x16
+	DUP #c9 EQU ?&mr-x32
+	DUP #d4 EQU ?&mr-x1
+	DUP #d5 EQU ?&mr-x2
+	DUP #d6 EQU ?&mr-x4
+	DUP #d7 EQU ?&mr-x8x
+	DUP #d8 EQU ?&mr-x16x
+	DUP #c3 EQU ?&mr-true
+	DUP #c2 EQU ?&mr-false
+	DUP #df GTH ?&mr-nfi
+	( c0 nil, c1 reserved -> nil )
+	POP #0000 #0000 #00
+	JMP2r
+	&mr-true
+		POP #0000 #0000 #02
+		JMP2r
+	&mr-false
+		POP #0000 #0000 #01
+		JMP2r
+	&mr-pfi
+		;mp/num #0007 ADD2 STA
+		#01 ;mp/intdone JSR2
+		JMP2r
+	&mr-nfi
+		;mp/num #0007 ADD2 STA
+		#01 ;mp/intdone JSR2
+		JMP2r
+	&mr-pma
+		#0f AND #00 SWP #0000 SWP2 #07
+		JMP2r
+	&mr-par
+		#0f AND #00 SWP #0000 SWP2 #06
+		JMP2r
+	&mr-pfs
+		#a0 SUB #00 SWP
+		;mp/strdone JSR2
+		#04
+		JMP2r
+	&mr-s8
+		POP
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		#00 SWP ;mp/strdone JSR2 #04
+		JMP2r
+	&mr-s16
+		POP ;mp/rd16 JSR2 ;mp/strdone JSR2 #04
+		JMP2r
+	&mr-s32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		;mp/strdone JSR2 #04
+		JMP2r
+	&mr-b8
+		POP
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		#00 SWP ;mp/strdone JSR2 #05
+		JMP2r
+	&mr-b16
+		POP ;mp/rd16 JSR2 ;mp/strdone JSR2 #05
+		JMP2r
+	&mr-b32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		;mp/strdone JSR2 #05
+		JMP2r
+	&mr-i1
+		POP #01 ;mp/rdn JSR2 #01 ;mp/intdone JSR2
+		JMP2r
+	&mr-i2
+		POP #02 ;mp/rdn JSR2 #02 ;mp/intdone JSR2
+		JMP2r
+	&mr-i4
+		POP #04 ;mp/rdn JSR2 #04 ;mp/intdone JSR2
+		JMP2r
+	&mr-i8
+		POP #08 ;mp/rdn JSR2 #08 ;mp/intdone JSR2
+		JMP2r
+	&mr-f32
+		POP #04 ;mp/rdn JSR2
+		;mp/num #0004 ADD2 #0004 #08
+		JMP2r
+	&mr-f64
+		POP #08 ;mp/rdn JSR2
+		;mp/num #0008 #08
+		JMP2r
+	&mr-a16
+		POP ;mp/rd16 JSR2 #0000 SWP2 #06
+		JMP2r
+	&mr-a32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		#0000 SWP2 #06
+		JMP2r
+	&mr-m16
+		POP ;mp/rd16 JSR2 #0000 SWP2 #07
+		JMP2r
+	&mr-m32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		#0000 SWP2 #07
+		JMP2r
+	&mr-x8
+		POP
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		#00 SWP STH2
+		!&mr-xbody
+	&mr-x16
+		POP ;mp/rd16 JSR2 STH2
+		!&mr-xbody
+	&mr-x32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		STH2
+	&mr-xbody
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		;mp/num #0007 ADD2 STA
+		.mp/cp LDZ2
+		STH2r
+		#09
+		JMP2r
+	&mr-x1
+		POP #01 !&mr-xfix
+	&mr-x2
+		POP #02 !&mr-xfix
+	&mr-x4
+		POP #04 !&mr-xfix
+	&mr-x8x
+		POP #08 !&mr-xfix
+	&mr-x16x
+		POP #10
+	&mr-xfix
+		STH2
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		;mp/num #0007 ADD2 STA
+		.mp/cp LDZ2
+		STH2r
+		#09
+		JMP2r

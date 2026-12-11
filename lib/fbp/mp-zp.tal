@@ -1,0 +1,14 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/mp-zp.tal — the MessagePack codec's zero-page cells, doc 3.
+  Included at the very top of the ROM, before any |0100 code — the
+  declarations reserve zero-page space; the code modules
+  (lib/fbp/mpcore.tal, mpread.tal, mpwrite.tal) contain no position
+  directives so they flow wherever included. The upstream reticulum
+  layout (mp/cp @ 0x4c, mp/op @ 0x4e) collides with the uxnflo kernel
+  (k-cpcb, k-scan); here the cells sit in the free range above the
+  kernel's block. The cells are shared zero page: a decode or encode
+  must complete within one activation, before any park — the ZP
+  ownership rule the msg components obey. )
+
+|0070 @mp/cp $2 ( reader cursor )
+|0072 @mp/op $2 ( writer cursor )

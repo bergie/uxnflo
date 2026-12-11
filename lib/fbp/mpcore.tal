@@ -1,0 +1,110 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/mpcore.tal — the MessagePack byte-level primitives, doc 3.
+  Adapted from vendor/msgpack.tal (the reticulum project's
+  src/msgpack.tal, no explicit license header; vendored pristine and
+  behavior-identical here) with one mechanical change: the zero-page
+  cells are remapped — the upstream declares mp/cp @ 0x4c and mp/op
+  @ 0x4e, which collide with the uxnflo kernel (k-cpcb, k-scan). Here
+  mp/cp lives at 0x70; mp/op is declared by lib/fbp/mpwrite.tal at
+  0x72. Spec: github.com/msgpack/msgpack/blob/master/spec.md
+
+  Ownership: the cursors and mp/num are shared zero-page cells — a
+  decode or encode must complete within one activation, before any
+  park (the ZP-ownership rule). The msg components obey this: recv,
+  decode, memcpy into the sb, send.
+
+  This module: the multi-byte reads, the read-result assembly,
+  mp/ival/mp/etype views over mp/num, and mp/skip (the recursive
+  container walker — it calls mp/read in lib/fbp/mpread.tal).
+  lib/fbp/mpread.tal holds mp/read itself; lib/fbp/mpwrite.tal the
+  encoders. )
+
+@mp/rd16 ( -- s* )
+	.mp/cp LDZ2 LDA2
+	.mp/cp LDZ2 #0002 ADD2 .mp/cp STZ2
+	JMP2r
+
+( read n bytes at cp into mp/num, right-aligned big-endian )
+( off counts up from 8-n; STA wants [val, addr] with addr on top )
+@mp/rdn ( n^ -- )
+	#00 SWP
+	#0008 SWP2 SUB2 STH2
+	&rd
+		.mp/cp LDZ2 LDA
+		STH2kr ;mp/num ADD2
+		STA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		STH2r
+		#0001 ADD2
+		DUP2 #0008 EQU2 ?&rddone
+		STH2
+		!&rd
+	&rddone
+	POP2
+	JMP2r
+
+( int return assembly: n^ value bytes already in num )
+@mp/intdone ( n^ -- ptr* len* t^ )
+	#00 SWP DUP2
+	#0008 SWP2 SUB2
+	;mp/num ADD2
+	SWP2
+	#03
+	JMP2r
+
+( str/bin body: len at cp, returns ptr/len and advances cp )
+@mp/strdone ( len* -- ptr* len* )
+	DUP2 STH2 STH2
+	.mp/cp LDZ2
+	.mp/cp LDZ2
+	STH2r ADD2
+	.mp/cp STZ2
+	STH2r
+	JMP2r
+
+@mp/ival ( -- v* )
+	;mp/num #0006 ADD2 LDA2
+	JMP2r
+
+( ext type byte of the last decoded ext value )
+@mp/etype ( -- n^ )
+	;mp/num #0007 ADD2 LDA
+	JMP2r
+
+@mp/skip ( -- )
+	;mp/read JSR2
+	DUP #04 LTH ?&sk-drop
+	DUP #08 EQU ?&sk-drop
+	DUP #08 GTH ?&sk-drop
+	DUP #06 EQU ?&sk-arr
+	DUP #07 EQU ?&sk-map
+	( str/bin: cp already past content — drop the triple )
+	&sk-drop
+		POP POP2 POP2
+		JMP2r
+	&sk-arr
+		POP
+		SWP2 POP2
+		&ska
+			;mp/skip JSR2
+			#0001 SUB2 DUP2 #0000 EQU2 ?&skad
+			!&ska
+		&skad
+		POP2
+		JMP2r
+	&sk-map
+		POP
+		SWP2 POP2
+		DUP2 ADD2
+		&skm
+			;mp/skip JSR2
+			#0001 SUB2 DUP2 #0000 EQU2 ?&skmd
+			!&skm
+		&skmd
+		POP2
+		JMP2r
+
+( --- writer --- )
+
+( decoded integer bytes, 8 wide, big-endian )
+@mp/num $8

@@ -1,0 +1,146 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/mpwrite.tal — the MessagePack encoders, doc 3.
+  Verbatim from vendor/msgpack.tal (the reticulum project's
+  src/msgpack.tal; see lib/fbp/mpcore.tal for the adaptation note).
+  Set .mp/op to the output cursor, call mp/enc-*, op ends past the
+  bytes. Minimal-width encodings per spec best practice. The cells
+  come from lib/fbp/mp-zp.tal (included at the ROM's top). )
+
+@mp/wput ( b^ -- )
+	.mp/op LDZ2 STA
+	.mp/op LDZ2 INC2 .mp/op STZ2
+	JMP2r
+
+@mp/wput2 ( s* -- )
+	.mp/op LDZ2 STA2
+	.mp/op LDZ2 #0002 ADD2 .mp/op STZ2
+	JMP2r
+
+( copy ptr/len bytes to the output cursor )
+@mp/wr ( ptr* len* -- )
+	STH2
+	&w
+		STH2r DUP2 #0000 EQU2 ?&wd
+		#0001 SUB2 STH2
+		LDAk ;mp/wput JSR2 INC2
+		!&w
+	&wd
+	POP2 POP2
+	JMP2r
+
+@mp/enc-nil ( -- )
+	#c0 ;mp/wput JSR2
+	JMP2r
+
+@mp/enc-false ( -- )
+	#c2 ;mp/wput JSR2
+	JMP2r
+
+@mp/enc-true ( -- )
+	#c3 ;mp/wput JSR2
+	JMP2r
+
+( float64: 0xcb + 8 raw big-endian bytes from ptr )
+@mp/enc-f64 ( ptr* -- )
+	STH2
+	#cb ;mp/wput JSR2
+	STH2r #0008 ;mp/wr JSR2
+	JMP2r
+
+( signed 16-bit, minimal encoding )
+@mp/enc-int ( n* -- )
+	DUP2 #8000 AND2 #0000 EQU2 ?&ei-p
+	( negative: -32..-1 fixint, -128..-33 int8 )
+	DUP2 #ffe0 AND2 #ffe0 EQU2 ?&ei-nf
+	#d0 ;mp/wput JSR2
+	#00ff AND2 NIP ;mp/wput JSR2
+	JMP2r
+	&ei-nf
+		#00ff AND2 NIP ;mp/wput JSR2
+		JMP2r
+	&ei-p
+		DUP2 #007f GTH2 ?&ei-p2
+		#00ff AND2 NIP ;mp/wput JSR2
+		JMP2r
+	&ei-p2
+		DUP2 #00ff GTH2 ?&ei-p3
+		#cc ;mp/wput JSR2
+		#00ff AND2 NIP ;mp/wput JSR2
+		JMP2r
+	&ei-p3
+		#cd ;mp/wput JSR2
+		DUP2 ;mp/wput2 JSR2
+		POP2
+		JMP2r
+
+( signed 32-bit as hi/lo shorts; positive values use the uint32 format )
+@mp/enc-int32 ( hi* lo* -- )
+	OVR2 #8000 AND2 #0000 EQU2 ?&ei32-u
+	#d2 !&ei32-go
+	&ei32-u
+	#ce
+	&ei32-go
+	;mp/wput JSR2
+	SWP2 DUP2 ;mp/wput2 JSR2
+	POP2
+	;mp/wput2 JSR2
+	JMP2r
+
+( unsigned 32-bit )
+@mp/enc-uint32 ( hi* lo* -- )
+	#ce ;mp/wput JSR2
+	SWP2 DUP2 ;mp/wput2 JSR2
+	POP2
+	;mp/wput2 JSR2
+	JMP2r
+
+@mp/enc-str ( ptr* len* -- )
+	DUP2 #0020 LTH2 ?&es-f
+	DUP2 #0100 LTH2 ?&es-8
+	#da ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	!&es-wr
+	&es-8
+		#d9 ;mp/wput JSR2
+		DUP2 #00ff AND2 NIP ;mp/wput JSR2
+		!&es-wr
+	&es-f
+		DUP2 #00ff AND2 NIP #a0 ORA ;mp/wput JSR2
+	&es-wr
+		;mp/wr JSR2
+	JMP2r
+
+@mp/enc-bin ( ptr* len* -- )
+	DUP2 #0100 LTH2 ?&eb-8
+	( bin16; lengths ≥ 0x10000 are unreachable within a 64K address space )
+	#c5 ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	!&eb-wr
+	&eb-8
+		#c4 ;mp/wput JSR2
+		DUP2 #00ff AND2 NIP ;mp/wput JSR2
+	&eb-wr
+		;mp/wr JSR2
+	JMP2r
+
+@mp/enc-array ( n* -- )
+	DUP2 #0010 LTH2 ?&ea-f
+	#dc ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	POP2
+	JMP2r
+	&ea-f
+		#00ff AND2 NIP #90 ORA ;mp/wput JSR2
+		JMP2r
+
+@mp/enc-map ( n* -- )
+	DUP2 #0010 LTH2 ?&em-f
+	#de ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	POP2
+	JMP2r
+	&em-f
+		#00ff AND2 NIP #80 ORA ;mp/wput JSR2
+		JMP2r
+
+( decoded integer bytes, 8 wide, big-endian )

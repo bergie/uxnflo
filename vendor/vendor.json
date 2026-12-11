@@ -80,5 +80,14 @@
   "sha256": "ab5f1617f0d4f3015d1990a547128c80e116007d69b4860808e4b6b6361d3c31",
   "vendored-sha256": "bd83c1cb813f5bedd0651fedf50c2aeb6adb62ca57ff5989cb52c020098b7074",
   "justification": "The headless Uxn test harness (assembler, VM, TAP runner) used by scripts/run-tests.mjs. Vendored from the sibling checkout; the 0.7.0 update records the stock 79K System/wst|rst port-view semantics (frozen DEI reads, rewind DEO writes the port view) \u2014 the reference VM for the stock-semantics kernel work. Upstream drift vs the recorded sha256 is flagged by vendor-check; re-vendoring is a maintainer decision."
+ },
+ {
+  "name": "msgpack",
+  "version": "reticulum uxn port (no explicit version; vendored 2026-12-11)",
+  "license": "none declared (companion project, same author)",
+  "path": "vendor/msgpack.tal",
+  "source": "../uxn/reticulum/src/msgpack.tal",
+  "sha256": "497d84c0c14473366cf9a7a783862ea75cdf7c547f3bc486bb7109a85a32cbdf",
+  "justification": "The MessagePack encoder/decoder for the msg component group (doc 3 msg batch). Vendored pristine from the reticulum uxn port; the lib adaptation (lib/fbp/mpcore/mpread/mpwrite.tal) remaps the zero-page cells (0x4c/0x4e collide with the uxnflo kernel) and splits for the module size limit, behavior-identical (verified against the vendored suite's vectors). No explicit license in the upstream repo; companion-project provenance."
  }
 ]

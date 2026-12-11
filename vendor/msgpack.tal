@@ -1,0 +1,422 @@
+( msgpack.tal — MessagePack encoder/decoder for Uxntal )
+( Spec: github.com/msgpack/msgpack/blob/master/spec.md )
+( Standalone: depends only on zp.tal. )
+( Reader: set .mp/cp to the packed bytes, call mp/read — it returns a
+  uniform ( ptr* len* t^ ) triple and advances cp past the value header:
+    nil/bool  ptr=0            len=0          bool: t=1 false, t=2 true
+    int       ptr=&mp/num      len=1/2/4/8    raw big-endian value bytes
+    str/bin   ptr=content      len=bytes      cp still at the content
+    array/map ptr=0            len=count      cp at first element
+    float     ptr=&mp/num      len=4/8        raw big-endian bytes
+    ext       ptr=body         len=size       ext type via mp/etype
+  mp/skip advances cp past one complete value, nested containers included. )
+( Writer: set .mp/op to the output cursor, call mp/enc-*, op ends past
+  the bytes. Minimal-width encodings per spec best practice. )
+( Ints: mp/ival is the 16-bit view; wider values read from mp/num. uint*/int* both decode as t=int raw bytes, sign interpretation is the caller's. )
+( zp: mp/cp 0x4c, mp/op 0x4e — declared in zp.tal, free range )
+
+
+( multi-byte reads: 16-bit BE from the cursor )
+@mp/rd16 ( -- s* )
+	.mp/cp LDZ2 LDA2
+	.mp/cp LDZ2 #0002 ADD2 .mp/cp STZ2
+	JMP2r
+
+( read n bytes at cp into mp/num, right-aligned big-endian )
+( off counts up from 8-n; STA wants [val, addr] with addr on top )
+@mp/rdn ( n^ -- )
+	#00 SWP
+	#0008 SWP2 SUB2 STH2
+	&rd
+		.mp/cp LDZ2 LDA
+		STH2kr ;mp/num ADD2
+		STA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		STH2r
+		#0001 ADD2
+		DUP2 #0008 EQU2 ?&rddone
+		STH2
+		!&rd
+	&rddone
+	POP2
+	JMP2r
+
+( int return assembly: n^ value bytes already in num )
+@mp/intdone ( n^ -- ptr* len* t^ )
+	#00 SWP DUP2
+	#0008 SWP2 SUB2
+	;mp/num ADD2
+	SWP2
+	#03
+	JMP2r
+
+( str/bin body: len at cp, returns ptr/len and advances cp )
+@mp/strdone ( len* -- ptr* len* )
+	DUP2 STH2 STH2
+	.mp/cp LDZ2
+	.mp/cp LDZ2
+	STH2r ADD2
+	.mp/cp STZ2
+	STH2r
+	JMP2r
+
+@mp/read ( -- ptr* len* t^ )
+	.mp/cp LDZ2 LDA
+	.mp/cp LDZ2 INC2 .mp/cp STZ2
+	DUP #80 LTH ?&mr-pfi
+	DUP #90 LTH ?&mr-pma
+	DUP #a0 LTH ?&mr-par
+	DUP #c0 LTH ?&mr-pfs
+	DUP #c4 EQU ?&mr-b8
+	DUP #c5 EQU ?&mr-b16
+	DUP #c6 EQU ?&mr-b32
+	DUP #ca EQU ?&mr-f32
+	DUP #cb EQU ?&mr-f64
+	DUP #cc EQU ?&mr-i1
+	DUP #cd EQU ?&mr-i2
+	DUP #ce EQU ?&mr-i4
+	DUP #cf EQU ?&mr-i8
+	DUP #d0 EQU ?&mr-i1
+	DUP #d1 EQU ?&mr-i2
+	DUP #d2 EQU ?&mr-i4
+	DUP #d3 EQU ?&mr-i8
+	DUP #d9 EQU ?&mr-s8
+	DUP #da EQU ?&mr-s16
+	DUP #db EQU ?&mr-s32
+	DUP #dc EQU ?&mr-a16
+	DUP #dd EQU ?&mr-a32
+	DUP #de EQU ?&mr-m16
+	DUP #df EQU ?&mr-m32
+	DUP #c7 EQU ?&mr-x8
+	DUP #c8 EQU ?&mr-x16
+	DUP #c9 EQU ?&mr-x32
+	DUP #d4 EQU ?&mr-x1
+	DUP #d5 EQU ?&mr-x2
+	DUP #d6 EQU ?&mr-x4
+	DUP #d7 EQU ?&mr-x8x
+	DUP #d8 EQU ?&mr-x16x
+	DUP #c3 EQU ?&mr-true
+	DUP #c2 EQU ?&mr-false
+	DUP #df GTH ?&mr-nfi
+	( c0 nil, c1 reserved -> nil )
+	POP #0000 #0000 #00
+	JMP2r
+	&mr-true
+		POP #0000 #0000 #02
+		JMP2r
+	&mr-false
+		POP #0000 #0000 #01
+		JMP2r
+	&mr-pfi
+		;mp/num #0007 ADD2 STA
+		#01 ;mp/intdone JSR2
+		JMP2r
+	&mr-nfi
+		;mp/num #0007 ADD2 STA
+		#01 ;mp/intdone JSR2
+		JMP2r
+	&mr-pma
+		#0f AND #00 SWP #0000 SWP2 #07
+		JMP2r
+	&mr-par
+		#0f AND #00 SWP #0000 SWP2 #06
+		JMP2r
+	&mr-pfs
+		#a0 SUB #00 SWP
+		;mp/strdone JSR2
+		#04
+		JMP2r
+	&mr-s8
+		POP
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		#00 SWP ;mp/strdone JSR2 #04
+		JMP2r
+	&mr-s16
+		POP ;mp/rd16 JSR2 ;mp/strdone JSR2 #04
+		JMP2r
+	&mr-s32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		;mp/strdone JSR2 #04
+		JMP2r
+	&mr-b8
+		POP
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		#00 SWP ;mp/strdone JSR2 #05
+		JMP2r
+	&mr-b16
+		POP ;mp/rd16 JSR2 ;mp/strdone JSR2 #05
+		JMP2r
+	&mr-b32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		;mp/strdone JSR2 #05
+		JMP2r
+	&mr-i1
+		POP #01 ;mp/rdn JSR2 #01 ;mp/intdone JSR2
+		JMP2r
+	&mr-i2
+		POP #02 ;mp/rdn JSR2 #02 ;mp/intdone JSR2
+		JMP2r
+	&mr-i4
+		POP #04 ;mp/rdn JSR2 #04 ;mp/intdone JSR2
+		JMP2r
+	&mr-i8
+		POP #08 ;mp/rdn JSR2 #08 ;mp/intdone JSR2
+		JMP2r
+	&mr-f32
+		POP #04 ;mp/rdn JSR2
+		;mp/num #0004 ADD2 #0004 #08
+		JMP2r
+	&mr-f64
+		POP #08 ;mp/rdn JSR2
+		;mp/num #0008 #08
+		JMP2r
+	&mr-a16
+		POP ;mp/rd16 JSR2 #0000 SWP2 #06
+		JMP2r
+	&mr-a32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		#0000 SWP2 #06
+		JMP2r
+	&mr-m16
+		POP ;mp/rd16 JSR2 #0000 SWP2 #07
+		JMP2r
+	&mr-m32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		#0000 SWP2 #07
+		JMP2r
+	&mr-x8
+		POP
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		#00 SWP STH2
+		!&mr-xbody
+	&mr-x16
+		POP ;mp/rd16 JSR2 STH2
+		!&mr-xbody
+	&mr-x32
+		POP
+		.mp/cp LDZ2 #0004 ADD2 .mp/cp STZ2
+		.mp/cp LDZ2 #0002 SUB2 LDA2
+		STH2
+	&mr-xbody
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		;mp/num #0007 ADD2 STA
+		.mp/cp LDZ2
+		STH2r
+		#09
+		JMP2r
+	&mr-x1
+		POP #01 !&mr-xfix
+	&mr-x2
+		POP #02 !&mr-xfix
+	&mr-x4
+		POP #04 !&mr-xfix
+	&mr-x8x
+		POP #08 !&mr-xfix
+	&mr-x16x
+		POP #10
+	&mr-xfix
+		STH2
+		.mp/cp LDZ2 LDA
+		.mp/cp LDZ2 INC2 .mp/cp STZ2
+		;mp/num #0007 ADD2 STA
+		.mp/cp LDZ2
+		STH2r
+		#09
+		JMP2r
+
+( 16-bit view of the last decoded int )
+@mp/ival ( -- v* )
+	;mp/num #0006 ADD2 LDA2
+	JMP2r
+
+( ext type byte of the last decoded ext value )
+@mp/etype ( -- n^ )
+	;mp/num #0007 ADD2 LDA
+	JMP2r
+
+@mp/skip ( -- )
+	;mp/read JSR2
+	DUP #04 LTH ?&sk-drop
+	DUP #08 EQU ?&sk-drop
+	DUP #08 GTH ?&sk-drop
+	DUP #06 EQU ?&sk-arr
+	DUP #07 EQU ?&sk-map
+	( str/bin: cp already past content — drop the triple )
+	&sk-drop
+		POP POP2 POP2
+		JMP2r
+	&sk-arr
+		POP
+		SWP2 POP2
+		&ska
+			;mp/skip JSR2
+			#0001 SUB2 DUP2 #0000 EQU2 ?&skad
+			!&ska
+		&skad
+		POP2
+		JMP2r
+	&sk-map
+		POP
+		SWP2 POP2
+		DUP2 ADD2
+		&skm
+			;mp/skip JSR2
+			#0001 SUB2 DUP2 #0000 EQU2 ?&skmd
+			!&skm
+		&skmd
+		POP2
+		JMP2r
+
+( --- writer --- )
+
+@mp/wput ( b^ -- )
+	.mp/op LDZ2 STA
+	.mp/op LDZ2 INC2 .mp/op STZ2
+	JMP2r
+
+@mp/wput2 ( s* -- )
+	.mp/op LDZ2 STA2
+	.mp/op LDZ2 #0002 ADD2 .mp/op STZ2
+	JMP2r
+
+( copy ptr/len bytes to the output cursor )
+@mp/wr ( ptr* len* -- )
+	STH2
+	&w
+		STH2r DUP2 #0000 EQU2 ?&wd
+		#0001 SUB2 STH2
+		LDAk ;mp/wput JSR2 INC2
+		!&w
+	&wd
+	POP2 POP2
+	JMP2r
+
+@mp/enc-nil ( -- )
+	#c0 ;mp/wput JSR2
+	JMP2r
+
+@mp/enc-false ( -- )
+	#c2 ;mp/wput JSR2
+	JMP2r
+
+@mp/enc-true ( -- )
+	#c3 ;mp/wput JSR2
+	JMP2r
+
+( float64: 0xcb + 8 raw big-endian bytes from ptr )
+@mp/enc-f64 ( ptr* -- )
+	STH2
+	#cb ;mp/wput JSR2
+	STH2r #0008 ;mp/wr JSR2
+	JMP2r
+
+( signed 16-bit, minimal encoding )
+@mp/enc-int ( n* -- )
+	DUP2 #8000 AND2 #0000 EQU2 ?&ei-p
+	( negative: -32..-1 fixint, -128..-33 int8 )
+	DUP2 #ffe0 AND2 #ffe0 EQU2 ?&ei-nf
+	#d0 ;mp/wput JSR2
+	#00ff AND2 NIP ;mp/wput JSR2
+	JMP2r
+	&ei-nf
+		#00ff AND2 NIP ;mp/wput JSR2
+		JMP2r
+	&ei-p
+		DUP2 #007f GTH2 ?&ei-p2
+		#00ff AND2 NIP ;mp/wput JSR2
+		JMP2r
+	&ei-p2
+		DUP2 #00ff GTH2 ?&ei-p3
+		#cc ;mp/wput JSR2
+		#00ff AND2 NIP ;mp/wput JSR2
+		JMP2r
+	&ei-p3
+		#cd ;mp/wput JSR2
+		DUP2 ;mp/wput2 JSR2
+		POP2
+		JMP2r
+
+( signed 32-bit as hi/lo shorts; positive values use the uint32 format )
+@mp/enc-int32 ( hi* lo* -- )
+	OVR2 #8000 AND2 #0000 EQU2 ?&ei32-u
+	#d2 !&ei32-go
+	&ei32-u
+	#ce
+	&ei32-go
+	;mp/wput JSR2
+	SWP2 DUP2 ;mp/wput2 JSR2
+	POP2
+	;mp/wput2 JSR2
+	JMP2r
+
+( unsigned 32-bit )
+@mp/enc-uint32 ( hi* lo* -- )
+	#ce ;mp/wput JSR2
+	SWP2 DUP2 ;mp/wput2 JSR2
+	POP2
+	;mp/wput2 JSR2
+	JMP2r
+
+@mp/enc-str ( ptr* len* -- )
+	DUP2 #0020 LTH2 ?&es-f
+	DUP2 #0100 LTH2 ?&es-8
+	#da ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	!&es-wr
+	&es-8
+		#d9 ;mp/wput JSR2
+		DUP2 #00ff AND2 NIP ;mp/wput JSR2
+		!&es-wr
+	&es-f
+		DUP2 #00ff AND2 NIP #a0 ORA ;mp/wput JSR2
+	&es-wr
+		;mp/wr JSR2
+	JMP2r
+
+@mp/enc-bin ( ptr* len* -- )
+	DUP2 #0100 LTH2 ?&eb-8
+	( bin16; lengths ≥ 0x10000 are unreachable within a 64K address space )
+	#c5 ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	!&eb-wr
+	&eb-8
+		#c4 ;mp/wput JSR2
+		DUP2 #00ff AND2 NIP ;mp/wput JSR2
+	&eb-wr
+		;mp/wr JSR2
+	JMP2r
+
+@mp/enc-array ( n* -- )
+	DUP2 #0010 LTH2 ?&ea-f
+	#dc ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	POP2
+	JMP2r
+	&ea-f
+		#00ff AND2 NIP #90 ORA ;mp/wput JSR2
+		JMP2r
+
+@mp/enc-map ( n* -- )
+	DUP2 #0010 LTH2 ?&em-f
+	#de ;mp/wput JSR2
+	DUP2 ;mp/wput2 JSR2
+	POP2
+	JMP2r
+	&em-f
+		#00ff AND2 NIP #80 ORA ;mp/wput JSR2
+		JMP2r
+
+( decoded integer bytes, 8 wide, big-endian )
+@mp/num $8
