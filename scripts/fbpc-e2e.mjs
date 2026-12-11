@@ -37,6 +37,14 @@ const step = (name, ok, extra) => {
   if (!ok) fail = 1;
 };
 
+// stock smoke: resolve a stock uxncli — $UXNCLI, then PATH, then the
+// sibling checkout. Without one the stock steps are skipped (the ROMs
+// must still run on stock; a skipped gate is visible, not silent)
+const stockCli = process.env.UXNCLI
+  || (() => { try { return execFileSync('sh', ['-c', 'command -v uxncli']).toString().trim(); } catch { return ''; } })()
+  || (fs.existsSync(path.join(root, '../uxncli/bin/uxncli')) ? path.join(root, '../uxncli/bin/uxncli') : null);
+if (!stockCli) console.log('stock smoke: SKIPPED — no uxncli found (set UXNCLI or provide ../uxncli)');
+
 // ---- fixtures ----------------------------------------------------------
 // A fixture: the .fbp source, the component implementations it needs
 // (class label -> [source file, block label]), and checks run against the
@@ -242,14 +250,18 @@ for (const fx of fixtures) {
   // phase 4: stock smoke — the same linked source, drifblim-assembled, run
   // on stock uxncli to quiescence without a fault
   {
+    if (!stockCli) {
+      console.log(`${fx.name} stock: SKIPPED (no stock uxncli found)`);
+      continue;
+    }
     const rom = path.join(root, `build/fbpc/${fx.name}-main.rom`);
     try {
-      execFileSync(path.join(root, '../uxncli/bin/uxncli'),
+      execFileSync(stockCli,
         [path.join(root, 'toolchain/drifblim.rom'), path.relative(root, mainTal), path.relative(root, rom)],
         { cwd: root, stdio: 'pipe', timeout: 60000 });
-      execFileSync(path.join(root, '../uxncli/bin/uxncli'), [rom],
+      execFileSync(stockCli, [rom],
         { cwd: root, stdio: 'pipe', input: '', timeout: 60000 });
-      step(`${fx.name} stock`, true, 'quiesced on stock uxncli');
+      step(`${fx.name} stock`, true, `quiesced on ${path.relative(root, stockCli)}`);
     } catch (e) {
       step(`${fx.name} stock`, false, String(e.stderr || e.message).slice(0, 120));
     }
