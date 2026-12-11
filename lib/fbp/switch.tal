@@ -1,0 +1,145 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/switch.tal — the layer-0 if/else router, doc 3. MicroFlo
+  flow/Switch's interface: select (latch, bool, default false from
+  zeroed RAM), in (trigger, any); trueOut/falseOut (any). On each in
+  trigger the IP is forwarded verbatim to trueOut when select is true,
+  to falseOut otherwise — data of any type/length AND open/close
+  brackets (the router sits transparently inside substreams). The
+  select latch follows the library bool convention: a 1-byte payload
+  (len != 1 freezes). Unconnected outs drop their sends (SPEC 3.x FBP
+  norm).
+  Runs until both in-streams have ended (EOS), then closes both outs
+  with k-close and terminates. Contract violations freeze:
+  non-boolean payloads on the select port (len != 1), unknown recv
+  kinds on the in port.
+  State block: +00 the select flag, +01 the poll mask. The parked
+  forward keeps the arena slot: the kernel-owned resume path (sb+3fc
+  slot, sb+3fd port) re-sends it unchanged on wake. The sb tail from
+  +0x3ec is reserved for the kernel park cells — see lib/fbp/ip.tal
+  and src/k1/sb-util.tal. )
+
+@comp-switch ( -- )
+	( retry a parked forward first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the select flag defaults to 0 from zeroed RAM — falseOut )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the parked slot retries as-is )
+		!&fwd
+	&cont
+		POP
+		( the parked forward completed: clear the marker, loop )
+		#00 #03fb ;pk-st JSR2
+		!&loop
+
+	&loop
+		( the mask skips ports whose stream has ended )
+		#0001 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-sel
+		POP
+		( the in port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-in
+		POP
+		SWP
+		DUP #01 EQU ?&in-data
+		DUP #02 EQU ?&fwd-dec
+		DUP #03 EQU ?&fwd-dec
+		!k-freeze
+	&p-sel
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-sel
+		POP
+		SWP
+		DUP #01 EQU ?&sel-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		( brackets on the select port are transparent: drop )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-sel
+		POP
+		#0001 ;pk-ld JSR2 #01 ORA #0001 ;pk-st JSR2
+		!&loop
+	&eos-in
+		POP
+		#0001 ;pk-ld JSR2 #02 ORA #0001 ;pk-st JSR2
+		!&loop
+
+	&sel-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#01 EQU ?&slen
+		!k-freeze
+	&slen
+		LDA
+		#0000 ;pk-st JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&in-data
+		POP
+		!&route
+	&fwd-dec
+		POP
+	&route
+		( [ip] — pick the out port from the select flag, then forward )
+		.k-jt-state LDZ2 JSR2 LDA
+		?&fwd
+		( false: port 1 )
+		#01 #03fd ;pk-st JSR2
+		!&fwd-go
+	&fwd
+		( true: port 0 )
+		#00 #03fd ;pk-st JSR2
+	&fwd-go
+		( the ip is on the stack; park it with the chosen port, then try )
+		#03fc ;pk-st JSR2
+		#03fc ;pk-ld JSR2
+		#03fd ;pk-ld JSR2
+		.k-jt-send LDZ2 JSR2
+		DUP ?&sent
+		POP
+		pk-park-send
+		#02
+		JMP2r
+	&sent
+		POP
+		( the send went through: clear the park markers )
+		#00 #03fc ;pk-st JSR2
+		#00 #03fd ;pk-st JSR2
+		#00 #03fa ;pk-st JSR2
+		!&loop

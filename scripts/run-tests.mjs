@@ -41,6 +41,7 @@ const suites = [
   ['test/flow-gate-test.tal', null],
   ['test/flow-latch-test.tal', null],
   ['test/flow-const-test.tal', null],
+  ['test/flow-switch-test.tal', null],
   ['test/not-test.tal', null],
   ['test/and-test.tal', null],
   ['test/or-test.tal', null],

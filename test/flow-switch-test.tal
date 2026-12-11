@@ -1,0 +1,125 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( flow-switch-test.tal — the layer-0 library component: flow/Switch.
+  Graph: s1 (select IIP 1) receives nums 1/2 — trueOut gets 0001 0002;
+  s2 (select IIP 0) receives nums 3/4 — falseOut gets 0003 0004; s3
+  (no select IIP — the default 0) receives num 5 — falseOut gets 0005.
+  The out conns run at cap 1: sends block mid-flow and park until the
+  observers drain.
+  Expected: o1 = 0001 0002, o2 empty, o3 empty, o4 = 0003 0004,
+  o5 = 0005; the select latches match the IIPs / the default. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/switch.tal
+~test/tap.tal
+~test/fx/flow-switch-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+( sb* i^ -- addr* ; pointer to the i-th recorded int payload )
+@t-at ( sb* i^ -- addr* )
+	#00 SWP DUP2 ADD2 ADD2 INC2
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0009 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all nine processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #09 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: o1 saw s1's trueOut stream 0001 0002 )
+	#04 ;t-sb JSR2 LDA #02 EQU
+	#04 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0001 EQU2
+	#04 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0002 EQU2
+	AND AND
+	;t-msg-o1 tap-ok
+	( 5: o2 is empty — s1's falseOut saw nothing )
+	#05 ;t-sb JSR2 LDA #00 EQU
+	;t-msg-o2 tap-ok
+	( 6: o3 is empty — s2's trueOut saw nothing )
+	#06 ;t-sb JSR2 LDA #00 EQU
+	;t-msg-o3 tap-ok
+	( 7: o4 saw s2's falseOut stream 0003 0004 )
+	#07 ;t-sb JSR2 LDA #02 EQU
+	#07 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0003 EQU2
+	#07 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0004 EQU2
+	AND AND
+	;t-msg-o4 tap-ok
+	( 8: o5 saw s3's default-routed value 0005 )
+	#08 ;t-sb JSR2 LDA #01 EQU
+	#08 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0005 EQU2
+	AND
+	;t-msg-o5 tap-ok
+	( 9: the select latches: s1=1, s2=0, s3=0 (the default) )
+	#01 ;t-sb JSR2 LDA #01 EQU
+	#02 ;t-sb JSR2 LDA #00 EQU
+	#03 ;t-sb JSR2 LDA #00 EQU
+	AND AND
+	;t-msg-sel tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-o1 "s1 20 "true 00
+@t-msg-o2 "s1 20 "false 00
+@t-msg-o3 "s2 20 "true 00
+@t-msg-o4 "s2 20 "false 00
+@t-msg-o5 "s3 20 "default 00
+@t-msg-sel "select 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-flow-switch 00
+	01
+	56 0050
+
+~src/k-ram.tal
