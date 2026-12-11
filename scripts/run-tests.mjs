@@ -34,6 +34,7 @@ const suites = [
   ['test/math-mul-test.tal', null],
   ['test/math-div-test.tal', null],
   ['test/math-compare-test.tal', null],
+  ['test/math-inrange-test.tal', null],
   ['test/not-test.tal', null],
   ['test/and-test.tal', null],
   ['test/or-test.tal', null],

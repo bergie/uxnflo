@@ -1,0 +1,207 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/inrange.tal — the layer-0 inclusive bounds check, doc 3.
+  MicroFlo math/InRange's interface: min (latch, int, default 0), max
+  (latch, int, default 0), value (trigger, int); inside/outside (bool)
+  outs. On each value trigger both out-ports receive a boolean —
+  inside = min <= value && value <= max, outside its negation — so a
+  wired outcome port sees 0s and 1s and unconnected outs drop their
+  sends (SPEC 3.x FBP norm). Comparisons are unsigned 16-bit — Uxn
+  GTH2/LTH2 semantics; the datasheet must state this (MicroFlo uses
+  signed Int32). The latch defaults come from zeroed RAM.
+  Runs until all three in-streams have ended (EOS), then closes both
+  outs with k-close and terminates. Open/close brackets are
+  transparent and dropped. Contract violations freeze: non-number
+  payloads (len != 2) and unknown recv kinds.
+  State block: +00/01 the min latch, +02/03 the max latch, +04/05 the
+  value being routed (survives send parks — the sends re-derive their
+  booleans from it), +06 the send index (0 inside, 1 outside pending;
+  2 none), +07 the poll mask. The sb tail from +0x3ec is reserved for
+  the kernel park cells — see lib/fbp/ip.tal and src/k1/sb-util.tal. )
+
+@comp-inrange ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the latches default to 0 from zeroed RAM — no init stores )
+		!&loop
+	&resend
+		POP
+		( clear the resume id: the retry succeeds or re-parks fresh )
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the send index still names the pending bool )
+		!&send
+	&cont
+		POP
+		( the parked bool send completed: clear the marker, advance )
+		#00 #03fb ;pk-st JSR2
+		#0006 ;pk-ld JSR2 INC #0006 ;pk-st JSR2
+		!&send
+
+	&loop
+		( poll with nothing but the mask on the stack: SPEC 3.9 plus
+		  the k-poll stack-image contract; the mask skips ports whose
+		  stream has ended )
+		#0007 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-min
+		DUP #01 EQU ?&p-max
+		POP
+		#02 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-val
+		POP
+		SWP
+		DUP #01 EQU ?&val-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-min
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-min
+		POP
+		SWP
+		DUP #01 EQU ?&min-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-max
+		POP
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-max
+		POP
+		SWP
+		DUP #01 EQU ?&max-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-min
+		POP
+		#0007 ;pk-ld JSR2 #01 ORA #0007 ;pk-st JSR2
+		!&loop
+	&eos-max
+		POP
+		#0007 ;pk-ld JSR2 #02 ORA #0007 ;pk-st JSR2
+		!&loop
+	&eos-val
+		POP
+		#0007 ;pk-ld JSR2 #04 ORA #0007 ;pk-st JSR2
+		!&loop
+
+	&min-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&min-len
+		!k-freeze
+	&min-len
+		.k-jt-state LDZ2 JSR2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&max-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&max-len
+		!k-freeze
+	&max-len
+		.k-jt-state LDZ2 JSR2 INC2 INC2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&val-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&val-len
+		!k-freeze
+	&val-len
+		LDA2
+		.k-jt-state LDZ2 JSR2 #0004 ADD2
+		STA2
+		.k-jt-drop LDZ2 JSR2
+		#00 #0006 ;pk-st JSR2
+		!&send
+
+	( the send flow: one bool per activation step, parks between )
+	&send
+		#0006 ;pk-ld JSR2
+		DUP #02 EQU ?&send-done
+		DUP
+		SWP
+		;comp-range JSR2
+		SWP
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		( blocked: ip-bool parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		#0006 ;pk-ld JSR2 INC #0006 ;pk-st JSR2
+		!&send
+	&send-done
+		POP
+		#00 #0006 ;pk-st JSR2
+		!&loop
+
+( idx^ -- bool^ ; the routed boolean for the pending send index:
+  0 inside (min <= value <= max), 1 outside. Reads the sb state;
+  the idx is stashed across the loads and dispatched on top
+  afterwards. Unsigned 16-bit compares )
+@comp-range ( idx^ -- bool^ )
+	STH
+	( below: value < min )
+	.k-jt-state LDZ2 JSR2 #0004 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 LDA2
+	LTH2
+	( above: value > max )
+	.k-jt-state LDZ2 JSR2 #0004 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0002 ADD2 LDA2
+	GTH2
+	ORA
+	STHr
+	DUP #00 EQU ?&in
+	POP
+	JMP2r
+	&in
+	POP
+	( inside = the negation of below-or-above )
+	#00 EQU
+	JMP2r
