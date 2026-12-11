@@ -136,7 +136,6 @@ The runtime declares the value-model profile name `uxn` (to be registered with F
 
 | Type | Representation |
 | --- | --- |
-| `bang` | Empty payload. |
 | `boolean` | One byte, `00` or `01`. |
 | `int` | 16-bit two's-complement, big-endian (a Uxn short). |
 | `string` | Bytes. UTF-8 by convention; not validated by the kernel. |

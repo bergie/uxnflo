@@ -18,7 +18,8 @@
     gt-iips:  count(1), records 7B: node port kind type len(1) data-off(2)
     gt-names / gt-data: blobs
   Kinds: 00 eos (recv result only), 01 data, 02 open, 03 close.
-  Types: 00 bang, 01 boolean, 02 int, 03 string, 04 buffer, 05 bracket.
+  Types: 01 boolean, 02 int, 03 string, 04 buffer, 05 bracket; 00
+  unused — bang/any are in-port annotations, not wire types.
   Statuses: 00 INIT, 01 READY, 02 BLOCKED_SEND, 03 BLOCKED_RECV,
             04 BLOCKED_CREATE, 05 DONE, 06 FAILED.
 
