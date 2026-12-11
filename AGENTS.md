@@ -11,6 +11,7 @@ Repository layout follows the volvelle utility-bundle conventions (`../volvelle/
 - `test/` — TAP suites, verification probes (and their shared libs) and fixture fixtures (`test/fx/`, `test/fixtures-reset*.sh`)
 - `docs/` — verification findings and reports (`docs/FINDINGS.md` is the running log)
 - `benchmark/` — measurement infrastructure: fixtures, golden files, collect/trace tooling, results
+- `apps/fbpc/goldens/` — the committed reference goldens for the fbpc golden check
 - `vendor/` + `scripts/` + `Makefile` — vendored dependencies (Drifblim fork, pi-uxn harness) with the sha256 audit
 
 Build and test: `make check` (assemble every ROM with the vendored Drifblim fork — POSIX only), `make test` (TAP suites through the vendored pi-uxn harness, uxn2 CLI protocol — needs Node), `make lint`, `make vendor`. `~include` paths are project-root-relative everywhere; both assemblers resolve them identically (file-relative first, then CWD).
@@ -26,6 +27,10 @@ The Uxn/Varvara specs and the VM core are frozen (Kelvin versioning: Uxn is 0K).
 Re-vendoring, updating, adapting, or contributing upstream are **user decisions** (maintainer conversations, PR process; volvelle `utility.md` §6.6 pins re-vendoring as deliberate the same way). This is scoped to **every vendored dependency — uxnflo's list and anything added later**: the Drifblim fork, the pi-uxn harness, the built toolchain ROMs, everything under `vendor/` and `toolchain/`. Escalation path: **flag observed upstream drift or bugs to the user, never act on them** — no local patches, no divergent forks, no silent divergence between a vendored copy and its upstream.
 
 We should generally avoid 3rd party dependencies. Any dependencies used here must be vendored into the repository. Network installations should only be needed for updating/adding dependencies.
+
+## 🚫 Reference goldens are generated — never edited by hand
+
+`apps/fbpc/goldens/*.json` are ground-truth snapshots of the reference `@noflo/fbp` parser's output (translated to fbpc's document shape). **Never modify them by hand** — hand-edits silently divorce the CI gate from the reference semantics. The only way to change them is the refresh tool: `make goldens-regen` (or `node scripts/fbpc-check-goldens.mjs --regen`, which needs the sibling noflo checkout), then review the diff and commit. The same applies to any future golden files: fixtures are hand-written, goldens are tool-generated.
 
 As per Volvelle `file_formats.md`, tooling here should be (in order of preference):
 1. Built in uxnflo itself
