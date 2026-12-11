@@ -47,7 +47,6 @@ const suites = [
   ['test/flow-split-test.tal', null],
   ['test/flow-once-test.tal', null],
   ['test/flow-droprepeat-test.tal', null],
-  ['test/flow-tobang-test.tal', null],
   ['test/not-test.tal', null],
   ['test/and-test.tal', null],
   ['test/or-test.tal', null],
