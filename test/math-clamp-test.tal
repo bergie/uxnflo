@@ -1,0 +1,125 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( math-clamp-test.tal — the layer-0 library component: math/Clamp.
+  Graph: cl1 (IIP latches min=2, max=7) receives 1/4/9 on its value
+  port — one below-min, one inside, one above-max; cl2 (no latches —
+  both default 0 from zeroed RAM) receives 1/2/3 — all clamped to 0.
+  The observers record the int streams. cl1's out runs at cap 1: the
+  second trigger's send blocks mid-flow and the component parks until
+  the observer drains — the park/resume and the pending-send flag are
+  exercised.
+  Expected: cl1's out stream is 0002 0004 0007 (one int per trigger);
+  cl2's out = 0000 0000 0000; cl1's latches = 0002/0007, cl2's =
+  0000/0000. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/clamp.tal
+~test/tap.tal
+~test/fx/math-clamp-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+( sb* i^ -- sb*+2i ; pointer to the i-th recorded int payload )
+@t-at ( sb* i^ -- addr* )
+	#00 SWP DUP2 ADD2 ADD2 INC2
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0009 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all five processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #05 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: cl1's out stream = 0002 0004 0007 — clamped at both bounds )
+	#03 ;t-sb JSR2 LDA #03 EQU
+	#03 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0002 EQU2
+	#03 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0004 EQU2
+	#03 ;t-sb JSR2 #02 ;t-at JSR2 LDA2 #0007 EQU2
+	AND AND AND
+	;t-msg-o1 tap-ok
+	( 5: cl2's out stream = 0000 0000 0000 — the default latches
+	  clamp every positive value to 0 )
+	#04 ;t-sb JSR2 LDA #03 EQU
+	#04 ;t-sb JSR2 #00 ;t-at JSR2 LDA2 #0000 EQU2
+	#04 ;t-sb JSR2 #01 ;t-at JSR2 LDA2 #0000 EQU2
+	#04 ;t-sb JSR2 #02 ;t-at JSR2 LDA2 #0000 EQU2
+	AND AND AND
+	;t-msg-o2 tap-ok
+	( 6-7: cl1 latched the IIPs 0002/0007 )
+	#01 ;t-sb JSR2 LDA2 #0002 EQU2
+	;t-msg-min tap-ok
+	#01 ;t-sb JSR2 #0002 ADD2 LDA2 #0007 EQU2
+	;t-msg-max tap-ok
+	( 8-9: cl2's latches are the zeroed-RAM defaults )
+	#02 ;t-sb JSR2 DUP2 LDA2 #0000 EQU2 SWP2 #0002 ADD2 LDA2 #0000 EQU2 AND
+	;t-msg-def tap-ok
+	( 9: cl2's pending flag is 0 — no send left in flight )
+	#02 ;t-sb JSR2 #0006 ADD2 LDA #00 EQU
+	;t-msg-pend tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-o1 "c1 20 "out 00
+@t-msg-o2 "c2 20 "out 00
+@t-msg-min "min 20 "latch 00
+@t-msg-max "max 20 "latch 00
+@t-msg-def "defaults 00
+@t-msg-pend "no 20 "pending 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-math-clamp 00
+	01
+	56 0050
+
+~src/k-ram.tal
