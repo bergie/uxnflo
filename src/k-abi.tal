@@ -179,9 +179,9 @@
 	.k-t LDZ ADD
 	#00 SWP .k-p-arrays LDZ2 #0040 ADD2 ADD2 LDA
 	.k-c STZ
-	( closing an unmapped out-port is a no-op: nothing downstream )
+	( closing an unmapped out-port is a no-op: the LTH consumes the
+	  conn and the branch its own flag, so the path stays balanced )
 	.k-c LDZ #1f LTH ?&close-ok
-	POP
 	JMP2r
 	&close-ok
 	.k-p-conn LDZ2 .k-c LDZ #00 SWP #0010 MUL2 ADD2 .k-s1 STZ2
