@@ -48,6 +48,7 @@ const suites = [
   ['test/flow-once-test.tal', null],
   ['test/flow-droprepeat-test.tal', null],
   ['test/logic-toggle-test.tal', null],
+  ['test/logic-sticky-test.tal', null],
   ['test/not-test.tal', null],
   ['test/and-test.tal', null],
   ['test/or-test.tal', null],

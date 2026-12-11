@@ -1,0 +1,122 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( logic-sticky-graph.tal — the graph fixture for logic-sticky-test:
+  the test driver, the boolean observers, and the gt tables.
+  Graph: st1's value port receives 0/1/1 (a false first: emits the
+  unchanged state, then two trues) and its clear port receives one
+  clear after — the stream is 00 01 01 00; st2's value port receives
+  1/0/1 — the stream is 01 01 01 (sticky accumulation, the false
+  emits without changing). The out conns run at cap 1 so sends block
+  mid-flow and park until the observers drain. )
+
+( test driver: 4 out-ports, per-port counts in t-cnt; the records are
+  5-byte stride: op(1: 00 bang, 01 bool), len(1), 1 byte payload, pad.
+  State: +00 idx, +01 port. )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		#00 #0000 ;pk-st JSR2
+		#00 #0001 ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&loop
+		#0001 ;pk-ld JSR2
+		DUP #04 EQU ?&d-done
+		POP
+		#0000 ;pk-ld JSR2
+		#0001 ;pk-ld JSR2
+		#00 SWP ;t-cnt ADD2 LDA
+		SWP EQU ?&do-close
+		#0000 ;pk-ld JSR2
+		#00 SWP #0005 MUL2
+		#0001 ;pk-ld JSR2
+		DUP #00 EQU ?&p0
+		DUP #01 EQU ?&p1
+		DUP #02 EQU ?&p2
+		POP
+		;t-in4 ADD2
+		!&sendit
+	&p0
+		POP
+		;t-in1 ADD2
+		!&sendit
+	&p1
+		POP
+		;t-in2 ADD2
+		!&sendit
+	&p2
+		POP
+		;t-in3 ADD2
+	&sendit
+		DUP2 LDA
+		DUP #00 EQU ?&r-bang
+		( op 01: a bool record )
+		POP
+		INC2 INC2 LDA
+		;t-any STA
+		;t-any LDA
+		#0001 ;pk-ld JSR2
+		;ip-bool JSR2
+		!&after
+	&r-bang
+		POP
+		POP2
+		;t-any #00
+		#0001 ;pk-ld JSR2
+		;ip-data JSR2
+	&after
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&do-close
+		#0001 ;pk-ld JSR2
+		.k-jt-close LDZ2 JSR2
+		#0001 ;pk-ld JSR2 INC #0001 ;pk-st JSR2
+		#00 #0000 ;pk-st JSR2
+		!&loop
+	&d-done
+		POP
+		#00 JMP2r
+
+~test/fx/bobs.tal
+
+@g-classes =comp-driver =comp-sticky =comp-bobs
+
+@gt-nodes 05
+	0000 0000 00 00 04
+	0008 0000 01 02 01
+	000d 0000 01 02 01
+	0012 0000 02 01 00
+	0015 0000 02 01 00
+@gt-edges 06
+	00 00 01 00 04
+	00 01 01 01 04
+	00 02 02 00 04
+	00 03 02 01 04
+	01 00 03 00 01
+	02 00 04 00 01
+@gt-iips 00
+@gt-names "driver 00 "st1 00 "st2 00 "o1 00 "o2 00
+@gt-data
+@t-cnt 03 01 03 00
+@t-in1 01 01 00 00 00 01 01 01 00 00 01 01 01 00 00
+@t-in2 00 00 00 00 00
+@t-in3 01 01 01 00 00 01 01 00 00 00 01 01 01 00 00
+@t-in4
+@t-any 00
