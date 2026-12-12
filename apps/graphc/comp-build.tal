@@ -814,10 +814,11 @@
 			.c-s3 LDZ #03 EQU ?&vn1
 			;b-e-str ;build-fail JSR2
 			&vn1
-				( a new registry entry: the limit, then the name )
+				( a new registry entry: the limit, then the name; the cap
+				  matches g-regs $c00 = 48 64-byte entries )
 				;build-sb JSR2 #0019 ADD2 LDA ( n-regs )
 				INC
-				DUP #20 LTH ?&vn2
+				DUP #30 LTH ?&vn2
 				;b-e-reg ;build-fail JSR2
 				&vn2
 					( the reused entry slot may carry stale counts from a
