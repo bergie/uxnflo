@@ -1,0 +1,101 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/msgenv.tal — the msg/Get* family's value and error helpers,
+  doc 3: the int conversion (the codec's ints point at mp/num,
+  right-aligned BE: the widths >= 2 read mp/ival, the low 2 bytes —
+  the 32/64-bit values truncate, the documented 16-bit deviation; the
+  width 1 reads mp/num+7 with the sign per the wire header byte) and
+  the standard error envelope encoder (a MsgPack fixarray(3) of
+  [code(uint8), source-str, message-str], the strings NUL-terminated
+  ROM constants, encoded into the sb scratch via the .mp/op cursor —
+  the encode completes within the activation before any park) plus
+  the NUL-strlen helper and the shared wrong-type message. Requires
+  mp-zp/mpcore/mpread and the component's sb cells. )
+
+( -- ; convert the scanned int value to the 16-bit int at sb+0x10b/0c.
+  The codec returns ints pointing at mp/num, right-aligned big-endian:
+  the widths >= 2 read mp/ival (the low 2 bytes); the width 1 reads
+  mp/num+7 with the sign per the wire header byte sb+0x107 )
+@msg-int ( -- )
+	( the width: the span's len's low byte at sb+0x106 )
+	#0106 ;pk-ld JSR2
+	DUP #01 EQU ?&i-w1
+	POP
+	( the width >= 2: mp/ival -> the sb via STA2: the addr on top )
+	;mp/ival JSR2
+	.k-jt-state LDZ2 JSR2 #010b ADD2
+	STA2
+	JMP2r
+	&i-w1
+	POP
+	( the width-1 int: the byte at mp/num+7 )
+	;mp/num #0007 ADD2 LDA
+	STH
+	( the sign: the wire header byte )
+	#0107 ;pk-ld JSR2
+	#df GTH ?&i-neg
+	( the positive fixint or the uint8: the zero-extend )
+	STHr
+	#00
+	SWP
+	!&i-st
+	&i-neg
+	( the negative fixint or the int8: the sign-extend to ff|byte )
+	STHr
+	#ff
+	SWP
+	&i-st
+	( [hi, lo] )
+	.k-jt-state LDZ2 JSR2 #010b ADD2
+	STA2
+	JMP2r
+
+( src-ptr* msg-ptr* code^ -- ; encode the standard error envelope into
+  the sb scratch (sb+0x10d..): a MsgPack fixarray(3) of [code(uint8),
+  source-str, message-str]; the scratch length at sb+0x167/68. The
+  strings: NUL-terminated ROM constants; the str headers: fixstr (the
+  len <= 31 covers our constants). The scratch cursor: the .mp/op
+  cell (shared zp) — the encode completes within the activation
+  before any park (the ZP ownership rule) )
+@msg-envelope ( src-ptr* msg-ptr* code^ -- )
+	( the scratch cursor: the sb+0x10d )
+	.k-jt-state LDZ2 JSR2 #010d ADD2
+	.mp/op STZ2
+	( the fixarray(3) )
+	#93 ;mp/wput JSR2
+	#cc ;mp/wput JSR2
+	;mp/wput JSR2
+	( the source: the str — the strlen's byte widened to the short )
+	DUP2 ;msg-strlen JSR2
+	#00 SWP
+	;mp/enc-str JSR2
+	( the message: the str )
+	DUP2 ;msg-strlen JSR2
+	#00 SWP
+	;mp/enc-str JSR2
+	( the scratch length: the cursor - the start )
+	.mp/op LDZ2
+	.k-jt-state LDZ2 JSR2 #010d ADD2
+	SUB2
+	( the length's stores: the hi at +0x167, the lo at +0x168 )
+	STH
+	#0167 ;pk-st JSR2
+	STHr
+	#0168 ;pk-st JSR2
+	JMP2r
+
+( ptr* -- len^ ; the NUL-terminated string's length )
+@msg-strlen ( ptr* -- len^ )
+	#00 STH
+	&l
+		LDAk ?&nz
+		POP2
+		STHr
+		JMP2r
+	&nz
+		INC2
+		STHr INC STH
+		!&l
+
+( the component's error message constants — the ROM strings )
+@gi-m-bytes "record 20 "is 20 "not 20 "Bytes 00
+@gi-m-type "field 20 "has 20 "the 20 "wrong 20 "type 00

@@ -1,0 +1,114 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( msg-getint-test.tal — the layer-0 library component: msg/GetInt.
+  Graph: g1's key latch IIP "a"; its record port receives two MsgPack
+  map records — the first carries "a" as an int16 0007 (the value
+  emitted), the second carries "b" as a str (the key absent: the
+  missing pulse); then a record whose value for "a" is a str (the
+  wrong type: the error envelope); the driver also feeds a reset
+  stream to nothing. The out conns run at cap 1 so sends block
+  mid-flow and park until the observers drain.
+  Expected: v1 = [0007] (the int value); ms = [01] (the missing
+  pulse); er = [01] (an error envelope arrived — the first byte 0x93).
+
+  The fixture: the driver sends the key latch IIP? No — the key is
+  the LATCH port: wired from the driver's out0 (the str "a"); the
+  records stream from the driver's out1. The observers: v1 (the
+  value ints), ms (the missing pulses), er (the error envelopes). )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~lib/fbp/mp-zp.tal
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/mpcore.tal
+~lib/fbp/mpread.tal
+~lib/fbp/mpwrite.tal
+~lib/fbp/msgget.tal
+~lib/fbp/msgenv.tal
+~lib/fbp/getint.tal
+~test/tap.tal
+~test/fx/msg-getint-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0006 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all five processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #05 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: v1 = [0007] — the int16 value for the key "a" )
+	#02 ;t-sb JSR2 LDA #01 EQU
+	#02 ;t-sb JSR2 INC2 LDA2 #0007 EQU2
+	AND
+	;t-msg-v1 tap-ok
+	( 5: ms = [01] — the missing pulse for the absent key "b";
+	  the cbob observer keeps only the count at sb+0 )
+	#03 ;t-sb JSR2 LDA #01 EQU
+	;t-msg-ms tap-ok
+	( 6: er = [01] — the error envelope arrived for the wrong type;
+	  the cbob observer keeps only the count at sb+0 )
+	#04 ;t-sb JSR2 LDA #01 EQU
+	;t-msg-er tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-v1 "int 20 "value 00
+@t-msg-ms "missing 00
+@t-msg-er "envelope 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-msg-getint 00
+	01
+	56 0050
+
+~src/k-ram.tal

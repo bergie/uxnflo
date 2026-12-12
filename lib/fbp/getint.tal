@@ -1,0 +1,212 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/getint.tal — the layer-0 MsgPack map int extractor, doc 3.
+  MicroFlo msg/GetInt: key (latch, str), record (trigger, bytes);
+  value (int), missing (bool), error (bytes) outs. On each record
+  trigger the map is scanned for the latched key: the int value
+  emitted; the other types -> the error envelope; the key absent ->
+  the boolean 01 pulse on missing; the malformed record -> the error
+  envelope. Requires mp-zp/mpcore/mpread/msgget (the shared scan).
+  Int conversion: the codec returns ints at mp/num, right-aligned BE —
+  widths >= 2 read mp/ival (the low 2 bytes: the 32/64-bit values
+  truncate, the documented 16-bit deviation); width 1 reads mp/num+7
+  with the sign per the wire header byte (sb+0x107): the positive
+  fixints and the uint8 zero-extend, the negative fixints and the
+  int8 sign-extend. The key latch: the str payload <= 255 (the wire
+  cap; the reference's 64-byte bound deviates). Unconnected outs drop
+  their sends (SPEC 3.x FBP norm). Runs until both in-streams end
+  (EOS), then closes all three outs and terminates; unknown recv
+  kinds freeze.
+  sb: +00 key has, +01 key len, +02.. key bytes, +102 value t,
+  +103/04 value addr, +105/06 value len, +107 wire header, +108 err
+  code, +109/0a err msg ptr, +10b/0c the converted int, +10d.. the
+  envelope scratch, +167/68 the envelope len, +169 the send kind
+  (0 none/1 value/2 missing/3 error), +16a poll mask, the tail from
+  +0x3ec = the kernel park cells (ip.tal, sb-util.tal). )
+
+@comp-getint ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the key defaults to the empty: has=0 from zeroed RAM )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&send
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#00 #0169 ;pk-st JSR2
+		!&loop
+
+	&loop
+		#016a ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#02 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-key
+		POP
+		( the record port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-rec
+		POP
+		SWP
+		DUP #01 EQU ?&rec-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-key
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-key
+		POP
+		SWP
+		DUP #01 EQU ?&key-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-key
+		POP
+		#016a ;pk-ld JSR2 #01 ORA #016a ;pk-st JSR2
+		!&loop
+	&eos-rec
+		POP
+		#016a ;pk-ld JSR2 #02 ORA #016a ;pk-st JSR2
+		!&loop
+
+	&key-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#0001 ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 INC2 INC2
+		#0001 ;pk-ld JSR2
+		#00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		#01 #0000 ;pk-st JSR2
+		!&loop
+
+	&rec-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		( the record's wire type must be Bytes: the slot's type byte
+		  sits two below the payload address; the len goes to the sb
+		  first so the SUB2 sees pure shorts — the scan re-stores it )
+		#0106 ;pk-st JSR2
+		#0002 SUB2 LDA
+		#04 EQU ?&rec-bytes
+		( not Bytes: the BAD_INPUT error )
+		POP
+		;gi-name
+		;gi-m-bytes
+		#02
+		;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&rec-bytes
+		;msg-scan JSR2
+		DUP #00 EQU ?&missing
+		#01 EQU ?&found
+		( 2+ = the scan's error state: the envelope from sb+0x107/08/09 )
+		;gi-name
+		#0108 ;pk-ld JSR2
+		#0109 ;pk-ld JSR2
+		#0107 ;pk-ld JSR2
+		;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&found
+		( the value must be a MsgPack int (t=3) )
+		#0102 ;pk-ld JSR2
+		#03 EQU ?&int-ok
+		( the wrong type: the BAD_INPUT error )
+		;gi-name
+		;gi-m-type
+		#02
+		;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&int-ok
+		;msg-int JSR2
+		#01 #0169 ;pk-st JSR2
+		!&send
+
+	&missing
+		POP
+		( the boolean 01 pulse on missing: the "just something"
+		  convention — the send flow emits it as send-kind 2 )
+		#02 #0169 ;pk-st JSR2
+		!&send
+
+	( the send flow: one IP per activation step, parks between; the
+	  payload re-derives from the sb state )
+	&send
+		#0169 ;pk-ld JSR2
+		DUP #00 EQU ?&none
+		DUP #01 EQU ?&send-value
+		DUP #02 EQU ?&send-missing
+		POP
+		( the error: the envelope from the sb scratch: the src = the
+		  13-byte fixarray envelope; the len = the stored lo byte )
+		.k-jt-state LDZ2 JSR2 #010d ADD2
+		#0168 ;pk-ld JSR2
+		#02
+		;ip-data JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&send-value
+		POP
+		.k-jt-state LDZ2 JSR2 #010b ADD2
+		#00
+		;ip-num JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&send-missing
+		POP
+		#01 #01
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&sent
+		POP
+		#00 #0169 ;pk-st JSR2
+		!&loop
+	&none
+		POP
+		!&loop
+
+( the component's source name and the error messages — ROM constants )
+@gi-name "msg/GetInt 00

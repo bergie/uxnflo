@@ -48,6 +48,7 @@ const suites = [
   ['test/flow-once-test.tal', null],
   ['test/flow-droprepeat-test.tal', null],
   ['test/msg-record-test.tal', null],
+  ['test/msg-getint-test.tal', null],
   ['test/logic-toggle-test.tal', null],
   ['test/logic-sticky-test.tal', null],
   ['test/not-test.tal', null],

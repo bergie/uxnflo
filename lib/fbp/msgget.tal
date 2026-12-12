@@ -1,0 +1,171 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/msgget.tal — the MsgPack map field scan, doc 3. The shared
+  machinery for the msg/Get* family: walk the record's MsgPack map,
+  match the latched key, record the matching value's span in the sb.
+  Requires mp-zp/mpcore/mpread. The scan is PURE (no kernel calls):
+  it completes within one activation — the codec cursors are shared
+  zero page and obey the ZP ownership rule.
+  Input: the ip on the stack; the sb's key latch (+00 has, +01 len,
+  +02.. bytes <= 255).
+  Result: 0 = the key is not in the map (missing), 1 = found; 2 =
+  the error state: the code at sb+0x107, the message's ROM ptr at
+  sb+0x108/09.
+  Found value: the MsgPack type t at sb+0x102, the span's address at
+  sb+0x103/04, the span length at sb+0x105/06, the value's wire
+  header byte at sb+0x10a.
+  The record's wire type is checked here (Bytes required, the slot's
+  type byte two below the payload address). )
+
+@msg-scan ( ip -- f^ )
+	( the record's payload span: the [ip, addr(2), len(1)] )
+	DUP
+	.k-jt-ipdata LDZ2 JSR2
+	( the wire type: RAM[addr-2] must be 04 (Bytes); the len off the
+	  stack — the SUB2 needs pure shorts )
+	STH                          ( RST=len; [ip, addr(2B)] )
+	#0002 SUB2 LDA               ( [ip, type(1B)] — the addr - 2 ✓ )
+	#04 EQU ?&rec-ok
+	( not Bytes: the BAD_INPUT error )
+	POP
+	#02
+	;mg-m-bytes
+	!&err
+	&rec-ok
+	( [ip] — the len = the RST. The addr: re-derived from the ip: the
+	  arena + ip*0x104 + 4. Set the .mp/cp first (the addr's cells are
+	  on the stack), then the sb stores consume them, then the walk
+	  reads everything from the sb and the codec cursors )
+	DUP                          ( keep the ip for the trailing drop )
+	#00 SWP #0104 MUL2
+	.k-p-arena LDZ2 ADD2 #0004 ADD2
+	( [ip, addr_hi, addr_lo] )
+	.mp/cp STZ2                  ( the .mp/cp = the addr: consumes the
+  addr short; [ip] )
+	.mp/cp LDZ2                  ( re-push the addr: [ip, addr_hi, addr_lo] )
+	#0104 ;pk-st JSR2            ( the addr's lo -> sb+0x104; the val = addr_lo ✓; [ip, addr_hi] )
+	#0103 ;pk-st JSR2            ( the addr's hi -> sb+0x103; the val = addr_hi ✓; [ip] )
+	STHr                         ( [ip, len(1B)] — the RST's len back )
+	#0106 ;pk-st JSR2            ( the len -> sb+0x106; the val = len ✓; [ip] )
+	.k-jt-drop LDZ2 JSR2         ( [] ✓ )
+
+	( the map walk: the mp/cp = the record's addr ✓; the sb's key latch )
+	;mp/read JSR2                ( the header: [ptr(2), len(2), t(1)] — the t on top )
+	#07 EQU ?&map-ok
+	( not a map: the BAD_INPUT error )
+	POP2 POP2
+	#02
+	;mg-m-map
+	!&err
+	&map-ok
+	( the pair count: the mp/read's header: the ptr=0, the len=count;
+	  drop the ptr (the deeper short), keep the count as the loop counter )
+	SWP2 POP2
+	&pairs
+		DUP2 #0000 EQU2 ?&missing
+		( the key: must be a string )
+		;mp/read JSR2
+		#04 EQU ?&key-ok
+		POP2 POP2
+		#02
+		;mg-m-key
+		!&err
+	&key-ok
+		( [key-addr(2), key-len(2)] vs the sb latch )
+		;msg-keyeq JSR2
+		?&match
+		( no match: skip the value, next pair )
+		;mp/skip JSR2
+		#0001 SUB2
+		!&pairs
+	&match
+		( the value: the saved cp = the wire header byte )
+		.mp/cp LDZ2
+		;mp/read JSR2
+	( [cp(2), ptr(2), len(2), t(1)]: the t is a byte on top, so move
+	  it to RST before popping the two shorts, then bring it back )
+		STH
+		POP2
+		POP2
+		STHr
+		;msg-val JSR2
+	( the loop counter is internal: drop it, return just the f )
+	POP2
+	#01
+	JMP2r
+&missing
+	POP2
+	#00
+	JMP2r
+&err
+	( [code, msg*] as msg-err expects )
+	;msg-err JSR2
+	#02
+	JMP2r
+
+( key-addr* key-len* -- f^ ; byte-wise match vs the sb key latch )
+@msg-keyeq ( key-addr* key-len* -- f^ )
+	#0001 ;pk-ld JSR2
+	EQU ?&lenok
+	( no match: the key-len's hi byte still sits above the addr short )
+	POP POP2
+	#00
+	JMP2r
+	&lenok
+	( the key-len's hi byte is on top: drop it, then stash the addr )
+	POP
+	.k-s1 STZ2
+	.k-jt-state LDZ2 JSR2 INC2 INC2
+	.k-s2 STZ2
+	#0001 ;pk-ld JSR2
+	&lp
+		DUP ?&cmp
+		POP
+		#01
+		JMP2r
+	&cmp
+		#01 SUB
+		.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 .k-s1 STZ2
+		.k-s2 LDZ2 LDA .k-s2 LDZ2 INC2 .k-s2 STZ2
+		EQU ?&lp
+		POP
+		#00
+		JMP2r
+
+( saved-cp* t^ -- ; the value's span: the saved cp..cp; the wire
+  header byte recorded at sb+0x10a )
+@msg-val ( saved-cp* t^ -- )
+	STH
+	#0104 ;pk-st JSR2            ( the addr's lo -> sb+0x104; [addr_hi] )
+	#0103 ;pk-st JSR2            ( the addr's hi -> sb+0x103; [] )
+	STHr
+	#0102 ;pk-st JSR2            ( the t -> sb+0x102; [] )
+	( the span length = the cp - the saved addr )
+	.mp/cp LDZ2
+	#0103 ;pk-ld JSR2
+	#0104 ;pk-ld JSR2
+	SUB2
+	#0106 ;pk-st JSR2            ( the len's lo -> sb+0x106; [len_hi] )
+	#0105 ;pk-st JSR2            ( the len's hi -> sb+0x105; [] )
+	( the wire header byte at the saved addr )
+	#0103 ;pk-ld JSR2
+	#0104 ;pk-ld JSR2
+	LDA
+	#010a ;pk-st JSR2
+	JMP2r
+
+( code^ msg* -- ; the error state: the code at sb+0x107, the ROM ptr
+  at sb+0x108/09 )
+@msg-err ( code^ msg* -- ; the msg short: hi -> sb+0x108, lo -> sb+0x109 )
+	STH2
+	#0107 ;pk-st JSR2
+	STHr
+	#0108 ;pk-st JSR2
+	STHr
+	#0109 ;pk-st JSR2
+	JMP2r
+
+( the scan's error messages — ROM constants )
+@mg-m-map "record 20 "is 20 "not 20 "a 20 "MsgPack 20 "map 00
+@mg-m-key "record 20 "key 20 "is 20 "not 20 "a 20 "string 00
+@mg-m-val "malformed 20 "record 20 "value 00
+@mg-m-bytes "record 20 "is 20 "not 20 "Bytes 00
