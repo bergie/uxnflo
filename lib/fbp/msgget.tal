@@ -158,10 +158,12 @@
 @msg-err ( code^ msg* -- ; the msg short: hi -> sb+0x108, lo -> sb+0x109 )
 	STH2
 	#0107 ;pk-st JSR2
-	STHr
-	#0108 ;pk-st JSR2
+	( the RST pops LIFO: the msg short's LO sits on top, so the lo
+	  store runs first; the hi follows )
 	STHr
 	#0109 ;pk-st JSR2
+	STHr
+	#0108 ;pk-st JSR2
 	JMP2r
 
 ( the scan's error messages — ROM constants )
