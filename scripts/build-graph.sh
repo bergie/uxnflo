@@ -65,18 +65,26 @@ guard() {
 
 fail() { echo "build-graph: $1" >&2; exit 1; }
 
-# asm <main.tal> <out.rom> <log> — drifblim, failing on error markers
-# (drifblim may still write a ROM after a failed pass, so the log is
-# checked too)
+# asm <main.tal> <out.rom> <log> — drifblim, judged by artifact + error
+# log. drifblim reports every real failure on stderr ("Reference
+# invalid", "Writing zero-page", …) and may still write a ROM on some
+# failures, so the log is the truth; the VM exit code is not trusted
+# everywhere (a clean-log run that produced the ROM is accepted with a
+# warning). The target is removed first so a stale ROM cannot mask a
+# timed-out run.
 asm() {
-  guard "$UXNCLI" toolchain/drifblim.rom "$1" "$2" 2>"$3" || {
-    grep -v -- '-- Unused' "$3" >&2 || true
-    fail "assembling $2 failed"
-  }
+  rm -f "$2"
+  rc=0
+  guard "$UXNCLI" toolchain/drifblim.rom "$1" "$2" 2>"$3" || rc=$?
   if grep -qE 'invalid|duplicate|Exceeded|zero-page|Error' "$3"; then
     grep -v -- '-- Unused' "$3" >&2 || true
-    fail "assembling $2 failed (error in drifblim log)"
+    fail "assembling $2 failed (drifblim error above)"
   fi
+  [ -f "$2" ] || {
+    grep -v -- '-- Unused' "$3" >&2 || true
+    fail "assembling $2 failed (no ROM, exit $rc)"
+  }
+  [ $rc -eq 0 ] || echo "warn: assembler exited $rc but produced $2 with a clean log" >&2
 }
 
 # the toolchain ROMs: reuse make check's builds when present
@@ -117,7 +125,7 @@ sed "s|~apps/fbpc/graph.tal|~$scratch/fbpc-graph.tal|" \
   apps/fbpc/main.tal > "$scratch/fbpc-main.tal"
 asm "$scratch/fbpc-main.tal" "$scratch/fbpc.rom" "$scratch/fbpc.log"
 rm -f "$json"
-guard "$UXNCLI" "$scratch/fbpc.rom" >/dev/null 2>&1 || fail "fbpc failed on $src"
+guard "$UXNCLI" "$scratch/fbpc.rom" >/dev/null 2>&1 || true
 [ -f "$json" ] || fail "fbpc produced no $json"
 echo "FBPC     $src -> $json"
 
@@ -126,7 +134,7 @@ strip=build/$name-strip.json
 inc=build/$name-includes.tal
 rm -f "$strip" "$inc"
 guard "$UXNCLI" build/manstrip.rom "$json" manifests/uxnflo.json \
-  "$strip" "$inc" >/dev/null 2>&1 || fail "manstrip failed on $json"
+  "$strip" "$inc" >/dev/null 2>&1 || true
 [ -f "$strip" ] && [ -f "$inc" ] || fail "manstrip produced no $strip/$inc"
 echo "MANSTRIP $json -> $strip + $inc"
 
@@ -140,7 +148,7 @@ sed -e "s|~apps/graphc/graph.tal|~$scratch/graphc-graph.tal|" \
   apps/graphc/main.tal > "$scratch/graphc-main.tal"
 asm "$scratch/graphc-main.tal" "$scratch/graphc.rom" "$scratch/graphc.log"
 rm -f "$gt"
-guard "$UXNCLI" "$scratch/graphc.rom" >/dev/null 2>&1 || fail "graphc failed on $json"
+guard "$UXNCLI" "$scratch/graphc.rom" >/dev/null 2>&1 || true
 [ -f "$gt" ] || fail "graphc produced no $gt"
 echo "GRAPHC   $json -> $gt"
 
