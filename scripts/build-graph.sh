@@ -49,11 +49,16 @@ esac
 UXNCLI=${UXNCLI:-`command -v uxncli 2>/dev/null || echo "$HOME/.local/bin/uxncli"`}
 [ -x "$UXNCLI" ] || { echo "no uxncli found (set \$UXNCLI)" >&2; exit 1; }
 
-# run a ROM with a wall-clock guard: GNU timeout, then perl alarm, then bare
+# run a ROM with a wall-clock guard: GNU timeout, then perl alarm, then
+# bare. stdin comes from /dev/null: the toolchain ROMs never read it,
+# and an interactive TTY would make uxncli call tcsetattr for its raw
+# console mode — from timeout's background process group that raises
+# SIGTTOU and stops the process until the guard kills it (exit 124 with
+# the work already done)
 guard() {
-  if command -v timeout >/dev/null 2>&1; then timeout 60 "$@"
-  elif command -v perl >/dev/null 2>&1; then perl -e 'alarm 60; exec @ARGV' "$@"
-  else "$@"
+  if command -v timeout >/dev/null 2>&1; then timeout 60 "$@" </dev/null
+  elif command -v perl >/dev/null 2>&1; then perl -e 'alarm 60; exec @ARGV' "$@" </dev/null
+  else "$@" </dev/null
   fi
 }
 
