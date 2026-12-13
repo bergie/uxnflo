@@ -1,0 +1,41 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/concat-snd.tal — text/Concat's send flow, doc 3: one IP
+  per activation step, parks between, the payload re-derives from
+  the component's sb cells (concat.tal). Included immediately after
+  concat.tal so the &send/&loop sublabels attach to comp-concat. )
+
+	( the send flow: one IP per activation step, parks between; the
+	  payload re-derives from the sb state )
+	&send
+		#0201 ;pk-ld JSR2
+		DUP #00 EQU ?&none
+		DUP #01 EQU ?&send-value
+		POP
+		( the error: the src = the envelope, the len = the stored lo byte )
+		.k-jt-state LDZ2 JSR2 #010d ADD2
+		#0168 ;pk-ld JSR2
+		#01
+		;ip-data JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&send-value
+		POP
+		.k-jt-state LDZ2 JSR2 #0204 ADD2
+		#0203 ;pk-ld JSR2
+		#00
+		;ip-str JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&sent
+		POP
+		#00 #0201 ;pk-st JSR2
+		!&loop
+	&none
+		POP
+		!&loop
+
+( the component's source name and the error message — ROM constants )
+@tc-name "text/Concat 00
+@tc-m-cap "concatenated 20 "string 20 "exceeds 20 "255 20 "bytes 00

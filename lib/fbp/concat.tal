@@ -1,0 +1,177 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/concat.tal — the layer-0 string concatenator, doc 3.
+  MicroFlo text/Concat: left (latch, str), right (trigger, str);
+  out (string), error (bytes) outs. On each right trigger the
+  latched left (a str payload, or the empty when unset or not a
+  str) is concatenated with the right's payload and emitted as a
+  fresh string IP (type 03, ip-str in ip.tal). A left that is not
+  a str counts as the empty; a right that is not a str is silently
+  dropped. llen + rlen > 255 (the kernel's IP cap) -> the
+  ERR_LIMIT (4) error envelope. The concatenated payload is copied
+  into the sb BEFORE any send — a parked send re-derives from the
+  sb, never from the arena. Requires msgenv (the error envelope).
+  sb: +100 left len, +101 right len scratch, +102..200 left bytes
+  (255, the full IP cap — the latch must hold any legal left),
+  +201 send kind (1 value, 3 error), +202 poll mask, +203 concat
+  len, +204..303 the concat copy, the tail from +0x3ec = the
+  kernel park cells (ip.tal, sb-util.tal). )
+
+@comp-concat ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the left defaults to the empty: the len 0 from zeroed RAM )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&send
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#00 #0201 ;pk-st JSR2
+		!&loop
+
+	&loop
+		#0202 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-left
+		POP
+		( the right port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-r
+		POP
+		SWP
+		DUP #01 EQU ?&r-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-left
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-l
+		POP
+		SWP
+		DUP #01 EQU ?&l-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-l
+		POP
+		#0202 ;pk-ld JSR2 #01 ORA #0202 ;pk-st JSR2
+		!&loop
+	&eos-r
+		POP
+		#0202 ;pk-ld JSR2 #02 ORA #0202 ;pk-st JSR2
+		!&loop
+
+	( the left: the latch — a str payload is kept (the len at
+	  sb+0x100, the bytes at sb+0x102..); anything else counts as
+	  the empty )
+	&l-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		( the len -> sb+0x100 first so the SUB2 sees pure shorts )
+		#0100 ;pk-st JSR2
+		DUP2
+		#0002 SUB2 LDA
+		#03 EQU ?&l-str
+		( the left is not a str: the empty latch )
+		#00 #0100 ;pk-st JSR2
+		POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&l-str
+		( the payload copy: sb+0x102.. )
+		.k-jt-state LDZ2 JSR2 #0102 ADD2
+		#0100 ;pk-ld JSR2
+		#00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	( the right: the trigger — a str payload concatenates; anything
+	  else is silently dropped, no error )
+	&r-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		( the right's len -> sb+0x101 scratch )
+		#0101 ;pk-st JSR2
+		DUP2
+		#0002 SUB2 LDA
+		#03 EQU ?&r-str
+		( the right is not a str: the silent drop )
+		POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&r-str
+		( the overflow check: the left's len + the right's len > 255 )
+		#0100 ;pk-ld JSR2 #00 SWP
+		#0101 ;pk-ld JSR2 #00 SWP
+		ADD2
+		( [ip, addr, sum] — the sum survives the check )
+		DUP2 #00ff GTH2 ?&r-over
+		( the sum's lo -> sb+0x16b now, so the copies run on a clean
+		  stack: the copy-2 memcpy pops three shorts and the right's
+		  addr must sit directly beneath its dst as the src )
+		#0203 ;pk-st JSR2
+		POP
+		( the copy 1: the left's bytes -> sb+0x202.. )
+		.k-jt-state LDZ2 JSR2 #0102 ADD2
+		.k-jt-state LDZ2 JSR2 #0204 ADD2
+		#0100 ;pk-ld JSR2
+		#00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		( the copy 2: the right's payload -> the concat's region +
+		  the left's len )
+		.k-jt-state LDZ2 JSR2 #0204 ADD2
+		#0100 ;pk-ld JSR2
+		#00 SWP
+		ADD2
+		#0101 ;pk-ld JSR2
+		#00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		( [ip^, ...ends popped] — the recv'd ip is a 1-byte slot id:
+		  drop it and drop the IP )
+		.k-jt-drop LDZ2 JSR2
+		#01 #0201 ;pk-st JSR2
+		!&send
+	&r-over
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		;tc-name ;tc-m-cap #04 ;msg-envelope JSR2
+		#03 #0201 ;pk-st JSR2
+		!&send
