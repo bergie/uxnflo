@@ -1,0 +1,184 @@
+#!/bin/sh
+# SPDX-License-Identifier: EUPL-1.2
+# build-graph.sh — compile a .fbp graph into a runnable ROM with the
+# uxnflo toolchain ROMs under a stock Varvara VM. POSIX sh, POSIX/GNU
+# text tools and uxncli only; no Node.
+#
+# Usage: sh scripts/build-graph.sh <graph.fbp> [output.rom]
+#
+#   <graph>.fbp --(fbpc)--> build/<name>.json        (uxnflo graph JSON)
+#     --(manstrip)--> build/<name>-strip.json + -includes.tal
+#         (the per-graph manifest and the ~include list: the used
+#          components' requires closure plus the base triple)
+#     --(graphc)--> build/<name>.tal                (the kernel's gt tables)
+#     --(link + drifblim)--> <output.rom>
+#
+# The per-graph worklists and manifest paths are compiled into the tool
+# ROMs (fbpc and graphc take their worklist as pre-filled IIPs in their
+# own gt tables; graphc's manifest paths live in comp-scan.tal's
+# @scan-m1/@scan-m2 strings), so each phase patches the tool's tables
+# with awk/sed into tmp/ and re-assembles a per-graph tool ROM with the
+# vendored Drifblim fork. manstrip takes its paths as console arguments
+# and needs no patching.
+#
+# The link phase writes build/<name>-main.tal — the human-inspectable
+# wrapper: the device lines, the include fragment, the gt tables, the
+# kernel config block, the metadata and the halt-on-quiescence main.
+#
+# Runs from anywhere; operates on the repository root.
+set -eu
+
+root=`CDPATH= cd -- "$(dirname -- "$0")/.." && pwd`
+cd "$root"
+
+usage() { echo "usage: $0 <graph.fbp> [output.rom]" >&2; exit 2; }
+[ $# -ge 1 ] && [ $# -le 2 ] || usage
+src=$1
+[ -f "$src" ] || { echo "no such graph: $src" >&2; exit 2; }
+
+case ${2-} in
+  '') out=build/`basename "$src" .fbp`.rom ;;
+  *) out=$2 ;;
+esac
+name=`basename "$out" .rom`
+case $name in
+  *[!a-z0-9-]*) echo "bad ROM name: $name (lowercase, digits, -)" >&2; exit 2 ;;
+esac
+
+# the stock VM: $UXNCLI, then PATH, then the conventional local install
+UXNCLI=${UXNCLI:-`command -v uxncli 2>/dev/null || echo "$HOME/.local/bin/uxncli"`}
+[ -x "$UXNCLI" ] || { echo "no uxncli found (set \$UXNCLI)" >&2; exit 1; }
+
+# run a ROM with a wall-clock guard: GNU timeout, then perl alarm, then bare
+guard() {
+  if command -v timeout >/dev/null 2>&1; then timeout 60 "$@"
+  elif command -v perl >/dev/null 2>&1; then perl -e 'alarm 60; exec @ARGV' "$@"
+  else "$@"
+  fi
+}
+
+# the assembler: built by make (the fixpoint bootstrap), not rebuilt here
+[ -f toolchain/drifblim.rom ] || {
+  echo "toolchain/drifblim.rom missing — run: make toolchain/drifblim.rom" >&2
+  exit 1
+}
+
+fail() { echo "build-graph: $1" >&2; exit 1; }
+
+# asm <main.tal> <out.rom> <log> — drifblim, failing on error markers
+# (drifblim may still write a ROM after a failed pass, so the log is
+# checked too)
+asm() {
+  guard "$UXNCLI" toolchain/drifblim.rom "$1" "$2" 2>"$3" || {
+    grep -v -- '-- Unused' "$3" >&2 || true
+    fail "assembling $2 failed"
+  }
+  if grep -qE 'invalid|duplicate|Exceeded|zero-page|Error' "$3"; then
+    grep -v -- '-- Unused' "$3" >&2 || true
+    fail "assembling $2 failed (error in drifblim log)"
+  fi
+}
+
+# the toolchain ROMs: reuse make check's builds when present
+tool() { # tool <main.tal> <build/xyz.rom>
+  [ -f "$2" ] && return 0
+  mkdir -p build
+  asm "$1" "$2" tmp/graph-build-tool.log
+}
+mkdir -p build tmp/graph-build
+tool apps/fbpc/main.tal build/fbpc.rom
+tool apps/graphc/main.tal build/graphc.rom
+tool apps/manstrip.tal build/manstrip.rom
+
+scratch=tmp/graph-build/$name
+mkdir -p "$scratch"
+
+# the worklist patcher: one gt-iips row (node 0, port 0, str, pool
+# length, offset 0) over the gt-data byte pool. Uxntal strings end at
+# whitespace, so the pool is the two comma-terminated path tokens and
+# the row's length is len(in) + 1 + len(out) bytes.
+worklist() { # worklist <graph.tal> <in-path> <out-path> <out.tal>
+  inlen=`printf '%s' "$2" | wc -c | tr -d ' '`
+  outlen=`printf '%s' "$3" | wc -c | tr -d ' '`
+  poollen=`printf '%02x' $(( inlen + 1 + outlen ))`
+  awk -v src="$2" -v dst="$3" -v len="$poollen" '
+    /^@gt-iips/ { print "@gt-iips 01"; print "\t00 00 01 03 " len " 0000"; skip=1; next }
+    skip==1 && /^@gt-names/ { skip=0 }
+    skip==1 { next }
+    /^@gt-data/ { printf "@gt-data \"%s, \"%s\n", src, dst; next }
+    { print }
+  ' "$1" > "$4"
+}
+
+# ---- phase 1: fbpc — the .fbp into graph JSON ---------------------------
+json=build/$name.json
+worklist apps/fbpc/graph.tal "$src" "$json" "$scratch/fbpc-graph.tal"
+sed "s|~apps/fbpc/graph.tal|~$scratch/fbpc-graph.tal|" \
+  apps/fbpc/main.tal > "$scratch/fbpc-main.tal"
+asm "$scratch/fbpc-main.tal" "$scratch/fbpc.rom" "$scratch/fbpc.log"
+rm -f "$json"
+guard "$UXNCLI" "$scratch/fbpc.rom" >/dev/null 2>&1 || fail "fbpc failed on $src"
+[ -f "$json" ] || fail "fbpc produced no $json"
+echo "FBPC     $src -> $json"
+
+# ---- phase 2: manstrip — the per-graph manifest + include list ----------
+strip=build/$name-strip.json
+inc=build/$name-includes.tal
+rm -f "$strip" "$inc"
+guard "$UXNCLI" build/manstrip.rom "$json" manifests/uxnflo.json \
+  "$strip" "$inc" >/dev/null 2>&1 || fail "manstrip failed on $json"
+[ -f "$strip" ] && [ -f "$inc" ] || fail "manstrip produced no $strip/$inc"
+echo "MANSTRIP $json -> $strip + $inc"
+
+# ---- phase 3: graphc — the graph JSON into gt tables --------------------
+gt=build/$name.tal
+worklist apps/graphc/graph.tal "$json" "$gt" "$scratch/graphc-graph.tal"
+sed "s|\"manifests/uxnflo.json 00|\"$strip 00|; s|\"manifests/uxnflo-test.json 00|\"$strip 00|" \
+  apps/graphc/comp-scan.tal > "$scratch/graphc-scan.tal"
+sed -e "s|~apps/graphc/graph.tal|~$scratch/graphc-graph.tal|" \
+  -e "s|~apps/graphc/comp-scan.tal|~$scratch/graphc-scan.tal|" \
+  apps/graphc/main.tal > "$scratch/graphc-main.tal"
+asm "$scratch/graphc-main.tal" "$scratch/graphc.rom" "$scratch/graphc.log"
+rm -f "$gt"
+guard "$UXNCLI" "$scratch/graphc.rom" >/dev/null 2>&1 || fail "graphc failed on $json"
+[ -f "$gt" ] || fail "graphc produced no $gt"
+echo "GRAPHC   $json -> $gt"
+
+# ---- phase 4: link — the wrapper, then the ROM ---------------------------
+main=build/$name-main.tal
+{
+  cat <<'EOF'
+( SPDX-License-Identifier: EUPL-1.2 )
+( generated by scripts/build-graph.sh — do not edit )
+( the compiled graph, linked against the uxnflo component library and
+  run to quiescence; the ROM main halts after the network stops )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+
+EOF
+  cat "$inc"
+  cat <<EOF
+
+~$gt
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =$name-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 0000 00 ( no snapshot hook, no trace ring, tracing off )
+
+@meta 00
+	"$name 00
+	01
+	56 0050
+
+@$name-main ( -- )
+	#80 .System/state DEO
+	JMP2r
+
+~src/k-ram.tal
+EOF
+} > "$main"
+asm "$main" "$out" "$scratch/link.log"
+echo "LINK     $main -> $out"
+echo "run:     $UXNCLI $out"

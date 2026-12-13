@@ -454,13 +454,13 @@
 			( the char was already popped by the xf trampoline )
 			JMP2r
 
-( -- ; the include-list fragment: the base triple, then the used
-  names' requires closure from the deps. c-i = the name index,
-  m1/m2 = the walk cells. )
+( -- ; the include-list fragment: the used names' requires closure
+  from the deps in first-seen order, then the base triple dedup'd
+  against it. A deps array may lead with a zero-page pad (mp-zp)
+  that must precede the kernel's |0100 — emitting the arrays first
+  lets the hand-ordered arrays control the layout. c-i = the name
+  index, m1/m2 = the walk cells. )
 @ms-includes ( -- )
-	;p-kernel ;ms-line-s JSR2
-	;p-sbutil ;ms-line-s JSR2
-	;p-ip ;ms-line-s JSR2
 	( the names )
 	#00 .c-i STZ
 	&names
@@ -530,7 +530,12 @@
 				  path entered with a clean stack )
 				.c-i LDZ INC .c-i STZ
 				!&names
-	&done JMP2r
+	&done
+		( the base triple, dedup'd: already-emitted entries skip )
+		;p-kernel ;ms-line-s JSR2
+		;p-sbutil ;ms-line-s JSR2
+		;p-ip ;ms-line-s JSR2
+		JMP2r
 
 ( str* -- ; a NUL-terminated line: ms-line-n with the strlen )
 @ms-line-s ( str* -- )

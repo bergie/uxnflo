@@ -1,0 +1,3 @@
+Concat out -> in Say(uxnflo/print)
+'Hello, ' -> left Concat(uxnflo/concat)
+'World!' -> right Concat(uxnflo/concat)

@@ -16,11 +16,12 @@
        with zero changes. The header always comes from the first
        manifest: the id/description describe the library, and graphc
        never reads them. Entries may come from any of the manifests.
-    2. the include-list fragment: the base triple (kernel, sb-util,
-       ip) plus the used components' requires closure from
-       manifests/uxnflo-deps.json, dedup'd in first-seen order (the
-       deps arrays are hand-ordered so this stays assembler-valid). A
-       name matched in a manifest but missing from the deps is a hard
+    2. the include-list fragment: the used components' requires closure
+       from manifests/uxnflo-deps.json in first-seen order, then the base
+       triple (kernel, sb-util, ip) dedup'd against it (the deps arrays
+       are hand-ordered so this stays assembler-valid; a deps array may
+       lead with a zero-page pad that must precede the kernel's |0100).
+       A name matched in a manifest but missing from the deps is a hard
        error — the link would break far from the cause.
 
   Both input shapes tolerate whitespace (the fbpc graph and the test

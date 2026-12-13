@@ -25,7 +25,8 @@ DRIF := toolchain/drifblim.rom
 ROMS := $(filter-out test/svc-probe.tal, \
 	$(wildcard test/*-test.tal) $(wildcard test/*-probe.tal) \
 	$(wildcard test/cswitch-*.tal) test/console-probe-rom.tal \
-	apps/slice1/slice1-test.tal apps/graphc/main.tal apps/fbpc/main.tal)
+	apps/slice1/slice1-test.tal apps/graphc/main.tal apps/fbpc/main.tal \
+	apps/manstrip.tal)
 
 all: check
 
@@ -62,11 +63,27 @@ check: $(DRIF) probe-include
 
 # TAP suites through the vendored pi-uxn harness (uxn2 CLI protocol), with
 # per-suite fixture resets. Needs Node; no npm — the harness is vendored.
+# The graph smoke compiles apps/hello/hello.fbp into a ROM with the POSIX
+# build chain and checks its Console output.
 test:
 	node scripts/run-tests.mjs
 	node scripts/fbpc-check-goldens.mjs
 	node scripts/fbpc-check-rejects.mjs
 	node scripts/fbpc-e2e.mjs
+	sh scripts/build-graph.sh apps/hello/hello.fbp
+	@out=`$(UXNCLI) build/hello.rom`; \
+	case "$$out" in *"Hello, World!"*) echo "graph smoke: OK";; *) echo "graph smoke: FAIL: $$out"; exit 1;; esac
+	sh scripts/build-graph.sh apps/hello/say-first.fbp
+	@out=`$(UXNCLI) build/say-first.rom`; \
+	case "$$out" in *"Hello, World!"*) echo "graph wake smoke: OK";; *) echo "graph wake smoke: FAIL: $$out"; exit 1;; esac
+
+# Compile a .fbp graph into a runnable ROM with the POSIX build chain
+# (the toolchain ROMs under uxncli, assembled by the vendored Drifblim;
+# no Node). Usage: make graph GRAPH=path/to/graph.fbp [ROM=path/to/out.rom]
+GRAPH ?= apps/hello/hello.fbp
+ROM ?=
+graph: $(DRIF)
+	sh scripts/build-graph.sh $(GRAPH) $(ROM)
 
 # Refresh the committed fbpc reference goldens (apps/fbpc/goldens/) from
 # the reference @noflo/fbp parser in the sibling noflo checkout — a
@@ -97,4 +114,4 @@ vendor:
 clean:
 	rm -rf build toolchain
 
-.PHONY: all probe-include check test lint vendor clean
+.PHONY: all probe-include check test graph lint vendor clean
