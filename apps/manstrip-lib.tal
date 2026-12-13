@@ -326,7 +326,7 @@
 			#0000 .c-m2 LDZ2 STA
 			.c-m2 LDZ2 .c-m2 STZ2
 			&call
-				.c-m1 LDZ2 ;m-buf #2800 ;ms-load JSR2
+				.c-m1 LDZ2 ;m-buf #3000 ;ms-load JSR2
 				( the load-fail: an empty manifest )
 				DUP2 #0000 EQU2 ?&mfail
 				POP2
@@ -692,7 +692,7 @@
 	&hdr
 		;p-tail #0002 ;ms-append JSR2
 		( the deps )
-		;p-deps ;d-buf #1500 ;ms-load JSR2
+		;p-deps ;d-buf #1800 ;ms-load JSR2
 		DUP2 #0000 EQU2 ?&ld
 		POP2
 		!&run2
@@ -716,6 +716,6 @@
 |9000 @o-buf $2800 ( the stripped manifest )
 |b800 @n-buf $0500 ( the used names: count + 32-byte entries )
 |bd00 @i-buf $0500 ( the include lines, \n-separated, NUL-terminated )
-|c200 @d-buf $1500 ( the deps file, NUL-terminated )
-|d700 @m-buf $2800 ( the manifest, loaded one at a time )
-|ff00 @a-buf $0100 ( the four arg slots, $40 each, NUL-terminated )
+|1000 @d-buf $1800 ( the deps file, NUL-terminated; past the ROM image )
+|2800 @m-buf $3000 ( the manifest, loaded one at a time )
+|5800 @a-buf $0100 ( the four arg slots, $40 each, NUL-terminated )

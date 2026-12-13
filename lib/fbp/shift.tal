@@ -1,0 +1,175 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/shift.tal — the layer-0 bit shift, doc 3. The arithmetic
+  list's shift primitive: amount (latch, int, default 0), value
+  (trigger, int); out (int). On each value trigger out = value
+  shifted by the latched amount: a positive amount shifts LEFT, a
+  negative one RIGHT (by the absolute value, nibble-masked to 0-15 —
+  Uxn SFT2 semantics). Zero amounts pass the value through. The
+  latch default comes from zeroed RAM. Unconnected outs drop their
+  sends (SPEC 3.x FBP norm). Runs until both in-streams have ended
+  (EOS), then closes its out-port with k-close and terminates.
+  Open/close brackets are transparent and dropped. Contract
+  violations freeze: non-number payloads (len != 2) and unknown recv
+  kinds.
+  State block: +00/01 the amount latch, +02/03 the value being
+  shifted (the send's payload source, re-derived on resume), +04 the
+  send-pending flag, +05 the poll mask. The sb tail from +0x3ec is
+  reserved for the kernel park cells — see lib/fbp/ip.tal and
+  src/k1/sb-util.tal. )
+
+@comp-shift ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the latch defaults to 0 from zeroed RAM — no init stores )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the send flow re-derives from the sb value )
+		!&send
+	&cont
+		POP
+		( the parked send completed: clear the marker and the flag )
+		#00 #03fb ;pk-st JSR2
+		#00 #0004 ;pk-st JSR2
+		!&loop
+
+	&loop
+		#0005 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the out, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-amount
+		POP
+		( the trigger port )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-val
+		POP
+		SWP
+		DUP #01 EQU ?&val-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-amount
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-amount
+		POP
+		SWP
+		DUP #01 EQU ?&amount-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+
+	&eos-amount
+		POP
+		#0005 ;pk-ld JSR2 #01 ORA #0005 ;pk-st JSR2
+		!&loop
+	&eos-val
+		POP
+		#0005 ;pk-ld JSR2 #02 ORA #0005 ;pk-st JSR2
+		!&loop
+
+	&amount-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&amount-len
+		!k-freeze
+	&amount-len
+		.k-jt-state LDZ2 JSR2
+		#0002
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&val-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&val-len
+		!k-freeze
+	&val-len
+		LDA2
+		.k-jt-state LDZ2 JSR2 #0002 ADD2
+		STA2
+		.k-jt-drop LDZ2 JSR2
+		#01 #0004 ;pk-st JSR2
+		!&send
+
+	( the send flow: one int per activation, parks between; the
+	  payload re-derives from the sb value )
+	&send
+		#0004 ;pk-ld JSR2
+		DUP #00 EQU ?&none
+		POP
+		;comp-shiftc JSR2
+		.k-jt-state LDZ2 JSR2 #0002 ADD2
+		#00
+		;ip-num JSR2
+		DUP #03 EQU ?&apark
+		DUP ?&sent
+		POP
+		( blocked: ip-num parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		#00 #0004 ;pk-st JSR2
+		!&loop
+	&none
+		POP
+		!&loop
+
+	&apark
+		POP #03 JMP2r
+
+( -- ; shift the sb value by the sb amount in place. Positive
+  amounts shift left, negative right; the count is nibble-masked
+  (Uxn SFT2: the shift byte's low nibble = left, high = right) )
+
+@comp-shiftc ( -- )
+	.k-jt-state LDZ2 JSR2 INC2 INC2 LDA2 ( the value at sb+2 )
+	.k-jt-state LDZ2 JSR2 INC2 LDA
+	#80 AND ?&right
+	( left: the magnitude into the shift byte's HIGH nibble —
+	  SFT: the high nibble shifts left )
+	.k-jt-state LDZ2 JSR2 INC2 LDA
+	#0f AND
+	#40 SFT
+	!&do
+	&right
+	( right: the magnitude as the shift byte's LOW nibble )
+	#00 .k-jt-state LDZ2 JSR2 INC2 LDA SUB
+	#0f AND
+	&do
+	SFT2
+	.k-jt-state LDZ2 JSR2 #0002 ADD2
+	STA2
+	JMP2r

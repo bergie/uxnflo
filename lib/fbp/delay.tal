@@ -1,0 +1,152 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/delay.tal — the layer-0 delay, doc 3. Data movement: in
+  (trigger, any); out (any). The packet-level analog of a time delay:
+  a ONE-DEEP register — on each arriving packet the PREVIOUS packet
+  is emitted; the first packet only primes the stage. Breaks
+  one-level feedback cycles; deeper delays chain. The original
+  packet's type is preserved and the payload copied into the sb
+  before any send (the parked-send re-derivation rule). The last
+  packet stays held when the in-stream ends: the out-stream closes
+  without flushing it — the delay delays, it does not buffer.
+  Unconnected outs drop their sends (SPEC 3.x FBP norm). Open/close
+  brackets on the in port are dropped (a data-packet register).
+  Runs until the in-stream has ended (EOS), then closes its out-port
+  with k-close and terminates. Contract violations freeze: unknown
+  recv kinds.
+  State block: +00 the primed flag, +01 the held type, +02 the held
+  len, +05 the arriving slot, +06 the emit's fresh slot, +0x100..
+  the held payload (the kernel's 255-byte payload cap). The sb tail
+  from +0x3ec is reserved for the kernel park cells — see
+  lib/fbp/ip.tal and src/k1/sb-util.tal. )
+
+@comp-delay ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( unprimed from zeroed RAM )
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the send flow re-derives from the held copy )
+		!&send
+	&cont
+		( the parked send completed: hold the staged packet now )
+		#00 #03fb ;pk-st JSR2
+		#00 #0003 ;pk-st JSR2
+		!&hold
+
+	&loop
+		( poll the single in-port; the mask = 0 )
+		#00
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( the in-stream is dead: close the out, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		( recv the arriving packet )
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-in
+		POP
+		SWP
+		DUP #01 EQU ?&in-data
+		DUP #02 EQU ?&in-drop
+		DUP #03 EQU ?&in-drop
+		!k-freeze
+	&park-recv
+		POP
+		pk-recv-park
+	&in-drop
+		POP
+		( brackets are transparent and not delayed: drop )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+	&eos-in
+		POP
+		( the in-stream ended: close the out, done — the held packet
+		  is dropped, not flushed )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+
+	&in-data
+		POP
+		( the arriving slot: sb+5 )
+		.k-jt-state LDZ2 JSR2 #0005 ADD2 STA
+		( primed? emit the held first, then hold this one )
+		.k-jt-state LDZ2 JSR2 LDA
+		?&send
+		( unprimed: hold this packet, prime, done )
+		!&hold
+
+	( the send flow: one packet per activation, parks between; the
+	  payload re-derives from the held copy, the type from sb+1 )
+	&send
+		( create: kind=01 data, type from sb+1, len from sb+2 )
+		#0002 ;pk-ld JSR2
+		#01
+		.k-jt-state LDZ2 JSR2 INC2 LDA
+		.k-jt-create LDZ2 JSR2
+		DUP #ff EQU ?&arena
+		( park the fresh slot; the copy re-derives from it )
+		.k-jt-state LDZ2 JSR2 #0006 ADD2 STA
+		( copy the held payload: src = sb+0x100, dst = arena+slot*104+4 )
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		.k-jt-state LDZ2 JSR2 #0006 ADD2 LDA #00 SWP #0104 MUL2
+		.k-p-arena LDZ2 ADD2 #0004 ADD2
+		#00 #0002 ;pk-ld JSR2
+		;k-memcpy JSR2
+		POP2 POP2
+		( park the slot + port 0, then try )
+		.k-jt-state LDZ2 JSR2 #0006 ADD2 LDA #03fc ;pk-st JSR2
+		#00 #03fd ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 #0006 ADD2 LDA
+		#00
+		.k-jt-send LDZ2 JSR2
+		DUP ?&held-sent
+		POP
+		pk-park-send
+		#02
+		JMP2r
+	&held-sent
+		POP
+		#00 #03fc ;pk-st JSR2
+		#00 #03fd ;pk-st JSR2
+		#00 #03fa ;pk-st JSR2
+		!&hold
+	&arena
+		POP
+		pk-arena-park
+		JMP2r
+
+	&hold
+		( the arriving slot: the type/len/payload into the held area )
+		.k-jt-state LDZ2 JSR2 #0005 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2
+		INC2 INC2 LDA
+		#0001 ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 #0005 ADD2 LDA
+		.k-jt-ipdata LDZ2 JSR2
+		#0002 ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		#00 #0002 ;pk-ld JSR2
+		;k-memcpy JSR2
+		POP2 POP2
+		( drop the arriving slot, prime )
+		.k-jt-state LDZ2 JSR2 #0005 ADD2 LDA .k-jt-drop LDZ2 JSR2
+		#01 #0000 ;pk-st JSR2
+		!&loop
