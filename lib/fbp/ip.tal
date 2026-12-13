@@ -58,14 +58,16 @@
 		#01
 		JMP2r
 	&o-arena
-		( the arena full: park code 3, resume id 7 — the component's
-		  entry dispatches on the id38 and re-runs the flow from the
-		  current sb state, which is exactly what the fresh path does
-		  when the create now succeeds )
+		( the arena full: pk-arena-park returns with park code 3 on the
+		  stack; propagate it as done^ — the component's caller parks
+		  and the resume id 7 re-runs the flow from the sb state )
 		POP
 		pk-arena-park
+		JMP2r
 
-( src* len^ port^ -- done^ ; send a data IP of len bytes from src )
+( src* len^ port^ -- done^ ; send a data IP of len bytes from src.
+  done^: 1 sent, 0 send-blocked (the conn is parked), 3 arena-full
+  (resume id 7 armed) — the caller must propagate 3 unchanged )
 @ip-data ( src* len^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&d-ok
@@ -105,6 +107,51 @@
 	&d-arena
 		POP
 		pk-arena-park
+		JMP2r
+
+( src* len^ port^ -- done^ ; send a string IP, type 03 — ip-data
+  with the Str type (the raw bytes, no NUL); same park discipline.
+  done^: 1 sent, 0 send-blocked, 3 arena-full — propagate 3 )
+@ip-str ( src* len^ port^ -- done^ )
+	#03fd ;pk-st JSR2
+	#03fc ;pk-ld JSR2 #00 EQU ?&s-ok
+	( a send is already pending: drop the src and len and return blocked )
+	POP2 POP
+	#00
+	JMP2r
+	&s-ok
+	#01 #03
+	.k-jt-create LDZ2 JSR2
+	DUP #ff EQU ?&s-arena
+	#03fc ;pk-st JSR2
+	#03fc ;pk-ld JSR2
+	#00 SWP
+	#0104 MUL2
+	.k-p-arena LDZ2 ADD2
+	DUP2 #0003 ADD2 LDA
+	#00 SWP
+	STH2
+	#0004 ADD2
+	STH2r
+	;k-memcpy JSR2
+	POP2 POP2
+	#03fc ;pk-ld JSR2
+	#03fd ;pk-ld JSR2
+	.k-jt-send LDZ2 JSR2
+	DUP ?&s-sent
+	POP
+	pk-park-send
+	#00
+	JMP2r
+	&s-sent
+		POP
+		pk-clear-send
+		#01
+		JMP2r
+	&s-arena
+		POP
+		pk-arena-park
+		JMP2r
 
 ( port^ -- done^ ; send a close bracket, empty label )
 @ip-close ( port^ -- done^ )
@@ -133,6 +180,7 @@
 	&c-arena
 		POP
 		pk-arena-park
+		JMP2r
 
 ( src* port^ -- done^ ; send a 2-byte big-endian number IP, type 02 )
 @ip-num ( src* port^ -- done^ )
@@ -173,6 +221,7 @@
 	&n-arena
 		POP
 		pk-arena-park
+		JMP2r
 
 ( val^ port^ -- done^ ; send a 1-byte boolean IP (type 01 — the
   library's boolean convention). Also the "just something" pulse
@@ -203,4 +252,4 @@
 		pk-clear-send
 		#01
 		JMP2r
-	&b-arena pk-arena-park
+	&b-arena pk-arena-park JMP2r
