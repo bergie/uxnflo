@@ -21,7 +21,7 @@ Two initial packets arrive on Concat's ports — `left` latches its string, `rig
 Building and running it is one command each, all POSIX:
 
 ```
-make graph                      # or: sh scripts/build-graph.sh apps/hello/hello.fbp
+sh scripts/build-graph.sh apps/hello/hello.fbp
 uxncli build/hello.rom          # prints: Hello, World!
 ```
 
