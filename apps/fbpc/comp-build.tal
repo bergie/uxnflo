@@ -276,12 +276,13 @@
 	&big
 		;b-e-big ;build-fail JSR2
 
-( -- addr* ; the next export record: sb+52 + count*6. 6 bytes:
-  value-off(2) dot-off(1) kind(1) alias-off(2); the count at sb+50,
-  the stage at sb+5f )
+( -- addr* ; the next export record: sb+52 + count*5. 5 bytes:
+  value-off(2) alias-off(2) kind(1); the count at sb+50, the stage
+  at sb+5f. The value word's dot split happens at emit time (the
+  zp scratch cells are free there) )
 @build-exp-rec ( -- addr* )
 	;build-sb JSR2 #0052 ADD2
-	;build-sb JSR2 #0050 ADD2 LDA #00 SWP #0006 MUL2
+	;build-sb JSR2 #0050 ADD2 LDA #00 SWP #0005 MUL2
 	ADD2
 	JMP2r
 
@@ -300,20 +301,35 @@
   "node", "port": "port"} — the node = the value word's prefix up
   to the dot, the port = the suffix )
 @build-exp-one ( -- )
-	;build-exp-rec JSR2 INC2 INC2 LDA .c-s2 STZ ( the dot-off )
-	;build-exp-rec JSR2
-	#0004 ADD2 LDA2 ( the alias off )
+	( the record: value-off(2) alias-off(2) kind(1) )
+	( the dot scan: the first '.' in the pool value string;
+	  the counter at sb+5e — the .c-s1 is the write cursor, not ours )
+	;build-sb JSR2 #005e ADD2
+	#00 SWP STA
+	&dot
+		;build-exp-rec JSR2 LDA2 ( the value-off, pool-relative )
+		;build-sb JSR2 #005e ADD2 LDA ( the dot-off )
+		ADD2 ;n-pool ADD2 LDA ( the char )
+		#2e EQU ?&dotf
+		#00 EQU ?&dotf
+		;build-sb JSR2 #005e ADD2 LDA INC
+		;build-sb JSR2 #005e ADD2 STA
+		!&dot
+	&dotf
+	( "alias": {"process": "node", "port": "port"} )
+	;build-exp-rec JSR2 INC2 INC2 LDA2 ( the alias off )
 	#22 ;b-put JSR2
 	;b-str JSR2
-	#22 ;b-put JSR2
-	#3a ;b-put JSR2
-	#20 ;b-put JSR2
+	#22 ;b-put JSR2 #3a ;b-put JSR2 #20 ;b-put JSR2
 	;b-c-proc ;b-lit JSR2
-	;build-exp-rec JSR2 LDA2
-	DUP2 .c-s2 LDZ ;b-putn JSR2 ( the node: the prefix )
+	( the node: the value word's prefix up to the dot )
+	;build-exp-rec JSR2 LDA2 ;n-pool ADD2
+	;build-sb JSR2 #005e ADD2 LDA ;b-putn JSR2
 	;b-c-pport ;b-lit JSR2
-	.c-s2 LDZ INC #00 SWP ADD2
-	;b-str JSR2 ( the port: the suffix )
+	( the port: the value word's suffix past the dot )
+	;build-exp-rec JSR2 LDA2
+	;build-sb JSR2 #005e ADD2 LDA INC ADD2 ;n-pool ADD2 SWP
+	;b-str JSR2
 	;b-c-prnd ;b-lit JSR2
 	JMP2r
 
@@ -325,7 +341,7 @@
 	#00 EQU ?&bexp-v
 	( the stage 1: the alias token completes the record )
 	.b-off LDZ2
-	;build-exp-rec JSR2 #0004 ADD2
+	;build-exp-rec JSR2 INC2 INC2
 	STA2
 	( the count++ )
 	;build-sb JSR2 #0050 ADD2 LDA INC
@@ -334,30 +350,16 @@
 	#00 ;build-sb JSR2 #005f ADD2 STA
 	JMP2r
 	&bexp-v
-	( the stage 0: the value word )
-	.b-off LDZ2 .c-s1 STZ2
+	( the stage 0: the value word — .b-off = its pool offset )
 	;build-exp-rec JSR2
-	( the value-off -> the record+0 )
-	.c-s1 LDZ2 SWP2 STA2
-	( the kind -> the record+3 )
-	;build-exp-rec JSR2 INC2 INC2 INC2
-	.c-s3 LDZ SWP STA
-	( the dot scan -> the record+2 )
-	#0000 .c-s2 STZ2
-	&bexp-dot
-		.c-s1 LDZ2 .c-s2 LDZ2 ADD2 ;n-pool ADD2 LDA
-		DUP #2e EQU ?&bexp-dotd
-		DUP #00 EQU ?&bexp-nodot
-		POP
-		.c-s2 LDZ2 INC2 .c-s2 STZ2
-		!&bexp-dot
-	&bexp-nodot
-		POP
-		;b-e-form ;build-fail JSR2
-	&bexp-dotd
-		.c-s2 LDZ
-		;build-exp-rec JSR2 INC2 INC2
-		SWP STA
+	.b-off LDZ2 SWP2 STA2
+	( the kind -> the record+4 )
+	.c-s3 LDZ
+	;build-exp-rec JSR2 #0004 ADD2
+	STA
+	( the stage 1: the alias expected )
+	#01 ;build-sb JSR2 #005f ADD2 STA
+	JMP2r
 		( the stage 1: the alias expected )
 		#01 ;build-sb JSR2 #005f ADD2 STA
 		JMP2r
@@ -1465,45 +1467,44 @@
 		;b-c-ine ;b-lit JSR2
 	&inits-d
 	( the exports: the inports/outports objects, only when present )
+	( the exports: the inports/outports objects, only when present )
 	;build-sb JSR2 #0050 ADD2 LDA #00 EQU ?&noexp
 	#2c ;b-put JSR2 #0a ;b-put JSR2
 	;b-c-inp ;b-lit JSR2
-	#00 ;build-sb JSR2 #0050 ADD2 STA
+	#00 ;build-sb JSR2 #005e ADD2 STA
 	&exp-i
-		;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA LTH ?&exp-i1
+		;build-sb JSR2 #005e ADD2 LDA ;build-sb JSR2 #0050 ADD2 LDA LTH ?&exp-i1
 		!&exp-i2
 		&exp-i1
-			;build-sb JSR2 #0050 ADD2 LDA #00 SWP #0006 MUL2 #0052 ;build-sb JSR2 ADD2 ADD2
-			INC2 INC2 INC2 LDA ( the kind )
+			;build-sb JSR2 #005e ADD2 LDA #00 SWP #0005 MUL2 #0052 ;build-sb JSR2 ADD2 ADD2
+			INC2 INC2 INC2 INC2 LDA ( the kind at record+4 )
 			#01 NEQ ?&exp-is
 			;build-exp-one JSR2
-			;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA INC LTH ?&exp-ic
-			!&exp-i2
-			&exp-ic
-				;b-c-sep ;b-lit JSR2
-			&exp-is
-				;build-sb JSR2 #0050 ADD2 LDA INC ;build-sb JSR2 #0050 ADD2 STA
-				!&exp-i
+			;build-sb JSR2 #0052 ADD2 LDA #0005 ADD2 ;build-sb JSR2 #0052 ADD2 STA
+			;build-sb JSR2 #005e ADD2 LDA INC ;build-sb JSR2 #005e ADD2 STA
+			!&exp-i
+		&exp-is
+			;build-sb JSR2 #005e ADD2 LDA INC ;build-sb JSR2 #005e ADD2 STA
+			!&exp-i
 		&exp-i2
 		;b-c-prnd ;b-lit JSR2
 		#2c ;b-put JSR2 #0a ;b-put JSR2
 		;b-c-outp ;b-lit JSR2
-		#00 ;build-sb JSR2 #0050 ADD2 STA
+		#00 ;build-sb JSR2 #005e ADD2 STA
 	&exp-o
-		;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA LTH ?&exp-o1
+		;build-sb JSR2 #005e ADD2 LDA ;build-sb JSR2 #0050 ADD2 LDA LTH ?&exp-o1
 		!&exp-o2
 		&exp-o1
-			;build-sb JSR2 #0050 ADD2 LDA #00 SWP #0006 MUL2 #0052 ;build-sb JSR2 ADD2 ADD2
-			INC2 INC2 INC2 LDA ( the kind )
+			;build-sb JSR2 #005e ADD2 LDA #00 SWP #0005 MUL2 #0052 ;build-sb JSR2 ADD2 ADD2
+			INC2 INC2 INC2 INC2 LDA ( the kind at record+4 )
 			#02 NEQ ?&exp-os
 			;build-exp-one JSR2
-			;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA INC LTH ?&exp-oc
-			!&exp-o2
-			&exp-oc
-				;b-c-sep ;b-lit JSR2
-			&exp-os
-				;build-sb JSR2 #0050 ADD2 LDA INC ;build-sb JSR2 #0050 ADD2 STA
-				!&exp-o
+			;build-sb JSR2 #0052 ADD2 LDA #0005 ADD2 ;build-sb JSR2 #0052 ADD2 STA
+			;build-sb JSR2 #005e ADD2 LDA INC ;build-sb JSR2 #005e ADD2 STA
+			!&exp-o
+		&exp-os
+			;build-sb JSR2 #005e ADD2 LDA INC ;build-sb JSR2 #005e ADD2 STA
+			!&exp-o
 		&exp-o2
 		;b-c-prnd ;b-lit JSR2
 		#0a ;b-put JSR2

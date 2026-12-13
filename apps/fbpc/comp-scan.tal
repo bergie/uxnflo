@@ -541,7 +541,8 @@
 		#015c ;pk-ld JSR2
 		DUP #03 LTH ?&f7c
 		POP
-		#0e #0158 ;pk-st JSR2
+		( the exports: the ':' and the alias word follow )
+		#14 #0158 ;pk-st JSR2
 		#04
 		JMP2r
 		&f7c
@@ -559,7 +560,7 @@
 			POP
 			( the alias ends: park the length, the next step emits it )
 			.s-i LDZ #015a ;pk-st JSR2
-			#0f #0158 ;pk-st JSR2
+			#15 #0158 ;pk-st JSR2
 			#04
 			JMP2r
 		&f14put
