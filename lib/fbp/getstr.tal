@@ -1,0 +1,189 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/getstr.tal — the layer-0 MsgPack map str extractor, doc 3.
+  MicroFlo msg/GetStr: key (latch, str), record (trigger, bytes);
+  out (string), missing (bool), error (bytes) outs. On each record
+  trigger the map is scanned for the latched key: a MsgPack str
+  value's raw content emitted as a fresh string IP (type 03, the raw
+  create+copy+send in getstr-snd.tal); a malformed record -> the
+  error envelope; the key absent -> the boolean 01 pulse on missing.
+  Requires mp-zp/mpcore/mpread/msgget. The span is header-inclusive;
+  the content is copied into the sb BEFORE any send — the scan drops
+  the record's arena slot, so a parked send re-derives from the sb.
+  Content > 255 bytes (the kernel's IP cap) errors.
+  sb: +00.. key latch, +102 value t, +103/06 span addr/len, +107
+  wire header, +108/09 err code/msg, +10d.. envelope scratch,
+  +167/68 envelope len, +169 send kind, +16a poll mask, +16b content
+  len, +16c header off, +180.. the payload copy, +0x3ec.. the kernel
+  park cells (ip.tal, sb-util.tal). )
+
+@comp-getstr ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&send
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		#00 #0169 ;pk-st JSR2
+		!&loop
+	&loop
+		#016a ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( every mapped in-port is dead: close the outs, done )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#02 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&ready
+		POP
+		DUP #00 EQU ?&p-key
+		POP
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-rec
+		POP
+		SWP
+		DUP #01 EQU ?&rec-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&p-key
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-key
+		POP
+		SWP
+		DUP #01 EQU ?&key-data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+	&eos-key
+		POP
+		#016a ;pk-ld JSR2 #01 ORA #016a ;pk-st JSR2
+		!&loop
+	&eos-rec
+		POP
+		#016a ;pk-ld JSR2 #02 ORA #016a ;pk-st JSR2
+		!&loop
+	&key-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#0001 ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 INC2 INC2
+		#0001 ;pk-ld JSR2
+		#00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		#01 #0000 ;pk-st JSR2
+		!&loop
+	&rec-data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		( the record's slot type must be Str (addr-2); the len goes
+		  to the sb first so the SUB2 sees pure shorts — the same
+		  discipline as getbytes' &rec-data )
+		#0106 ;pk-st JSR2
+		#0002 SUB2 LDA
+		#04 EQU ?&rec-bytes
+		( not a str: the BAD_INPUT error — the record's slot is
+		  still owned (the scan has not run), free it first )
+		.k-jt-drop LDZ2 JSR2
+		;gs-name ;gs-m-bytes #02 ;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&rec-bytes
+		;msg-scan JSR2
+		DUP #00 EQU ?&missing
+		#01 EQU ?&found
+		;gs-name
+		#0108 ;pk-ld JSR2
+		#0109 ;pk-ld JSR2
+		#0107 ;pk-ld JSR2
+		;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&found
+		#0102 ;pk-ld JSR2
+		#04 EQU ?&str-ok
+		( the wrong type: the BAD_INPUT error; the scan already
+		  freed the record's slot and consumed the id — the stack is
+		  clean after the type EQU )
+		;gs-name ;gs-m-type #02 ;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&str-ok
+		( strip the str header: fixstr=1, d9=2, da=3, db=5 )
+		#010a ;pk-ld JSR2
+		DUP #d9 EQU ?&o2
+		DUP #da EQU ?&o3
+		DUP #db EQU ?&o5
+		( the fixstr range: hdr - a0 <= 9 -> off 1; the GTH flag is
+		  consumed by the ?&bad branch itself, so the stack is clean )
+		#a0 SUB #09 GTH ?&bad
+		#01 #016c ;pk-st JSR2
+		!&soff
+		&o2 POP #02 #016c ;pk-st JSR2 !&soff
+		&o3 POP #03 #016c ;pk-st JSR2 !&soff
+		&o5 POP #05 #016c ;pk-st JSR2 !&soff
+	&bad
+		( an impossible header for t=4 — the defensive wrong-type;
+		  the scan already freed the slot and the flag was consumed
+		  by the branch — the stack is clean )
+		;gs-name ;gs-m-type #02 ;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&soff
+		#0105 ;pk-ld JSR2
+		#0106 ;pk-ld JSR2
+		#016c ;pk-ld JSR2
+		#00 SWP SUB2
+		SWP #00 EQU ?&c-ok
+		POP
+		( the cap error; the scan already freed the slot )
+		;gs-name ;gs-m-cap #02 ;msg-envelope JSR2
+		#03 #0169 ;pk-st JSR2
+		!&send
+	&c-ok
+		#016b ;pk-st JSR2
+		#0103 ;pk-ld JSR2
+		#0104 ;pk-ld JSR2
+		#016c ;pk-ld JSR2
+		#00 SWP ADD2
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		#016b ;pk-ld JSR2
+		#00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		#01 #0169 ;pk-st JSR2
+		!&send
+	&missing
+		POP
+		#02 #0169 ;pk-st JSR2
+		!&send

@@ -1,0 +1,113 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( msg-getstr-test.tal — the layer-0 library component: msg/GetStr.
+  Graph: g1's key latch IIP "a"; its record port receives five MsgPack
+  map records — 1: {"a": "AB"} (fixstr: the value emitted); 2: {"b":
+  "x"} (the key absent: the missing pulse); 3: {"a": int 7} (the wrong
+  type: the error envelope); 4: {"a": str16 200 bytes of 0xee} (the
+  value, len 200); 5: {"a": str8 "AB"} (the d9 header path: the value,
+  len 2). The out conns run at cap 1 so sends block mid-flow and park
+  until the observers drain.
+
+  Expected: v1 = 3 values (last len 02, last first byte 41, first
+  first byte 41); ms = 1 missing pulse; er = 1 error envelope. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~lib/fbp/mp-zp.tal
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/mpcore.tal
+~lib/fbp/mpread.tal
+~lib/fbp/mpwrite.tal
+~lib/fbp/msgget.tal
+~lib/fbp/msgenv.tal
+~lib/fbp/getstr.tal
+~lib/fbp/getstr-snd.tal
+~test/tap.tal
+~test/fx/msg-getstr-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0006 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all five processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #05 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: v1 = two values, the last len 200 first byte ee, the first
+	  record's first byte 41 ("A") )
+	#02 ;t-sb JSR2 LDA #03 EQU
+	#02 ;t-sb JSR2 INC2 LDA #02 EQU
+	#02 ;t-sb JSR2 INC2 INC2 LDA #41 EQU
+	#02 ;t-sb JSR2 #0003 ADD2 LDA #41 EQU
+	AND AND AND
+	;t-msg-v1 tap-ok
+	( 5: ms = one missing pulse for the absent key "b"; the cbob
+	  observer keeps only the count at sb+0 )
+	#03 ;t-sb JSR2 LDA #01 EQU
+	;t-msg-ms tap-ok
+	( 6: er = one error envelope (the wrong type) )
+	#04 ;t-sb JSR2 LDA #01 EQU
+	;t-msg-er tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-v1 "str 20 "values 00
+@t-msg-ms "missing 00
+@t-msg-er "envelope 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-msg-getstr 00
+	01
+	56 0050
+
+~src/k-ram.tal

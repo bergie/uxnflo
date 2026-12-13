@@ -1,0 +1,63 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/getstr-snd.tal — msg/GetStr's send flow, doc 3: one IP per
+  activation step, parks between, the payload re-derives from the
+  component's sb cells (getstr.tal). The value is a raw create+copy+
+  send (the string IP, type 03 — ip-data's Bytes type does not fit);
+  ip-str is ip-data for string IPs. Also the ROM message constants.
+  Note: the old gs-err helper (msg-envelope + the comp-getstr/send
+  JMP2) was removed: a JSI-called helper must not JMP2 into the
+  caller's flow — its return frame strands on the RST and the
+  re-entered flow accumulates park codes on the WST (the doc-3
+  helper rule). The error sites inline the envelope call instead. )
+
+	( the send flow: one IP per activation step, parks between; the
+	  value re-derives from the sb state )
+	&send
+		#0169 ;pk-ld JSR2
+		DUP #00 EQU ?&none
+		DUP #01 EQU ?&send-value
+		DUP #02 EQU ?&send-missing
+		POP
+		( the error envelope: the src = the 13-byte fixarray envelope,
+		  the len = the stored lo byte )
+		.k-jt-state LDZ2 JSR2 #010d ADD2
+		#0168 ;pk-ld JSR2
+		#02
+		;ip-data JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&send-value
+		POP
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		#016b ;pk-ld JSR2
+		#00
+		;ip-str JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&send-missing
+		POP
+		#01 #01
+		;ip-bool JSR2
+		DUP ?&sent
+		POP
+		#02 JMP2r
+	&sent
+		POP
+		#00 #0169 ;pk-st JSR2
+		!&loop
+	&none
+		POP
+		!&loop
+
+@gs-name "msg/GetStr 00
+
+@gs-m-bytes "record 20 "is 20 "not 20 "Bytes 00
+
+@gs-m-type "value 20 "is 20 "not 20 "a 20 "string 00
+
+@gs-m-cap "value 20 "exceeds 20 "255 20 "bytes 00
+
+( src* len^ port^ -- done^ ; ip-str lives in the shared ip.tal now
+  ( the string IP, type 03 ) — GetStr includes it via ip.tal )
