@@ -76,6 +76,7 @@
 	&resume-fwd
 		POP ( the resume id )
 		;fswalk-forward JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?fswalk-entries/ab
 		!fswalk-entries/skip-entry
 	&iip
@@ -112,6 +113,8 @@
 		( len = pathlen + 2 — the op byte and the NUL )
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2 INC2 INC2 NIP
 		;fswalk-req JSR2
+		DUP #03 EQU ?&apark
+		POP ( the done^: 0 here, 3 already jumped away )
 	&lopen-recv
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&lopen-park
@@ -167,5 +170,9 @@
 			STH2 #00 STH2r STA
 	.k-jt-state LDZ2 JSR2 #0080 ADD2
 	!fswalk-entries
+
+	&apark
+		POP #03 JMP2r
 ~src/k1/fswalk-entries.tal
+
 

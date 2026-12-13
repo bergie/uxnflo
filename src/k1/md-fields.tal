@@ -101,6 +101,7 @@
 		?&task-close
 		( batch end: forward the close bracket )
 		#00 ;ip-close JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?&ab
 		!&loop
 		&task-close
@@ -143,6 +144,7 @@
 			  on the stack as a byte for the INC that follows )
 			DUP #01 SUB #20 MUL #00 SWP
 			;md-emit-field JSR2
+			DUP #03 EQU ?&apark
 			#00 EQU ?&ab-sited
 			( sent: advance to the next site )
 			INC #003c ;pk-st JSR2
@@ -155,6 +157,7 @@
 		&f-close
 			POP
 			#00 ;ip-close JSR2
+			DUP #03 EQU ?&apark
 			#00 EQU ?&ab
 			( the close went through: the task is fully emitted )
 			#07 #003c ;pk-st JSR2
@@ -164,3 +167,7 @@
 			!&loop
 		&ab
 			#02 JMP2r
+
+
+	&apark
+		POP #03 JMP2r

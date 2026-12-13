@@ -162,6 +162,7 @@
 		.k-jt-state LDZ2 JSR2 #0004 ADD2
 		#00
 		;ip-num JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		( blocked: ip-num parked the conn; end with park code 2 )
@@ -176,6 +177,9 @@
 
 ( -- ; clamp the sb value into [min, max], storing back to sb+4.
   Unsigned 16-bit compares )
+
+	&apark
+		POP #03 JMP2r
 @comp-clampc ( -- )
 	( below: value < min → value = min )
 	.k-jt-state LDZ2 JSR2 #0004 ADD2 LDA2

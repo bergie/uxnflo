@@ -24,7 +24,7 @@
 	#03fb ;pk-ld JSR2
 	DUP ?&cont
 	POP
-	( dispatch on the resume id: 0 fresh, 7 arena retry )
+	( dispatch on the resume id: 0 fresh, 7 arena )
 	#03fa ;pk-ld JSR2
 	DUP #00 EQU ?&fresh
 	DUP #07 EQU ?&resend
@@ -33,13 +33,12 @@
 	!k-freeze
 	&fresh
 		POP
-		( the latches default to 0 from zeroed RAM — no init stores )
+		( the latches default to 0 from zeroed RAM )
 		!&loop
 	&resend
 		POP
-		( clear the resume id: the retry succeeds or re-parks fresh )
+		( clear the resume id — the send index still names the pending )
 		#00 #03fa ;pk-st JSR2
-		( the arena freed: the send index still names the pending bool )
 		!&send
 	&cont
 		POP
@@ -49,7 +48,7 @@
 		!&send
 
 	&loop
-		( poll with nothing but the mask on the stack: SPEC 3.9 plus
+		( poll with only the mask on the stack: SPEC 3.9 plus
 		  the k-poll stack-image contract; the mask skips ports whose
 		  stream has ended )
 		#0007 ;pk-ld JSR2
@@ -168,10 +167,10 @@
 		;comp-range JSR2
 		SWP
 		;ip-bool JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
-		( blocked: ip-bool parked the conn; end with park code 2 )
-		#02 JMP2r
+		#02 JMP2r ( blocked: the conn is parked )
 	&sent
 		POP
 		#0006 ;pk-ld JSR2 INC #0006 ;pk-st JSR2
@@ -185,6 +184,9 @@
   0 inside (min <= value <= max), 1 outside. Reads the sb state;
   the idx is stashed across the loads and dispatched on top
   afterwards. Unsigned 16-bit compares )
+
+	&apark
+		POP #03 JMP2r
 @comp-range ( idx^ -- bool^ )
 	STH
 	( below: value < min )

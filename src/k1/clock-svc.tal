@@ -29,10 +29,14 @@
 	&req
 		POP .k-jt-drop LDZ2 JSR2
 		;clock-emit JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?&ab ( the reply send blocked: park code 2 )
 		!&loop
 	&ab
 		#02 JMP2r
+
+	&apark
+		POP #03 JMP2r
 
 ( -- ; format Datetime into sb+0x00 and send it on port 0 )
 @clock-emit ( -- )
@@ -92,9 +96,13 @@
 	#14
 	#00
 	;ip-data JSR2
+	DUP #03 EQU ?&apark
 	JMP2r
 
 ( v* -- r^ ; v mod 10 )
+
+	&apark
+		POP #03 JMP2r
 @clock-mod10 ( v* -- r^ )
 	DUP2 #000a DIV2 #000a MUL2 SUB2
 	NIP

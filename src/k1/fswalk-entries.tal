@@ -84,6 +84,8 @@
 		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
 		ADD2 #0003 ADD2 NIP
 		;fswalk-req JSR2
+		DUP #03 EQU ?&apark
+		POP ( the done^ )
 	&ropen-recv
 		#01 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&ropen-park
@@ -104,6 +106,7 @@
 			.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
 			#00 STH2r STA
 			;fswalk-forward JSR2
+			DUP #03 EQU ?&apark
 			#00 EQU ?fswalk-entries/ab
 			!&skip-entry
 		&skip-entry
@@ -120,7 +123,12 @@
 		  stream stays open so the next rebuild can reuse it )
 		#06 #003c ;pk-st JSR2
 		#01 ;ip-close JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?fswalk-entries/ab
 		!comp-fswalk/loop
 	&ab
 		#02 JMP2r
+
+
+	&apark
+		POP #03 JMP2r

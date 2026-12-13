@@ -13,6 +13,7 @@
 ( step 4: the read REQ open — label = op 01 + name, port 0 )
 @toggle-flow/p4 ( -- )
 	#01 ;t-req-open JSR2
+	DUP #03 EQU ?&apark
 	?&p4ok
 		#05 #008f ;pk-st JSR2
 		#02
@@ -27,6 +28,7 @@
 	( reset the read length: the drain below accumulates from it, and
 	  the sb keeps the previous action's length across commands )
 	#00 ;ip-close JSR2
+	DUP #03 EQU ?&apark
 	?&p5ok
 		#06 #008f ;pk-st JSR2
 		#02
@@ -36,6 +38,9 @@
 	!&p6
 
 ( step 6: drain the read reply into sb+0x100, length at sb+0x80 )
+
+	&apark
+		POP #03 JMP2r
 @toggle-flow/p6
 	&drl
 		#01 .k-jt-recv LDZ2 JSR2
@@ -91,6 +96,7 @@
 ( step 8: the write REQ open — label = op 03 + name, port 0 )
 @toggle-flow/p8 ( -- )
 	#03 ;t-req-open JSR2
+	DUP #03 EQU ?&apark
 	?&p8ok
 		#09 #008f ;pk-st JSR2
 		#02
@@ -107,6 +113,7 @@
 	#ff
 	#00
 	;ip-data JSR2
+	DUP #03 EQU ?&apark
 	?&p9ok
 		#0a #008f ;pk-st JSR2
 		#02
@@ -135,6 +142,7 @@
 		STHr ( the remainder: ip-data wants [src, len, port] )
 		#00
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 	?&p10ok
 		#0b #008f ;pk-st JSR2
 		#02
@@ -146,6 +154,7 @@
 ( step 11: the write REQ close )
 @toggle-flow/p11 ( -- )
 	#00 ;ip-close JSR2
+	DUP #03 EQU ?&apark
 	?&p11ok
 		#0c #008f ;pk-st JSR2
 		#02
@@ -192,6 +201,7 @@
 @toggle-flow/p13 ( -- )
 	#0000 #00 #01
 	;ip-open JSR2
+	DUP #03 EQU ?&apark
 	?&p13ok
 		#00 #008f ;pk-st JSR2
 		#02

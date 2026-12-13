@@ -53,8 +53,12 @@
 	NIP ( s-len yields a short; ip-data takes the low byte )
 	#00
 	;ip-data JSR2
+	DUP #03 EQU ?&apark
 	JMP2r
 
+
+	&apark
+		POP #03 JMP2r
 @comp-mdparse ( -- )
 	;pk-send-resume JSR2
 	( the send-retry continuation: id39=1 after a completed retry;

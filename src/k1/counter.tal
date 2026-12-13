@@ -13,8 +13,12 @@
 	NIP
 	STHr
 	;ip-data JSR2
+	DUP #03 EQU ?&apark
 	JMP2r
 
+
+	&apark
+		POP #03 JMP2r
 @cnt-steps-full [
 	=cnt-s0 =cnt-s1 =cnt-s2 =cnt-s3 =cnt-s4 =cnt-s5 =cnt-s6 =cnt-s7
 	=cnt-s8 =cnt-s9 =cnt-s10 =cnt-s11 =cnt-s12 =cnt-s13 =cnt-s14

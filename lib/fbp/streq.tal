@@ -3,21 +3,20 @@
   MicroFlo math/StrEqual's interface: expected (latch, str), value
   (trigger, str); match/yes/no (bool) outs. On each value trigger:
   match = latched AND lengths equal AND bytes equal — the hasLatched
-  gate: a trigger before any expected yields match 0. Strings are length-delimited raw bytes (SPEC
-  3.5, not validated; payloads <= 255 bytes, the kernel's IP cap). The
-  port annotation, NoFlo practice: yes/no carry a 1-byte boolean 01 —
-  the usual "just something" payload; consumers ignore it. Only the
-  match out carries a meaningful payload. Unconnected outs drop their sends (SPEC
+  gate: a trigger before any expected yields match 0. Strings are
+  length-delimited raw bytes (SPEC 3.5, not validated; payloads
+  <= 255 bytes, the kernel's IP cap). The port annotation, NoFlo
+  practice: yes/no carry a 1-byte boolean 01 — the usual "just
+  something" payload; consumers ignore it. Only the match out
+  carries a meaningful payload. Unconnected outs drop their sends (SPEC
   3.x FBP norm). Runs until both in-streams have ended (EOS), then
   closes all three outs with k-close and terminates. Open/close
   brackets are transparent and dropped. Contract violations freeze:
   unknown recv kinds (string ports accept any data payload).
   State block: +00 the has-latch flag, +01 the expected length,
   +02.. the expected bytes, +0101 the equal flag for the pending
-  send (re-derived on resume), +0102 the send index (0 match, 1 bang
-  pending; 2 none), +0103 the poll mask. The sb tail from +0x3ec is
-  reserved for the kernel park cells — see lib/fbp/ip.tal and
-  src/k1/sb-util.tal. )
+  send, +0102 the send index (0 match, 1 bang, 2 none), +0103 the
+  poll mask; the sb tail from +0x3ec = the kernel park cells. )
 
 @comp-streq ( -- )
 	( retry a parked send first: it may complete the flow )
@@ -34,17 +33,16 @@
 	!k-freeze
 	&fresh
 		POP
-		( no latch from zeroed RAM: has stays 0 )
+		( no latch: has stays 0 from zeroed RAM )
 		!&loop
 	&resend
 		POP
-		( clear the resume id: the retry succeeds or re-parks fresh )
+		( clear the resume id — the send index still names it )
 		#00 #03fa ;pk-st JSR2
-		( the arena freed: the send index still names the pending send )
 		!&send
 	&cont
 		POP
-		( the parked send completed: clear the marker, advance )
+		( the parked send completed: clear the marker )
 		#00 #03fb ;pk-st JSR2
 		#0102 ;pk-ld JSR2 INC #0102 ;pk-st JSR2
 		!&send
@@ -148,15 +146,16 @@
 		#01 #01
 	&bang-send
 		;ip-bool JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
-		( blocked: ip-bool parked the conn; end with park code 2 )
-		#02 JMP2r
+		#02 JMP2r ( blocked: the conn is parked )
 	&send-match
 		POP
 		#0101 ;pk-ld JSR2
 		#00
 		;ip-bool JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		#02 JMP2r
@@ -169,12 +168,14 @@
 		#00 #0102 ;pk-st JSR2
 		!&loop
 
-( addr* len^ -- f^ ; the equality verdict for the value payload:
-  latched AND lengths equal AND bytes equal. Compares in place —
-  the value IP is never copied into the state block. Uses the
-  kernel's zp scratch cells s1/s2 across the byte loop; no kernel
-  routine runs inside the loop, so the borrow is legal per the
-  ZP ownership rule )
+( addr* len^ -- f^ ; the equality verdict: latched AND lengths
+  equal AND bytes equal, compared in place — the value IP is never
+  copied into the sb. Uses the kernel's zp scratch cells s1/s2
+  across the byte loop; no kernel routine runs inside it, so the
+  borrow is legal per the ZP ownership rule )
+
+	&apark
+		POP #03 JMP2r
 @comp-veq ( addr* len^ -- f^ )
 	.k-jt-state LDZ2 JSR2
 	DUP2 LDA ?&has

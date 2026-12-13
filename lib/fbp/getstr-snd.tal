@@ -24,6 +24,7 @@
 		#0168 ;pk-ld JSR2
 		#02
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		#02 JMP2r
@@ -33,6 +34,7 @@
 		#016b ;pk-ld JSR2
 		#00
 		;ip-str JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		#02 JMP2r
@@ -40,6 +42,7 @@
 		POP
 		#01 #01
 		;ip-bool JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		#02 JMP2r
@@ -51,6 +54,9 @@
 		POP
 		!&loop
 
+
+	&apark
+		POP #03 JMP2r
 @gs-name "msg/GetStr 00
 
 @gs-m-bytes "record 20 "is 20 "not 20 "Bytes 00

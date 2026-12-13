@@ -125,6 +125,7 @@
 		#0000 ;pk-ld JSR2
 		#00
 		;ip-bool JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		( blocked: ip-bool parked the conn; end with park code 2 )
@@ -136,3 +137,7 @@
 	&none
 		POP
 		!&loop
+
+
+	&apark
+		POP #03 JMP2r

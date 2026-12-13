@@ -12,6 +12,7 @@
 		( the REQ open succeeded: send the REQ close, then await the RES )
 		#02 #003c ;pk-st JSR2
 		#00 ;ip-close JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?fswalk-entries/ab
 		!comp-fswalk/lopen-recv
 	&sc-req-done
@@ -29,12 +30,14 @@
 		.k-jt-ipdata LDZ2 JSR2
 		#01
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?fswalk-entries/ab
 		#003d ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
 		( continue the chunks loop with a call, so the forward's tail
 		  keeps a return frame )
 		;fswalk-forward JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?fswalk-entries/ab
 		!fswalk-entries/skip-entry
 	&sc-chunk
@@ -43,9 +46,14 @@
 		#003d ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
 		;fswalk-forward JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?fswalk-entries/ab
 		!fswalk-entries/skip-entry
 	&sc-sub-done
 		POP
 		( the substream close succeeded: advance to the next entry )
 		!fswalk-entries/skip-entry
+
+
+	&apark
+		POP #03 JMP2r

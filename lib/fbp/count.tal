@@ -153,6 +153,7 @@
 		.k-jt-state LDZ2 JSR2
 		#00
 		;ip-num JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		#02 JMP2r
@@ -166,6 +167,9 @@
 
 ( -- ; value_ = satAdd(value_, step): the sum saturates at 0xffff
   when the step would overflow the 16-bit unsigned range )
+
+	&apark
+		POP #03 JMP2r
 @comp-satadd ( -- )
 	( room = 0xffff - value ; saturate when step > room )
 	.k-jt-state LDZ2 JSR2 LDA2

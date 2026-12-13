@@ -2309,3 +2309,14 @@ Building `apps/manstrip.tal` (WD8, per-graph manifest stripper + include-list ge
 Design note landed with the tool: the per-name matched-flag byte stores the 1-based manifest index (first wins). Include-list build: index 1 (library manifest) missing from deps = hard error; index ≥2 (auxiliary manifests, e.g. the test fixtures) = skipped — hand-linked by the caller. This keeps the strict link-rot contract without requiring deps entries for test files (which can never be `~include`d whole — they carry their own entry points).
 
 Verification habit that paid off twice: byte-comparing harness vs stock uxncli outputs (`cmp`) after every fix — the two agree exactly, so a divergence would be a harness bug, not a tool bug.
+
+## Session 22 — the done^=3 propagation sweep: tooling the mechanical edit, three scope traps
+
+The flagged follow-up landed: every `ip-*` send call site in `lib/` and `src/` now checks `DUP #03 EQU ?&apark` after the send and ends the activation with park code 3 (98 checks, 41 files; the kernel's wake path — k-drop wakes every status-4 process, the entry's resume id 7 re-runs the send flow — was already complete). Done with a sweep script (`tmp/done3-sweep.py`), then hand-fixed what the tool taught us:
+
+- **Transitive helpers**: a JSI-called wrapper around an `ip-*` send (`cnt-send`, `clock-emit`, `t-req-open`, `fswalk-forward`, `fswalk-req`, `md-emit-field`, `file-svc-open/close`, `qa-req-open`) must check inside itself AND its callers must check the propagated value — a fixed-depth unwind inside `pk-arena-park` cannot work because the frame depth varies by call site. The wrapper audit (script: every `;label JSR2` whose target body contains an `ip-*` call) is the reusable check.
+- **Sublabel scope with slashed top-level labels**: `@toggle-flow/p4` sets the assembler scope to `toggle-flow` (drifblim and the JS assembler agree), so every section's `&apark` is the SAME label — the sweep's per-section appends were duplicates. One `&apark` per file scope.
+- **The include-boundary scope trap** (three instances): a `&apark` appended at the end of a file that ends with `~include` binds to the LAST top-level label of the INCLUDED file, not the referencing file's section — and the two assemblers disagree on it (drifblim assembled, the JS assembler caught it as `Reference invalid`). Rule: cross-referenced sublabel blocks go before the file's trailing includes. Worth remembering for every future mechanical multi-file edit here.
+- **Void helpers**: `fswalk-req` returned nothing on its normal path — a caller-side `DUP #03` faults on the empty stack. A helper whose arena path returns done^ must return done^ (0) on ALL paths.
+
+The suites cannot exercise the arena-full path (16 slots, small graphs), so the swept branches are dead code verified only by assembly + the unchanged live paths. A >16-IPs-in-flight fixture is the remaining verification gap, queued with the text family.

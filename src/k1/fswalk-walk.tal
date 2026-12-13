@@ -9,21 +9,30 @@
 	STHr #00
 	#01 #003c ;pk-st JSR2
 	;ip-open JSR2
+	DUP #03 EQU ?&apark
 	#00 EQU ?&fswalk-req-blocked
 	( the open went through: send the REQ close )
 	#02 #003c ;pk-st JSR2
 	#00 ;ip-close JSR2
+	DUP #03 EQU ?&apark
 	#00 EQU ?&fswalk-req-blocked
+	( done^ = 0: the send went through, or the block is recorded
+	  in the sb — the resume machinery re-runs it )
+	#00
 	JMP2r
 	&fswalk-req-blocked
 	( the pending send is recorded in the sb (site 1 or 2); the flow
 	  resumes at &sc-req-close or &sc-req-done )
+	#00
 	JMP2r
 
 ( -- done^ ; receive one read reply on in1 and forward it downstream as
   open(label = name at sb+0x180) data* close; emits nothing when the
   reply carried no data. done = 0 when a downstream send blocked (the
   pending park is recorded in the sb); the caller aborts with park 2 )
+
+	&apark
+		POP #03 JMP2r
 @fswalk-forward ( -- )
 	( receive the data/close tail of the current RES reply. The
 	  substream open flag at sb+0x1e0 stays as the caller left it: the
@@ -61,6 +70,7 @@
 			#01
 			#03 #003c ;pk-st JSR2
 			;ip-open JSR2
+			DUP #03 EQU ?&apark
 			#00 EQU ?&fwd-block
 			( the open went through: set the flag )
 				.k-jt-state LDZ2 JSR2 #01e0 ADD2 STH2
@@ -72,6 +82,7 @@
 				#01ea ;pk-ld JSR2
 				#01
 						;ip-data JSR2
+						DUP #03 EQU ?&apark
 						#00 EQU ?&fwd-block
 					( the chunk went through: drop the recv'd ip )
 					#003d ;pk-ld JSR2
@@ -90,5 +101,10 @@
 			&fwd-close
 							#05 #003c ;pk-st JSR2
 				#01 ;ip-close JSR2
+				DUP #03 EQU ?&apark
 							JMP2r
 
+
+
+	&apark
+		POP #03 JMP2r

@@ -124,6 +124,7 @@
 		#0c
 		#00
 		;ip-open JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?ix-write-reply/ab
 	&open-done
 		( chunk offsets: remaining = ptr - sb, offset = 0 )
@@ -152,6 +153,7 @@
 			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
 			NIP #00
 			;ip-data JSR2
+			DUP #03 EQU ?&apark
 			#00 EQU ?ix-write-reply/ab
 		&chunk-cont
 			( off += n ; rem -= n )
@@ -165,6 +167,7 @@
 		&chunks-done
 			#03 #03fe ;pk-st JSR2
 			#00 ;ip-close JSR2
+			DUP #03 EQU ?&apark
 			#00 EQU ?ix-write-reply/ab
 			( the REQ stream stays open across rebuilds; drain the reply )
 			#01 .k-jt-recv LDZ2 JSR2
@@ -174,4 +177,9 @@
 			SWP
 			DUP #02 EQU ?ix-write-reply/ropen
 			POP POP !k-freeze
+
+	&apark
+		POP #03 JMP2r
 ~src/k1/ix-write-reply.tal
+
+

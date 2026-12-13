@@ -86,6 +86,7 @@
 		.k-jt-state LDZ2 JSR2 #0140 ADD2 LDA
 		?&row
 		#00 ;ip-close JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?&ab
 		!&loop
 		&row
@@ -106,6 +107,7 @@
 		SWP2 NIP #00
 		#01 #003c ;pk-st JSR2
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 		#00 EQU ?&ab
 	&row-cont
 		( reset the field counter )
@@ -115,5 +117,8 @@
 	&ab
 		#02 JMP2r
 
+
+	&apark
+		POP #03 JMP2r
 @tsv-tab 09 00
 @tsv-lf 0a 00

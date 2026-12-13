@@ -10,6 +10,7 @@
 ( step 6: the write REQ open — label = op 03 + name, port 0 )
 @quickadd-flow/p6 ( -- )
 	#03 ;qa-req-open JSR2
+	DUP #03 EQU ?&apark
 	?&p6ok
 		#07 #008f ;pk-st JSR2
 		#02
@@ -30,6 +31,7 @@
 	SWP2 NIP ( src on top; the len short narrows to its low byte )
 	#00
 	;ip-data JSR2
+	DUP #03 EQU ?&apark
 	?&p7ok
 		#08 #008f ;pk-st JSR2
 		#02
@@ -43,6 +45,7 @@
 		#ff
 		#00
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 		?&p7ok
 			#08 #008f ;pk-st JSR2
 			#02
@@ -55,6 +58,9 @@
 	!&p8
 
 ( step 8: content chunk 2 — the remainder past 255, skipped when short )
+
+	&apark
+		POP #03 JMP2r
 @quickadd-flow/p8 ( -- )
 	.k-jt-state LDZ2 JSR2 #0082 ADD2 LDA2
 	DUP2 #00ff GTH2 ?&p8go
@@ -70,6 +76,7 @@
 		STHr ( the remainder: ip-data wants [src, len, port] )
 		#00
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 	?&p8ok
 		#09 #008f ;pk-st JSR2
 		#02
@@ -81,6 +88,7 @@
 ( step 9: the write REQ close )
 @quickadd-flow/p9 ( -- )
 	#00 ;ip-close JSR2
+	DUP #03 EQU ?&apark
 	?&p9ok
 		#0a #008f ;pk-st JSR2
 		#02
@@ -127,6 +135,7 @@
 @quickadd-flow/p11 ( -- )
 	#0000 #00 #01
 	;ip-open JSR2
+	DUP #03 EQU ?&apark
 	?&p11ok
 		#00 #008f ;pk-st JSR2
 		#02

@@ -80,6 +80,7 @@
 		#01
 		#0000 ;pk-ld JSR2
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&m-sent
 		POP
 		( blocked: ip-data parked the conn; end with park code 2 )
@@ -89,4 +90,7 @@
 		!&loop
 
 ( the empty fixmap(0) wire constant )
+
+	&apark
+		POP #03 JMP2r
 @mr-emp 80

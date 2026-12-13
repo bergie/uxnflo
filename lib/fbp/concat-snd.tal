@@ -16,6 +16,7 @@
 		#0168 ;pk-ld JSR2
 		#01
 		;ip-data JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		#02 JMP2r
@@ -25,6 +26,7 @@
 		#0203 ;pk-ld JSR2
 		#00
 		;ip-str JSR2
+		DUP #03 EQU ?&apark
 		DUP ?&sent
 		POP
 		#02 JMP2r
@@ -37,5 +39,8 @@
 		!&loop
 
 ( the component's source name and the error message — ROM constants )
+
+	&apark
+		POP #03 JMP2r
 @tc-name "text/Concat 00
 @tc-m-cap "concatenated 20 "string 20 "exceeds 20 "255 20 "bytes 00

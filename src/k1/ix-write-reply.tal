@@ -47,10 +47,14 @@
 		&dsig
 			#0000 #00 #01
 			;ip-open JSR2
+			DUP #03 EQU ?&apark
 			#00 EQU ?&ab
 			!comp-idxwrite/loop
 		&ab
 			#02 JMP2r
 
+
+	&apark
+		POP #03 JMP2r
 @ix-header "id 09 "status 09 "due 09 "priority 09 "title 0a 00
 @ix-name "index.tsv 00

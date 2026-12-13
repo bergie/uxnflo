@@ -5,24 +5,36 @@
 	.k-jt-state LDZ2 JSR2
 	#01 #00
 	;ip-open JSR2
+	DUP #03 EQU ?&apark
 	JMP2r
 
 ( src* len* -- ; send one data IP carrying len bytes copied from src )
 ( len MUST be 1..255; the low byte is used )
+
+	&apark
+		POP #03 JMP2r
 @file-svc-data ( src* len* -- )
 	SWP POP
 	#00
 	;ip-data JSR2
+	DUP #03 EQU ?&apark
 	JMP2r
 
 ( -- ; send a close bracket with an empty label on port 0 )
+
+	&apark
+		POP #03 JMP2r
 @file-svc-close ( -- )
 	#00 ;ip-close JSR2
+	DUP #03 EQU ?&apark
 	JMP2r
 
 ( -- ; File 3 boundary: shares page a0 with file1 — the action
   components only issue REQs while the rebuild pipeline is quiesced,
   so the two services never drive the device concurrently )
+
+	&apark
+		POP #03 JMP2r
 @file3-svc ( -- )
 	&loop
 		#00a0 ;file-svc-cycle JSR2

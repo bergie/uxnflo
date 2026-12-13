@@ -137,7 +137,13 @@
 	NIP INC
 	#00
 	;ip-open JSR2
+	DUP #03 EQU ?&apark
 	JMP2r
 
+
+	&apark
+		POP #03 JMP2r
 ~src/k1/toggle-flow.tal
 ~src/k1/toggle-patch.tal
+
+
