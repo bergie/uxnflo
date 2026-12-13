@@ -166,6 +166,11 @@ for (const fx of fixtures) {
   const stripPath = path.join(root, `build/fbpc/${fx.name}-strip.json`);
   const incPath = path.join(root, `build/fbpc/${fx.name}-includes.tal`);
 
+  // phase 0.9: the exports debug variant
+  if (process.env.FBPC_EXPORTS_DEBUG) {
+    const tal = variant('fbpc-exports', 'apps/fbpc/main.tal', 'apps/fbpc/graph.tal', 'apps/fbpc/fx/exports.fbp', 'build/fbpc/exports.json');
+    console.log('variant at', tal);
+  }
   // phase 1: fbpc compiles the .fbp fixture
   {
     fs.rmSync(jsonPath, { force: true });

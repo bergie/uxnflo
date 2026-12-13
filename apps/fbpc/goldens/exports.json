@@ -1,0 +1,10 @@
+{
+  "nodes": [
+    { "id": "A", "component": "a" },
+    { "id": "B", "component": "b" }
+  ],
+  "edges": [
+    { "source": { "id": "A", "port": "OUT" }, "target": { "id": "B", "port": "IN" } }
+  ],
+  "inits": []
+}

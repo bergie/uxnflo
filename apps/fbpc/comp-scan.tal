@@ -362,6 +362,8 @@
 	DUP #11 EQU ?&f11
 	DUP #12 EQU ?&f12
 	DUP #13 EQU ?&f13
+	DUP #14 EQU ?&f14
+	DUP #15 EQU ?&f15
 	POP ( the unknown step: the flow cell is stale )
 	#00
 	JMP2r
@@ -529,6 +531,45 @@
 		&f6big
 			;scan-e-name ;scan-err JSR2
 	&f7 ( the directive name emit )
+		POP
+		;c-str
+		#015a ;pk-ld JSR2
+		#01 #01
+		;scan-emit JSR2
+		( the exports' first word = node.port: the ':' and the alias
+		  word follow; the defaults go straight to the close )
+		#015c ;pk-ld JSR2
+		DUP #03 LTH ?&f7c
+		POP
+		#0e #0158 ;pk-st JSR2
+		#04
+		JMP2r
+		&f7c
+			POP
+			#08 #0158 ;pk-st JSR2
+			#04
+			JMP2r
+	&f14 ( the export's alias: consume ':', scan the alias word )
+		POP
+		;scan-adv JSR2 ( past ':' )
+		#0000 .s-i STZ2
+		&f14val
+			;scan-peek JSR2
+			DUP ;scan-c-word JSR2 ?&f14put
+			POP
+			( the alias ends: park the length, the next step emits it )
+			.s-i LDZ #015a ;pk-st JSR2
+			#0f #0158 ;pk-st JSR2
+			#04
+			JMP2r
+		&f14put
+			.s-i LDZ #3f GTH ?&f14big
+			;scan-put JSR2
+			;scan-adv JSR2
+			!&f14val
+		&f14big
+			;scan-e-name ;scan-err JSR2
+	&f15 ( the export's alias emit )
 		POP
 		;c-str
 		#015a ;pk-ld JSR2
@@ -1031,18 +1072,24 @@
 	  the reference re-parses the rest of the line as new statements )
 	;scan-end-stmt JSR2
 	( the word parks in c-str: word-body NUL-terminates it there )
-	;c-str ;scan-k-in ;s-eq JSR2 ?&exp
-	;c-str ;scan-k-out ;s-eq JSR2 ?&exp
+	;c-str ;scan-k-in ;s-eq JSR2 ?&ein
+	;c-str ;scan-k-out ;s-eq JSR2 ?&eout
 	;c-str ;scan-k-di ;s-eq JSR2 ?&din
 	;c-str ;scan-k-do ;s-eq JSR2 ?&dout
 	;scan-e-char ;scan-err JSR2
-	&exp
-		;scan-e-exp ;scan-err JSR2
 	&din
 		#01 ;scan-directive-val JSR2
 		JMP2r
 	&dout
 		#02 ;scan-directive-val JSR2
+		JMP2r
+	&ein
+		( the export bracket payloads: 0x0b/0x0c — the 03 is the
+		  connection's, the phase would not disambiguate them )
+		#0b ;scan-directive-val JSR2
+		JMP2r
+	&eout
+		#0c ;scan-directive-val JSR2
 		JMP2r
 
 ( kind^ -- f^ ; the directive: the open emit paces (flow 6), the

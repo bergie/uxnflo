@@ -57,6 +57,11 @@
 @b-c-clc 20 20 5d 2c 0a 00
 @b-c-clf 20 20 5d 0a 00
 @b-c-end 7d 0a 00
+@b-c-inp 20 20 22 "inports 22 ": 20 7b 00
+@b-c-outp 20 20 22 "outports 22 ": 20 7b 00
+@b-c-proc 7b 20 22 "process 22 ": 20 22 00
+@b-c-pport 22 2c 20 22 "port 22 ": 20 22 00
+@b-c-prnd 22 20 7d 00
 @b-c-sep 2c 0a 00
 @b-c-id 20 20 20 20 7b 20 22 "id 22 ": 20 22 00
 @b-c-mid 22 2c 20 22 "component 22 ": 20 22 00
@@ -189,8 +194,13 @@
 	;b-e-form ;build-fail JSR2
 	&dir
 		POP
-		( the directive kind: 01 in, 02 out )
+		( the directive kind: 01 in, 02 out — the defaults; 0b/0c the
+		  exports: the value = node.port (interned), the alias token
+		  follows (the export stage flag at sb+5f) )
 		;build-sb JSR2 #0005 ADD2 LDA #02 EQU ?&dout
+		;build-sb JSR2 #0005 ADD2 LDA #0b EQU ?&exp-in
+		;build-sb JSR2 #0005 ADD2 LDA #0c EQU ?&exp-out
+		( the default: 01 )
 		.b-off LDZ2 ( val )
 		;build-sb JSR2 ( addr: def-in at sb+00 )
 		STA2
@@ -200,6 +210,12 @@
 		;build-sb JSR2 #0002 ADD2
 		STA2
 		JMP2r
+		&exp-in
+			#01 ;build-export JSR2
+			JMP2r
+		&exp-out
+			#02 ;build-export JSR2
+			JMP2r
 	&elem
 		POP
 		;build-elem-token JSR2
@@ -260,6 +276,92 @@
 	&big
 		;b-e-big ;build-fail JSR2
 
+( -- addr* ; the next export record: sb+52 + count*6. 6 bytes:
+  value-off(2) dot-off(1) kind(1) alias-off(2); the count at sb+50,
+  the stage at sb+5f )
+@build-exp-rec ( -- addr* )
+	;build-sb JSR2 #0052 ADD2
+	;build-sb JSR2 #0050 ADD2 LDA #00 SWP #0006 MUL2
+	ADD2
+	JMP2r
+
+( off* n^ -- ; the first n bytes of the pool string at off )
+@b-putn ( off* n^ -- )
+	&bpn
+		#00 EQU ?&bpnd
+		#01 SUB
+		DUP2 LDA ;b-put JSR2 INC2
+		!&bpn
+	&bpnd
+	POP2
+	JMP2r
+
+( -- ; one export record as a JSON member: "alias": {"process":
+  "node", "port": "port"} — the node = the value word's prefix up
+  to the dot, the port = the suffix )
+@build-exp-one ( -- )
+	;build-exp-rec JSR2 INC2 INC2 LDA .c-s2 STZ ( the dot-off )
+	;build-exp-rec JSR2
+	#0004 ADD2 LDA2 ( the alias off )
+	#22 ;b-put JSR2
+	;b-str JSR2
+	#22 ;b-put JSR2
+	#3a ;b-put JSR2
+	#20 ;b-put JSR2
+	;b-c-proc ;b-lit JSR2
+	;build-exp-rec JSR2 LDA2
+	DUP2 .c-s2 LDZ ;b-putn JSR2 ( the node: the prefix )
+	;b-c-pport ;b-lit JSR2
+	.c-s2 LDZ INC #00 SWP ADD2
+	;b-str JSR2 ( the port: the suffix )
+	;b-c-prnd ;b-lit JSR2
+	JMP2r
+
+( kind^ -- ; the export directive's tokens: the first interned
+  word = node.port (the dot splits it), the second = the alias )
+@build-export ( kind^ -- )
+	.c-s3 STZ
+	;build-sb JSR2 #005f ADD2 LDA
+	#00 EQU ?&bexp-v
+	( the stage 1: the alias token completes the record )
+	.b-off LDZ2
+	;build-exp-rec JSR2 #0004 ADD2
+	STA2
+	( the count++ )
+	;build-sb JSR2 #0050 ADD2 LDA INC
+	;build-sb JSR2 #0050 ADD2 STA
+	( the stage 0 )
+	#00 ;build-sb JSR2 #005f ADD2 STA
+	JMP2r
+	&bexp-v
+	( the stage 0: the value word )
+	.b-off LDZ2 .c-s1 STZ2
+	;build-exp-rec JSR2
+	( the value-off -> the record+0 )
+	.c-s1 LDZ2 SWP2 STA2
+	( the kind -> the record+3 )
+	;build-exp-rec JSR2 INC2 INC2 INC2
+	.c-s3 LDZ SWP STA
+	( the dot scan -> the record+2 )
+	#0000 .c-s2 STZ2
+	&bexp-dot
+		.c-s1 LDZ2 .c-s2 LDZ2 ADD2 ;n-pool ADD2 LDA
+		DUP #2e EQU ?&bexp-dotd
+		DUP #00 EQU ?&bexp-nodot
+		POP
+		.c-s2 LDZ2 INC2 .c-s2 STZ2
+		!&bexp-dot
+	&bexp-nodot
+		POP
+		;b-e-form ;build-fail JSR2
+	&bexp-dotd
+		.c-s2 LDZ
+		;build-exp-rec JSR2 INC2 INC2
+		SWP STA
+		( the stage 1: the alias expected )
+		#01 ;build-sb JSR2 #005f ADD2 STA
+		JMP2r
+
 ( payload^ -- ; open brackets )
 @build-open ( payload^ -- )
 	.c-s3 STZ
@@ -276,9 +378,12 @@
 	.c-s3 LDZ #03 EQU ?&conn
 	( directives at phase 0; the element flags 01/02 (left, right)
 	  share the bytes with the directive kinds and the phase
-	  disambiguates them like the 04 file/element pair )
+	  disambiguates them like the 04 file/element pair. The export
+	  brackets 0x0b/0x0c are phase-0 only by construction )
 	.c-s3 LDZ #01 EQU ?&dirph
 	.c-s3 LDZ #02 EQU ?&dirph
+	.c-s3 LDZ #0b EQU ?&dirph
+	.c-s3 LDZ #0c EQU ?&dirph
 	!&dirx
 	&dirph
 		;build-sb JSR2 #0004 ADD2 LDA #00 EQU ?&dir
@@ -1106,6 +1211,9 @@
 	#ffff
 	;build-sb JSR2 #0018 ADD2
 	STA2
+	( the exports' cells )
+	#00 ;build-sb JSR2 #0050 ADD2 STA
+	#00 ;build-sb JSR2 #005f ADD2 STA
 	( the defaults )
 	;b-k-in
 	DUP2 ;s-len JSR2 NIP
@@ -1356,6 +1464,50 @@
 	&in-emp
 		;b-c-ine ;b-lit JSR2
 	&inits-d
+	( the exports: the inports/outports objects, only when present )
+	;build-sb JSR2 #0050 ADD2 LDA #00 EQU ?&noexp
+	#2c ;b-put JSR2 #0a ;b-put JSR2
+	;b-c-inp ;b-lit JSR2
+	#00 ;build-sb JSR2 #0050 ADD2 STA
+	&exp-i
+		;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA LTH ?&exp-i1
+		!&exp-i2
+		&exp-i1
+			;build-sb JSR2 #0050 ADD2 LDA #00 SWP #0006 MUL2 #0052 ;build-sb JSR2 ADD2 ADD2
+			INC2 INC2 INC2 LDA ( the kind )
+			#01 NEQ ?&exp-is
+			;build-exp-one JSR2
+			;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA INC LTH ?&exp-ic
+			!&exp-i2
+			&exp-ic
+				;b-c-sep ;b-lit JSR2
+			&exp-is
+				;build-sb JSR2 #0050 ADD2 LDA INC ;build-sb JSR2 #0050 ADD2 STA
+				!&exp-i
+		&exp-i2
+		;b-c-prnd ;b-lit JSR2
+		#2c ;b-put JSR2 #0a ;b-put JSR2
+		;b-c-outp ;b-lit JSR2
+		#00 ;build-sb JSR2 #0050 ADD2 STA
+	&exp-o
+		;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA LTH ?&exp-o1
+		!&exp-o2
+		&exp-o1
+			;build-sb JSR2 #0050 ADD2 LDA #00 SWP #0006 MUL2 #0052 ;build-sb JSR2 ADD2 ADD2
+			INC2 INC2 INC2 LDA ( the kind )
+			#02 NEQ ?&exp-os
+			;build-exp-one JSR2
+			;build-sb JSR2 #0050 ADD2 LDA ;build-sb JSR2 #0052 ADD2 LDA INC LTH ?&exp-oc
+			!&exp-o2
+			&exp-oc
+				;b-c-sep ;b-lit JSR2
+			&exp-os
+				;build-sb JSR2 #0050 ADD2 LDA INC ;build-sb JSR2 #0050 ADD2 STA
+				!&exp-o
+		&exp-o2
+		;b-c-prnd ;b-lit JSR2
+		#0a ;b-put JSR2
+	&noexp
 	;b-c-end ;b-lit JSR2
 	;b-flush JSR2
 	( the text stream close bracket on port 0: build.0 carries the

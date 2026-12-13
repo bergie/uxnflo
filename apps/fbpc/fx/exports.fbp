@@ -1,0 +1,3 @@
+INPORT=A.a:in
+OUTPORT=B.b:res
+A(a) -> B(b)
