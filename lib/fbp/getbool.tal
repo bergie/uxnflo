@@ -1,16 +1,14 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( lib/fbp/getbool.tal — the layer-0 MsgPack map bool extractor, doc 3.
   MicroFlo msg/GetBool: key (latch, str), record (trigger, bytes);
-  out (bool), missing (bool), error (bytes) outs. On each record
-  trigger the map is scanned for the latched key: a MsgPack bool
-  value's 1-byte payload (00 false, 01 true) emitted as a fresh
-  boolean IP; other types and a malformed record -> the error
-  envelope; the key absent -> the boolean 01 pulse on missing.
-  Requires mp-zp/mpcore/mpread/msgget. Same skeleton and sb layout
-  as msg/GetBytes: +00.. key latch, +102 value t, +107 wire header,
-  +108/09 err code/msg, +10b the value byte, +10d.. envelope scratch,
-  +169 send kind, +16a poll mask, the tail from +0x3ec = the kernel
-  park cells. )
+  out/missing (bool), error (bytes) outs. On each record
+  trigger the map is scanned for the latched key: a MsgPack bool's
+  1-byte payload (00 false, 01 true) emitted as a fresh boolean IP;
+  other types and a malformed record -> the error envelope, the key
+  absent -> the missing pulse. Requires mp-zp/mpcore/mpread/msgget.
+  Same skeleton and sb layout as msg/GetBytes: +00.. key latch,
+  +102 value t, +107 wire header, +108/09 err code/msg, +10b value,
+  +10d.. envelope scratch, +169 send kind, +16a poll mask, +0x3ec.. = the park cells. )
 
 @comp-getbool ( -- )
 	( retry a parked send first: it may complete the flow )
@@ -155,13 +153,11 @@
 
 	&missing
 		POP
-		( the boolean 01 pulse on missing: the "just something"
-		  convention — the send flow emits it as send-kind 2 )
+		( the missing pulse: the send flow emits it as send-kind 2 )
 		#02 #0169 ;pk-st JSR2
 		!&send
 
-	( the send flow: one IP per activation step, parks between; the
-	  value re-derives from the sb state )
+	( the send flow: one IP per step; the value re-derives )
 	&send
 		#0169 ;pk-ld JSR2
 		DUP #00 EQU ?&none
@@ -203,7 +199,7 @@
 		POP
 		!&loop
 
-( the component's source name and the error messages — ROM constants )
+( the component's name and error messages — ROM constants )
 
 	&apark
 		POP #03 JMP2r

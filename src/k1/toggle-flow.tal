@@ -85,8 +85,7 @@
 		.k-jt-drop LDZ2 JSR2
 		!&drl
 	&drclose
-		( the close bracket: kind=3 — the read is complete; patch, then
-		  the write REQ pieces run inline )
+	( kind=3: the read is complete; patch, then the write pieces run inline )
 		POP ( the kind=3 )
 		.k-jt-drop LDZ2 JSR2
 	;t-patch JSR2

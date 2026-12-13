@@ -14,10 +14,14 @@
 
 ( -- ; the component loop )
 @comp-write ( -- )
-	( resume: sb+0x38 id 1 = the loop recv, 2 = the path recv )
-	#0038 ;pk-ld JSR2
+	( resume: the park id pk-recv-park-id stores at sb+0x3fa — the
+	  old 0x38 read sat inside the path buffer and never saw it, so
+	  any park was unresumable; 1 = the loop recv, 2 = the path
+	  recv, 3 = the text drain )
+	#03fa ;pk-ld JSR2
 	DUP #01 EQU ?&resume
-	DUP #02 EQU ?&resume
+	DUP #02 EQU ?&resume-path
+	DUP #03 EQU ?&resume-text
 	POP
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
@@ -34,6 +38,16 @@
 	#01 ;pk-recv-park-id JSR2
 	&resume
 		!&loop
+	&resume-path
+		POP
+		( the path recv re-runs: the open bracket is already dropped )
+		!&path-recv
+	&resume-text
+		POP
+		( the drain re-parks with the same id or completes; JMI — a
+		  JSR2 here would put the drain's park at RST depth 8 and the
+		  park would return into comp-write instead of the scheduler )
+		!comp-write-text
 	&s-done
 		POP ( the flag=2: the setup stream closed: the compiler is done )
 		#00 JMP2r ( park 0: done, without signalling )
@@ -43,6 +57,7 @@
 	&s-open
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
 		( the path: one data token )
+	&path-recv
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&s-park
 		DUP #02 EQU ?&s-data-eos
@@ -97,8 +112,9 @@
 	&s-close
 		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
 		( the setup is complete: drain the text stream for this graph,
-		  write the file and signal done — then the next setup )
-		;comp-write-text JSR2
+		  write the file and signal done — then the next setup. JMI:
+		  the drain parks, and a JSR2 here would strand that park )
+		!comp-write-text
 		!&loop
 
 ( -- ; the text stream: accumulate chunks until the close, then write )
@@ -119,13 +135,13 @@
 	&t-eos
 		POP ( the flag=2: the conn close — the stream is done )
 		;write-do JSR2
-		JMP2r
+		!comp-write/loop
 	&t-done
 		POP .k-jt-drop LDZ2 JSR2
 		( write the file, then signal done, and return to the setup
 		  loop for the next graph )
 		;write-do JSR2
-		JMP2r
+		!comp-write/loop
 	&t-data
 		POP ( kind )
 		.k-jt-state LDZ2 JSR2 #0044 ADD2 STA ( slot: own sb )

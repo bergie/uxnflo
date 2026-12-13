@@ -128,7 +128,11 @@ const runRom = async (tal, maxCycles) => {
 };
 
 // one-pair worklist variants of a tool's own graph block; the optional
-// manifest path retargets graphc's hardcoded @scan-m1/@scan-m2 strings
+// manifest path retargets graphc's hardcoded @scan-m1/@scan-m2 strings.
+// Those live in comp-scan.tal — a separate include from graph.tal — so
+// the patched copy is inlined over comp-scan's include line. Every
+// patch asserts it changed something: a silent no-op once left graphc
+// reading the full manifest while the stale-output check passed.
 const variant = (tool, mainRel, graphRel, inPath, outPath, manifest) => {
   const main = fs.readFileSync(path.join(root, mainRel), 'utf8');
   const graph = fs.readFileSync(path.join(root, graphRel), 'utf8');
@@ -136,13 +140,21 @@ const variant = (tool, mainRel, graphRel, inPath, outPath, manifest) => {
   let patched = graph
     .replace(/@gt-iips [\s\S]*?(?=@gt-names)/, `@gt-iips 01\n\t00 00 01 03 ${wl.length.toString(16).padStart(2, '0')} 0000\n`)
     .replace(/@gt-data .+$/m, `@gt-data "${inPath}, "${outPath}`);
+  let mainPatched = main.replace(`~${graphRel}`, patched);
+  if (mainPatched === main) throw new Error(`${tool}: the ${graphRel} inline patch did not apply`);
   if (manifest) {
-    patched = patched
+    const scanRel = 'apps/graphc/comp-scan.tal';
+    const scan = fs.readFileSync(path.join(root, scanRel), 'utf8');
+    const scanPatched = scan
       .replace(/@scan-m1 "[^\"]* 00/, `@scan-m1 "${manifest} 00`)
       .replace(/@scan-m2 "[^\"]* 00/, `@scan-m2 "${manifest} 00`);
+    if (scanPatched === scan) throw new Error(`${tool}: the ${scanRel} scan-m1/m2 patch did not apply`);
+    const withScan = mainPatched.replace(`~${scanRel}`, scanPatched);
+    if (withScan === mainPatched) throw new Error(`${tool}: the ${scanRel} inline patch did not apply`);
+    mainPatched = withScan;
   }
   const tal = path.join(root, `tmp/fbpc-e2e/${tool}.tal`);
-  fs.writeFileSync(tal, main.replace(`~${graphRel}`, patched));
+  fs.writeFileSync(tal, mainPatched);
   return tal;
 };
 
@@ -156,6 +168,7 @@ for (const fx of fixtures) {
 
   // phase 1: fbpc compiles the .fbp fixture
   {
+    fs.rmSync(jsonPath, { force: true });
     const tal = variant('fbpc-e2e', 'apps/fbpc/main.tal', 'apps/fbpc/graph.tal', fx.fbp, `build/fbpc/${fx.name}.json`);
     const r = await runRom(tal, 2000000);
     step(`${fx.name} fbpc`, r.res?.ok && fs.existsSync(jsonPath) && r.stale.length === 0,
@@ -166,6 +179,8 @@ for (const fx of fixtures) {
 
   // phase 1.5: manstrip — the per-graph manifest + the include list
   {
+    fs.rmSync(stripPath, { force: true });
+    fs.rmSync(incPath, { force: true });
     const a = await assemble('apps/manstrip.tal', { engine: 'js' });
     if (!a.ok) { for (const e of a.errors) console.error(`${e.file}:${e.line}: ${e.message}`); process.exit(1); }
     const m = createMachine({ workDir: root, strict: true });
@@ -182,6 +197,7 @@ for (const fx of fixtures) {
 
   // phase 2: graphc compiles the JSON into gt tables
   {
+    fs.rmSync(talPath, { force: true });
     const tal = variant('graphc-e2e', 'apps/graphc/main.tal', 'apps/graphc/graph.tal', path.relative(root, jsonPath), `build/fbpc/${fx.name}.tal`, path.relative(root, stripPath));
     const r = await runRom(tal, 20000000);
     step(`${fx.name} graphc`, r.res?.ok && fs.existsSync(talPath) && r.stale.length === 0,

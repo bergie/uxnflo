@@ -2320,3 +2320,15 @@ The flagged follow-up landed: every `ip-*` send call site in `lib/` and `src/` n
 - **Void helpers**: `fswalk-req` returned nothing on its normal path — a caller-side `DUP #03` faults on the empty stack. A helper whose arena path returns done^ must return done^ (0) on ALL paths.
 
 The suites cannot exercise the arena-full path (16 slots, small graphs), so the swept branches are dead code verified only by assembly + the unchanged live paths. A >16-IPs-in-flight fixture is the remaining verification gap, queued with the text family.
+
+## Session 23 — the CI red: two graphc regressions behind a stale-file mask, plus a park-discipline violation
+
+CI reported `simple graphc: FAIL` while every local `make test` passed. The chase (repro'd in a fresh clone, then bisected with worktrees) found **three stacked defects**, the first two masked since Dec 12 by `build/fbpc/simple.tal` being stale:
+
+1. **`4b6d825` shrank graphc's trace ring to `$1500` (168 records) but `k-trace` hardcodes the SPEC-pinned 768-record wrap (`#0300 EQU2`)**. From record ~194 the ring writes ran past 0x10000 and wrapped into the zero page and the ROM's first pages — the jump table got overwritten mid-run (zp-watch caught an `STA` at `k-trace/len3+0x14` writing 0x01 into `k-jt-create`). The flow died silently and quiesced; the e2e's `existsSync` check passed on the stale file. Fix: the ring back to `$1800`, the $400 for the 48-entry registry taken from `c-wbuf` ($1000 → $c00) instead.
+2. **The manstrip wiring's `@scan-m1/@scan-m2` patch targeted `graph.tal`, but the strings live in `comp-scan.tal`** — a separate include. `String.replace` silently no-opped, graphc kept reading the full manifest, and the pipeline had never once worked. Fix: the variant inlines a patched comp-scan over its include line, and every patch now asserts it changed something.
+3. **`comp-write`'s resume never worked and its drain parked un-resumably.** The entry read the park id from `sb+0x38` (inside the path buffer) while `pk-recv-park-id` stores it at `sb+0x3fa` — resumes never dispatched. And `s-close` reached the text drain via `;comp-write-text JSR2`: the drain parks, and a park entered through an extra JSR2 frame returns into the component instead of the scheduler (the session-19 collect/tbuild class, alive in graphc). The drain's park was followed — in the same tick — by a second park from the re-entered main loop, so blkR registered on the wrong conn and the wake never came. Fix: the entry reads `sb+0x3fa` and dispatches ids 1/2/3; every inter-phase transition (`s-close` → drain, drain exits → main loop) is a JMI, keeping every park at RST depth 6.
+
+Process notes: the e2e now deletes each phase's output before running, so a stale file can never mask a broken phase again. The mask hid the regressions for two days of green runs — the lesson generalizes: **a passing pipeline whose check is `file exists` proves nothing about the phase that should have written it.**
+
+Also: `make lint` caught the sweep re-pushing getint/getbool/toggle-flow over 200 lines — trimmed back (comment folds, the `&sent POP pk-clear-send #01 JMP2r` house style).

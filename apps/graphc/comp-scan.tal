@@ -23,6 +23,7 @@
 @scan-m2 "manifests/uxnflo-test.json 00
 @scan-e-char "unexpected-char 00
 @scan-e-str "unterminated-string 00
+@scan-e-strcap "string-too-long 00
 @scan-e-esc "invalid-escape 00
 @scan-e-num "malformed-number 00
 @scan-e-lit "malformed-literal 00
@@ -484,7 +485,9 @@
 	&one
 	#01
 	JMP2r
-( b^ -- ; append one byte to c-str at the count cursor )
+( b^ -- ; append one byte to c-str at the count cursor; the caller
+  caps the count at $ff — the token len is a byte, the kernel's
+  255-byte IP cap — so the cursor cannot leave the buffer )
 @scan-put ( b -- )
 	;c-str .c-s1 LDZ #00 SWP ADD2
 	STA
@@ -503,8 +506,15 @@
 		;scan-e-str ;scan-err JSR2
 		&nz
 			DUP #5c EQU ?&esc
-			( plain byte: append )
+			( plain byte: append — the token len is a byte (the kernel's
+			  255-byte IP cap), so bytes past 255 are lexed and dropped;
+			  only ignorable values may be that long )
+			.c-s1 LDZ #ff LTH ?&st
+				POP
+				!&advp
+			&st
 			;scan-put JSR2
+			&advp
 			;scan-adv JSR2
 			!&loop
 		&esc

@@ -1,26 +1,22 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( lib/fbp/getint.tal — the layer-0 MsgPack map int extractor, doc 3.
   MicroFlo msg/GetInt: key (latch, str), record (trigger, bytes);
-  value (int), missing (bool), error (bytes) outs. On each record
-  trigger the map is scanned for the latched key: the int value
-  emitted; the other types -> the error envelope; the key absent ->
-  the boolean 01 pulse on missing; the malformed record -> the error
-  envelope. Requires mp-zp/mpcore/mpread/msgget (the shared scan).
-  Int conversion: the codec returns ints at mp/num, right-aligned BE —
-  widths >= 2 read mp/ival (the low 2 bytes: the 32/64-bit values
-  truncate, the documented 16-bit deviation); width 1 reads mp/num+7
-  with the sign per the wire header byte (sb+0x107). The key latch:
-  the str payload <= 255 (the wire cap; the reference's 64-byte bound
-  deviates). Unconnected outs drop their sends (SPEC 3.x FBP norm).
+  value (int), missing (bool), error (bytes) outs. Per record
+  trigger the map is scanned for the latched key: the int emitted,
+  other types -> the error envelope, the key absent -> the missing
+  pulse, a malformed record -> the error envelope. Requires
+  mp-zp/mpcore/mpread/msgget (the shared scan).
+  Ints: the codec returns them at mp/num, right-aligned BE; >= 2
+  wide reads mp/ival (truncating to the low 2 bytes, documented),
+  width 1 mp/num+7 with the sign per the header byte. The key latch:
+  the str payload <= 255 (the wire cap). Unconnected outs drop
+  their sends (SPEC 3.x FBP norm).
   Runs until both in-streams end (EOS), then closes all three outs
-  and terminates; unknown recv
-  kinds freeze.
+  and terminates; unknown recv kinds freeze.
   sb: +00 key has, +01 key len, +02.. key bytes, +102 value t,
-  +103/04 value addr, +105/06 value len, +107 wire header, +108 err
-  code, +109/0a err msg ptr, +10b/0c the converted int, +10d.. the
-  envelope scratch, +167/68 the envelope len, +169 the send kind
-  (0 none/1 value/2 missing/3 error), +16a poll mask, the tail from
-  +0x3ec = the kernel park cells (ip.tal, sb-util.tal). )
+  +103/06 value addr/len, +107 wire header, +108/0a err code/msg,
+  +10b/0c the int, +10d.. envelope scratch, +167/68 the envelope
+  len, +169 send kind, +16a poll mask; +0x3ec.. = the park cells. )
 
 @comp-getint ( -- )
 	( retry a parked send first: it may complete the flow )
@@ -134,7 +130,7 @@
 		;msg-scan JSR2
 		DUP #00 EQU ?&missing
 		#01 EQU ?&found
-		( 2+ = the scan's error state: the envelope from sb+0x107/08/09 )
+		( 2+ = the scan's error state: the envelope from sb+0x107/09 )
 		;gi-name
 		#0108 ;pk-ld JSR2
 		#0109 ;pk-ld JSR2
@@ -164,8 +160,7 @@
 		#02 #0169 ;pk-st JSR2
 		!&send
 
-	( the send flow: one IP per step, parks between; the payload
-	  re-derives from the sb state )
+	( the send flow: one IP per step; the payload re-derives )
 	&send
 		#0169 ;pk-ld JSR2
 		DUP #00 EQU ?&none

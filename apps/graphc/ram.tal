@@ -44,25 +44,25 @@
 @c-hexbuf $100
 
 |ca20
-@c-wbuf $1000
+@c-wbuf $c00
 
-|da20
+|d620
 @o-buf $200
 
-|dc20
+|d820
 @g-nodes $80
 
-|dca0
+|d8a0
 @g-edges $100
 
-|dda0
+|d9a0
 @g-iips $80
 
-|de20
+|da20
 @g-regs $c00
 
-|ea20
+|e620
 @g-clsmap $10
 
-|ea30
-@k-trace-ring $1500
+|e630
+@k-trace-ring $1800
