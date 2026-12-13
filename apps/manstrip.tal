@@ -1,0 +1,125 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/manstrip.tal — the per-graph toolchain-artifact generator (WD8):
+  a standalone console tool in the drifblim arg convention.
+
+  Inputs (4 console args):
+    1. the graph JSON path (fbpc's output shape)
+    2. the manifest paths, comma-joined ("manifests/uxnflo.json,
+       manifests/uxnflo-test.json")
+    3. the output stripped-manifest path
+    4. the output include-list .tal fragment path
+
+  Outputs:
+    1. the stripped manifest: the first manifest's header up to
+       "components":[, then the used components' entries copied verbatim
+       (byte ranges) in manifest order, then ]} — graphc consumes it
+       with zero changes. The header always comes from the first
+       manifest: the id/description describe the library, and graphc
+       never reads them. Entries may come from any of the manifests.
+    2. the include-list fragment: the base triple (kernel, sb-util,
+       ip) plus the used components' requires closure from
+       manifests/uxnflo-deps.json, dedup'd in first-seen order (the
+       deps arrays are hand-ordered so this stays assembler-valid). A
+       name matched in a manifest but missing from the deps is a hard
+       error — the link would break far from the cause.
+
+  Both input shapes tolerate whitespace (the fbpc graph and the test
+  manifest are pretty-printed; the uxnflo manifest and the deps are
+  single-line). Strings are plain values without escapes. The entry
+  scan takes the first quoted "name" key of an object as the component
+  name; the manifests keep it first by construction. Quote-delimited
+  key matching keeps the values' name-like substrings inert.
+
+  The routines live in manstrip-lib.tal (included after the entry so
+  the ROM's byte 0 is code, not data); the scratch cells in
+  manstrip-zp.tal. Errors: the message on stderr, exit code 1.
+  Success: silent, exit 0. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+|a0 @File1 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|b0 @File2 &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+~apps/manstrip-zp.tal
+
+|0100
+
+( -- ; the boot: arm the console vector, then halt — the args pump
+  back in through the vector and the last one runs the strip )
+@main ( -- )
+	;a-buf .c-p STZ2
+	;on-console #10 DEO2
+	( no args: print the usage and exit 1 )
+	#17 DEI ?&args
+	;e-usage ;ms-fail JSR2
+	&args
+	BRK
+
+( -- ; the console vector: one arg char per fire; each check
+  re-reads the type, the EQU consumes both )
+@on-console ( -- )
+	#17 DEI #02 EQU ?&push
+	#17 DEI #03 EQU ?&fin
+	#17 DEI #04 EQU ?&run
+	( anything else — the type-1 has-args marker — is not a char )
+	JMP2r
+	&push
+		#12 DEI
+		( the cap: the args region is $100 bytes of slots; the NULs at
+		  the slot edges come off the same check )
+		.c-p LDZ2 ;a-buf SUB2 #00ff LTH2 ?&ok
+		;e-args ;ms-fail JSR2
+		&ok
+		.c-p LDZ2 STA
+		.c-p LDZ2 INC2 .c-p STZ2
+		JMP2r
+	&fin
+		;ms-arg-fin JSR2
+		JMP2r
+	&run
+		;ms-arg-fin JSR2
+		;ms-run JSR2
+		JMP2r
+
+( -- ; NUL-terminate the current slot, advance to the next )
+@ms-arg-fin ( -- )
+	#00 .c-p LDZ2 STA
+	.c-a LDZ INC
+	DUP #04 LTH ?&adv
+		POP
+		JMP2r
+	&adv
+		DUP #00 SWP #0040 MUL2 ;a-buf ADD2
+		.c-p STZ2
+		.c-a STZ
+		JMP2r
+
+( msg* -- ; print to stderr and exit 1 )
+@ms-fail ( msg* -- )
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+		POP2
+	#81 #0f DEO
+
+( msg* name* -- ; print the message, the name, then exit 1 )
+@ms-fail-name ( msg* name* -- )
+	.c-s1 STZ2
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+		POP2
+	#20 #19 DEO
+	.c-s1 LDZ2
+	&prn
+		LDAk ?&n2 !&ne
+		&n2 DUP2 LDA #19 DEO INC2 !&prn
+	&ne
+		POP2
+	#0a #19 DEO
+	#81 #0f DEO
+
+~apps/manstrip-lib.tal
+

@@ -1,0 +1,20 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/manstrip-zp.tal — the manstrip scratch cells; the helper routines
+  in manstrip-lib.tal read/write them. )
+
+|0060
+@c-a $1 ( the current arg index )
+@c-p $2 ( the args write cursor within the current slot )
+@c-s1 $2 @c-s2 $2 @c-s3 $2 ( the graph scan: the cursor, the end, the key-end )
+@c-s4 $2 @c-s5 $2 ( the manifest strip: the entry start, the walk ptr )
+@c-m1 $2 @c-m2 $2 ( the manifest loop: the path ptr, the comma ptr; the deps walk reuses them )
+@c-h1 $2 @c-h2 $2 @c-h3 $2 @c-h4 $2 ( the leaf helpers: mem-eq, slen, deps-find, line-has )
+@c-k1 $2 @c-k2 $2 @c-k3 $2 ( the key finder: hay, end, key; the klen rides the stack )
+@c-w1 $2 @c-w2 $2 ( the line writer: the ptr, the len )
+@c-j $2 @c-k $2 ( the eq-used compare: the entry, the byte index )
+@c-i $1 ( the used-name loop index )
+@c-f $1 ( flags: 0x01 the header emitted, 0x02 an o-buf entry exists )
+@c-mm $1 ( the current manifest index, 1-based: 1 = the library )
+@c-n $1 ( the used-name count )
+@c-o $2 ( the o-buf write cursor )
+@c-ii $2 ( the i-buf write cursor )

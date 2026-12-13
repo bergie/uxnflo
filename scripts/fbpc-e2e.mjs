@@ -3,6 +3,10 @@
 //
 //   apps/fbpc/fx/<name>.fbp
 //     --(fbpc)-->  build/fbpc/<name>.json     (uxnflo graph JSON)
+//     --(manstrip)--> build/fbpc/<name>-strip.json + -includes.tal
+//         (the per-graph manifest: only the graph's used component
+//          entries; and the include list: the base triple plus the
+//          used components' requires closure from uxnflo-deps.json)
 //     --(graphc)--> build/fbpc/<name>.tal     (gt tables, one .tal per graph)
 //     --(link + assemble + run)--> the graph executes to quiescence; the
 //         fixture's checks assert on the kernel RAM state afterwards.
@@ -22,6 +26,7 @@
 // Usage: node scripts/fbpc-e2e.mjs
 import { assemble } from '../vendor/pi-uxn/src/assembler.js';
 import { createMachine } from '../vendor/pi-uxn/src/devices.js';
+import { runCliRom } from '../vendor/pi-uxn/src/clitool.js';
 import { attachZpStale, reportZpStale } from '../build/zp-stale.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -122,14 +127,20 @@ const runRom = async (tal, maxCycles) => {
   return { asm: a, m, res, stderr: m.console.drainOutput().stderr, stale: reportZpStale(zp.findings()) };
 };
 
-// one-pair worklist variants of a tool's own graph block
-const variant = (tool, mainRel, graphRel, inPath, outPath) => {
+// one-pair worklist variants of a tool's own graph block; the optional
+// manifest path retargets graphc's hardcoded @scan-m1/@scan-m2 strings
+const variant = (tool, mainRel, graphRel, inPath, outPath, manifest) => {
   const main = fs.readFileSync(path.join(root, mainRel), 'utf8');
   const graph = fs.readFileSync(path.join(root, graphRel), 'utf8');
   const wl = `${inPath}, ${outPath}`;
-  const patched = graph
+  let patched = graph
     .replace(/@gt-iips [\s\S]*?(?=@gt-names)/, `@gt-iips 01\n\t00 00 01 03 ${wl.length.toString(16).padStart(2, '0')} 0000\n`)
     .replace(/@gt-data .+$/m, `@gt-data "${inPath}, "${outPath}`);
+  if (manifest) {
+    patched = patched
+      .replace(/@scan-m1 "[^\"]* 00/, `@scan-m1 "${manifest} 00`)
+      .replace(/@scan-m2 "[^\"]* 00/, `@scan-m2 "${manifest} 00`);
+  }
   const tal = path.join(root, `tmp/fbpc-e2e/${tool}.tal`);
   fs.writeFileSync(tal, main.replace(`~${graphRel}`, patched));
   return tal;
@@ -140,6 +151,8 @@ for (const fx of fixtures) {
   console.log(`== ${fx.name} ==`);
   const jsonPath = path.join(root, `build/fbpc/${fx.name}.json`);
   const talPath = path.join(root, `build/fbpc/${fx.name}.tal`);
+  const stripPath = path.join(root, `build/fbpc/${fx.name}-strip.json`);
+  const incPath = path.join(root, `build/fbpc/${fx.name}-includes.tal`);
 
   // phase 1: fbpc compiles the .fbp fixture
   {
@@ -151,9 +164,25 @@ for (const fx of fixtures) {
     if (fail) process.exit(1);
   }
 
+  // phase 1.5: manstrip — the per-graph manifest + the include list
+  {
+    const a = await assemble('apps/manstrip.tal', { engine: 'js' });
+    if (!a.ok) { for (const e of a.errors) console.error(`${e.file}:${e.line}: ${e.message}`); process.exit(1); }
+    const m = createMachine({ workDir: root, strict: true });
+    const r = runCliRom(m, new Uint8Array(fs.readFileSync(a.romPath)), [
+      `build/fbpc/${fx.name}.json`,
+      'manifests/uxnflo.json,manifests/uxnflo-test.json',
+      path.relative(root, stripPath),
+      path.relative(root, incPath),
+    ]);
+    step(`${fx.name} manstrip`, r.ok && r.exitCode === 0 && fs.existsSync(stripPath) && fs.existsSync(incPath),
+      `cycles=${r.cycles}${r.exitCode !== 0 ? ' exit=' + r.exitCode : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+    if (fail) process.exit(1);
+  }
+
   // phase 2: graphc compiles the JSON into gt tables
   {
-    const tal = variant('graphc-e2e', 'apps/graphc/main.tal', 'apps/graphc/graph.tal', path.relative(root, jsonPath), `build/fbpc/${fx.name}.tal`);
+    const tal = variant('graphc-e2e', 'apps/graphc/main.tal', 'apps/graphc/graph.tal', path.relative(root, jsonPath), `build/fbpc/${fx.name}.tal`, path.relative(root, stripPath));
     const r = await runRom(tal, 20000000);
     step(`${fx.name} graphc`, r.res?.ok && fs.existsSync(talPath) && r.stale.length === 0,
       `cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}${r.stale.length ? ` staleZP=[${r.stale[0]}…]` : ''}`);
@@ -174,9 +203,17 @@ for (const fx of fixtures) {
   const pidOfClass = {};
   nodeRows.forEach((row, i) => { pidOfClass[classLabels[parseInt(row[2], 16)]] = i; });
 
+  // the include list from manstrip's fragment: the base triple plus the
+  // used components' requires closure, dedup'd in first-seen order.
+  // Classes whose source file the fragment links whole need no slice;
+  // the rest (the test fixtures' hand-written classes) stay explicit.
+  const incLines = fs.readFileSync(incPath, 'utf8').trim().split('\n').map((l) => l.slice(1));
+  const incSet = new Set(incLines);
+
   const blocks = [];
   const seen = new Set();
   for (const [label, [file, block]] of Object.entries(fx.impls)) {
+    if (incSet.has(file)) continue;
     if (!seen.has(block)) {
       seen.add(block);
       blocks.push(sliceBlock(fs.readFileSync(path.join(root, file), 'utf8'), block));
@@ -191,9 +228,7 @@ for (const fx of fixtures) {
     '',
     '|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1',
     '',
-    '~src/kernel.tal',
-    '~src/k1/sb-util.tal',
-    '~lib/fbp/ip.tal',
+    ...incLines.map((p) => `~${p}`),
     '',
     ...blocks.flatMap((b) => [b, '']),
     `~build/fbpc/${fx.name}.tal`,

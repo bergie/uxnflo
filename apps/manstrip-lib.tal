@@ -1,0 +1,721 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/manstrip-lib.tal — the manstrip routines (the docs are in the
+  tool file): the JSON scanning, the used-name list, the manifest
+  strip, the include-list build, the File load/write, and the run.
+  Scratch cells in manstrip-zp.tal, included before this. No |0100:
+  the code rides after the caller's main. )
+
+( the ROM constants: the JSON keys, the separators, the base triple )
+@p-comp "component 00
+@p-name "name 00
+@p-components "components 00
+@p-kernel "src/kernel.tal 00
+@p-sbutil "src/k1/sb-util.tal 00
+@p-ip "lib/fbp/ip.tal 00
+@p-deps "manifests/uxnflo-deps.json 00
+@p-comma ", 00
+@p-tail 5d 7d
+@e-usage "usage: 20 "manstrip.rom 20 "<graph.json> 20 "<m1,m2> 20 "<out.json> 20 "<out.tal> 0a
+@e-args "args-slot-overflow 0a
+@e-graph "graph-load-failed 0a
+@e-used "used-list-overflow 0a
+@e-man "manifest-load-failed 0a
+@e-mkey "manifest-missing-components 0a
+@e-parse "malformed-json 0a
+@e-comp "component-missing-deps: 0a
+@e-deps "deps-load-failed 0a
+@e-inc "include-list-overflow 0a
+@e-out "output-manifest-overflow 0a
+@e-write "write-failed 0a
+
+( path* buf* cap* -- len* ; the whole-file read, NUL-terminated )
+@ms-load ( path* buf* cap* -- len* )
+	.c-s3 STZ2
+	.c-s2 STZ2
+	.c-s1 STZ2
+	.c-s1 LDZ2 #a8 DEO2
+	.c-s3 LDZ2 #0001 SUB2 #aa DEO2
+	.c-s2 LDZ2 #ac DEO2
+	#a2 DEI2
+	.c-s4 STZ2
+	#00
+	.c-s2 LDZ2 .c-s4 LDZ2 ADD2
+	STA
+	.c-s4 LDZ2
+	JMP2r
+
+( src* dst* len* -- ; byte copy — the s1/s2/s3 pool )
+@ms-copy ( src* dst* len* -- )
+	.c-s3 STZ2
+	.c-s2 STZ2
+	.c-s1 STZ2
+	&s
+		.c-s3 LDZ2 #0000 EQU2 ?&done
+		.c-s1 LDZ2 LDA
+		.c-s2 LDZ2 STA
+		.c-s1 LDZ2 INC2 .c-s1 STZ2
+		.c-s2 LDZ2 INC2 .c-s2 STZ2
+		.c-s3 LDZ2 #0001 SUB2 .c-s3 STZ2
+		!&s
+	&done JMP2r
+
+( ptr* -- ptr* ; skip whitespace )
+@ms-skip-ws ( ptr* -- ptr* )
+	&w
+		DUP2 LDA #20 EQU ?&adv
+		DUP2 LDA #09 EQU ?&adv
+		DUP2 LDA #0a EQU ?&adv
+		DUP2 LDA #0d EQU ?&adv
+		JMP2r
+		&adv INC2 !&w
+
+( a* b* n* -- f ; n-byte compare — the h1/h2/h3 pool )
+@ms-mem-eq ( a* b* n* -- f )
+	.c-h3 STZ2
+	.c-h2 STZ2
+	.c-h1 STZ2
+	&s
+		.c-h3 LDZ2 #0000 EQU2 ?&yes
+		.c-h1 LDZ2 LDA .c-h2 LDZ2 LDA EQU ?&next
+		#00
+		JMP2r
+		&next
+			.c-h1 LDZ2 INC2 .c-h1 STZ2
+			.c-h2 LDZ2 INC2 .c-h2 STZ2
+			.c-h3 LDZ2 #0001 SUB2 .c-h3 STZ2
+			!&s
+	&yes #01 JMP2r
+
+( str* -- len* — the h4 cell )
+@ms-slen ( str* -- len* )
+	#0000 .c-h4 STZ2
+	&s
+		DUP2 LDA #00 EQU ?&done
+		INC2
+		.c-h4 LDZ2 INC2 .c-h4 STZ2
+		!&s
+	&done
+		POP2
+		.c-h4 LDZ2
+		JMP2r
+
+( hay* end* key* klen* -- pend*|0 ; find quote+key+quote in [hay,end),
+  returning the pointer past the closing quote — the k1/k2/k3 pool,
+  with the hay in h4; calls mem-eq (h1/h2/h3) )
+@ms-find-key ( hay* end* key* klen* -- pend*|0 )
+	.c-k3 STZ2
+	.c-k2 STZ2
+	.c-k1 STZ2
+	.c-h4 STZ2
+	&s
+		.c-h4 LDZ2 .c-k3 LDZ2 #0002 ADD2 ADD2 .c-k1 LDZ2 LTH2 ?&try
+		#0000
+		JMP2r
+		&try
+			.c-h4 LDZ2 LDA #22 EQU ?&open
+			!&adv
+			&open
+				.c-h4 LDZ2 INC2 .c-k2 LDZ2 .c-k3 LDZ2 ;ms-mem-eq JSR2 ?&q
+				!&adv
+			&q
+				.c-h4 LDZ2 INC2 .c-k3 LDZ2 ADD2 LDA #22 EQU ?&hit
+				!&adv
+			&hit
+				.c-h4 LDZ2 .c-k3 LDZ2 #0002 ADD2 ADD2
+				JMP2r
+		&adv
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&s
+
+( key-end* -- val* vlen* | 0 ; after a matched key: skip ws, expect
+  the colon, skip ws, expect the quote; the value runs to the next
+  quote. Returns the (val, vlen) pair with the vlen on top, or the
+  single short 0 on any miss. Uses h1/h2. )
+@ms-key-val ( key-end* -- val* vlen* | 0 )
+	;ms-skip-ws JSR2
+	.c-h1 STZ2
+	.c-h1 LDZ2 LDA #3a EQU ?&c1
+		#0000
+		JMP2r
+	&c1
+		.c-h1 LDZ2 INC2
+		;ms-skip-ws JSR2
+		.c-h1 STZ2
+		.c-h1 LDZ2 LDA #22 EQU ?&q1
+		#0000
+		JMP2r
+	&q1
+		( h1 = the value start, h2 walks it )
+		.c-h1 LDZ2 INC2 .c-h2 STZ2
+		&v
+			.c-h2 LDZ2 LDA #22 EQU ?&ve
+			.c-h2 LDZ2 LDA #00 EQU ?&no
+			.c-h2 LDZ2 INC2 .c-h2 STZ2
+			!&v
+		&ve
+			( val = h1 + 1 (past the opening quote), vlen = h2 - (h1 + 1):
+			  h1 = the opening quote, h2 = the closing quote )
+			.c-h1 LDZ2 INC2
+			.c-h2 LDZ2 .c-h1 LDZ2 INC2 SUB2
+			JMP2r
+		&no
+			#0000
+			JMP2r
+
+( val* vlen* -- idx* ; dedup-or-add into the used list, 32-byte
+  entries (the name, the NUL, the matched flag); returns the entry's
+  index. Uses h1 (the val), h2 (the vlen), h3 (the walk/counter),
+  k1 (the dst). )
+@ms-note-used ( val* vlen* -- idx* )
+	.c-h2 STZ2
+	.c-h1 STZ2
+	.c-h2 LDZ2 #001f LTH2 ?&cap
+		;e-used ;ms-fail JSR2
+	&cap
+		#0000 .c-h3 STZ2
+		&d
+			.c-h3 LDZ2 .c-n LDZ #00 SWP LTH2 ?&cmp
+			!&new
+			&cmp
+				.c-h3 LDZ2 #0020 MUL2 INC2 ;n-buf ADD2
+				;ms-eq-used JSR2 ?&dup
+				.c-h3 LDZ2 INC2 .c-h3 STZ2
+				!&d
+			&dup
+				POP2
+				.c-h3 LDZ2
+				JMP2r
+		&new
+			.c-n LDZ #30 LTH ?&store
+				;e-used ;ms-fail JSR2
+			&store
+				.c-n LDZ #00 SWP #0020 MUL2 INC2 ;n-buf ADD2
+				.c-k1 STZ2
+				#0000 .c-h3 STZ2
+				&cp
+					.c-h3 LDZ2 .c-h2 LDZ2 LTH2 ?&cpb
+					!&cpd
+					&cpb
+						.c-h1 LDZ2 .c-h3 LDZ2 ADD2 LDA
+						.c-k1 LDZ2 .c-h3 LDZ2 ADD2 STA
+						.c-h3 LDZ2 INC2 .c-h3 STZ2
+						!&cp
+				&cpd
+					( the NUL at the entry+len; the flag at +31 = 0 )
+					#00
+					.c-k1 LDZ2 .c-h2 LDZ2 ADD2
+					STA
+					#00
+					.c-k1 LDZ2 #001f ADD2
+					STA
+					( the count++; the return = the old count = the idx short )
+					.c-n LDZ
+					#00 SWP
+					.c-n LDZ INC .c-n STZ
+					JMP2r
+
+( entry* -- f ; the entry vs the (h1 val, h2 vlen) — reads only )
+@ms-eq-used ( entry* -- f )
+	.c-j STZ2
+	#0000 .c-k STZ2
+	&s
+		.c-k LDZ2 .c-h2 LDZ2 LTH2 ?&c
+		.c-j LDZ2 .c-h2 LDZ2 ADD2 LDA #00 EQU
+		JMP2r
+		&c
+			.c-j LDZ2 .c-k LDZ2 ADD2 LDA
+			.c-h1 LDZ2 .c-k LDZ2 ADD2 LDA
+			EQU ?&adv
+			#00
+			JMP2r
+			&adv
+				.c-k LDZ2 INC2 .c-k STZ2
+				!&s
+
+( val* vlen* -- idx* ; the used index of a name: 0xffff if absent )
+@ms-used-idx ( val* vlen* -- idx* )
+	.c-h2 STZ2
+	.c-h1 STZ2
+	#0000 .c-h3 STZ2
+	&s
+		.c-h3 LDZ2 .c-n LDZ #00 SWP LTH2 ?&c
+		#ffff
+		JMP2r
+		&c
+			.c-h3 LDZ2 #0020 MUL2 INC2 ;n-buf ADD2
+			;ms-eq-used JSR2 ?&hit
+			.c-h3 LDZ2 INC2 .c-h3 STZ2
+			!&s
+		&hit
+			.c-h3 LDZ2
+			JMP2r
+
+( -- ; walk the graph for the quoted "component" keys, collect the
+  used names. s1 = the cursor, s2 = the end, s3 = the key-end. )
+@ms-scan-used ( -- )
+	#00 .c-n STZ
+	;g-buf .c-s1 STZ2
+	;g-buf DUP2 ;ms-slen JSR2 ADD2 .c-s2 STZ2
+	&w
+		.c-s1 LDZ2 .c-s2 LDZ2 ;p-comp #0009 ;ms-find-key JSR2
+		DUP2 #0000 EQU2 ?&done
+		( the key-end: park it, then the value scan )
+		.c-s3 STZ2
+		.c-s3 LDZ2 ;ms-key-val JSR2
+		DUP2 #0000 EQU2 ?&skip
+		( (val, vlen) )
+		;ms-note-used JSR2
+		POP2
+		!&adv
+		&skip
+			POP2
+		&adv
+			.c-s3 LDZ2 .c-s1 STZ2
+			!&w
+	&done
+		POP2
+		JMP2r
+
+( src* len* -- ; append to the o-buf with the cap check — h1/h2/h3 )
+@ms-append ( src* len* -- )
+	.c-h2 STZ2
+	.c-h1 STZ2
+	.c-o LDZ2 .c-h2 LDZ2 ADD2 #2800 LTH2 ?&ok
+		;e-out ;ms-fail JSR2
+	&ok
+		#0000 .c-h3 STZ2
+		&s
+			.c-h3 LDZ2 .c-h2 LDZ2 LTH2 ?&c
+			( the cursor += the len )
+			.c-o LDZ2 .c-h2 LDZ2 ADD2 .c-o STZ2
+			JMP2r
+			&c
+				.c-h1 LDZ2 .c-h3 LDZ2 ADD2 LDA
+				;o-buf .c-o LDZ2 ADD2 .c-h3 LDZ2 ADD2 STA
+				.c-h3 LDZ2 INC2 .c-h3 STZ2
+				!&s
+
+( src* len* -- ; the entry append: the comma separator when an
+  entry already sits in the o-buf, then the entry, then the flag )
+@ms-append-man ( src* len* -- )
+	.c-f LDZ #02 AND #00 EQU ?&nc
+		;p-comma #0001 ;ms-append JSR2
+	&nc
+		;ms-append JSR2
+		#02 .c-f LDZ ORA .c-f STZ
+		JMP2r
+
+( -- ; the comma-joined manifest list at a-buf+$40, in place: each
+  path NUL-terminated at its comma, loaded, and stripped. m1/m2. )
+@ms-manifests ( -- )
+	;a-buf #0040 ADD2 .c-m1 STZ2
+	#01 .c-mm STZ
+	&m
+		.c-m1 LDZ2 LDA #00 EQU ?&done
+		( the split: m2 = the comma or 0 )
+		.c-m1 LDZ2 .c-m2 STZ2
+		&w
+			.c-m2 LDZ2 LDA #00 EQU ?&nul
+			.c-m2 LDZ2 LDA #2c EQU ?&comma
+			.c-m2 LDZ2 INC2 .c-m2 STZ2
+			!&w
+		&nul
+			#0000 .c-m2 STZ2
+			!&call
+		&comma
+			#0000 .c-m2 LDZ2 STA
+			.c-m2 LDZ2 .c-m2 STZ2
+			&call
+				.c-m1 LDZ2 ;m-buf #2800 ;ms-load JSR2
+				( the load-fail: an empty manifest )
+				DUP2 #0000 EQU2 ?&mfail
+				POP2
+				;ms-strip-man JSR2
+				.c-mm LDZ INC .c-mm STZ
+				.c-m2 LDZ2 #0000 EQU2 ?&done
+				.c-m2 LDZ2 INC2 .c-m1 STZ2
+				!&m
+		&mfail
+			POP2
+			POP2
+			;e-man ;ms-fail JSR2
+	&done JMP2r
+
+( -- ; strip one loaded manifest (m-buf) into the o-buf.
+  s4 = the entry start, s5 = the walk ptr; the find/key helpers use
+  their own pools. )
+@ms-strip-man ( -- )
+	( the components array: the hay back on the stack after the
+	  end computation — [m-buf, end] )
+	;m-buf DUP2 ;ms-slen JSR2 ADD2
+	;m-buf SWP2
+	;p-components #000a
+	;ms-find-key JSR2
+	DUP2 #0000 EQU2 ?&nn
+	!&s0
+	&nn
+		POP2
+		;e-mkey ;ms-fail JSR2
+	&s0
+	( the pend: ws, colon, ws, '[' )
+	;ms-skip-ws JSR2
+	.c-s5 STZ2
+	.c-s5 LDZ2 LDA #3a EQU ?&c1
+		;e-parse ;ms-fail JSR2
+	&c1
+		.c-s5 LDZ2 INC2
+		;ms-skip-ws JSR2
+		.c-s5 STZ2
+		.c-s5 LDZ2 LDA #5b EQU ?&c2
+		;e-parse ;ms-fail JSR2
+	&c2
+		.c-s5 LDZ2 INC2 .c-s5 STZ2
+		( the header: once — [m-buf, s5) )
+		.c-f LDZ #01 AND ?&hdr
+			;m-buf .c-s5 LDZ2 ;m-buf SUB2
+			;ms-append JSR2
+			#01 .c-f LDZ ORA .c-f STZ
+		&hdr
+		( the entries )
+		&ent
+			.c-s5 LDZ2 ;ms-skip-ws JSR2 .c-s5 STZ2
+			.c-s5 LDZ2 LDA
+			DUP #00 EQU ?&xf
+			DUP #7d EQU ?&xf
+			DUP #5d EQU ?&xf
+			DUP #2c EQU ?&xc
+			DUP #7b EQU ?&xo
+			;e-parse ;ms-fail JSR2
+			&xf
+				POP
+				!&fin
+			&xc
+				POP
+				.c-s5 LDZ2 INC2 .c-s5 STZ2
+				!&ent
+			&xo
+				POP
+				( the entry: s4 = the start; the depth in h2 )
+				.c-s5 LDZ2 .c-s4 STZ2
+				#0001 .c-h2 STZ2
+				.c-s5 LDZ2 INC2 .c-s5 STZ2
+				&w
+					.c-s5 LDZ2 LDA #00 EQU ?&xp
+					.c-s5 LDZ2 LDA #7b EQU ?&ob
+					.c-s5 LDZ2 LDA #7d EQU ?&cb
+					.c-s5 LDZ2 INC2 .c-s5 STZ2
+					!&w
+					&xp
+						!&perr
+					&ob
+						.c-h2 LDZ2 INC2 .c-h2 STZ2
+						.c-s5 LDZ2 INC2 .c-s5 STZ2
+						!&w
+					&cb
+						.c-h2 LDZ2 #0001 SUB2 .c-h2 STZ2
+						.c-s5 LDZ2 INC2 .c-s5 STZ2
+						.c-h2 LDZ2 #0000 EQU2 ?&obj-end
+						!&w
+				&obj-end
+					( the first quoted "name" key of the entry )
+					.c-s4 LDZ2 .c-s5 LDZ2 ;p-name #0004 ;ms-find-key JSR2
+					DUP2 #0000 EQU2 ?&nokey
+					;ms-key-val JSR2
+					DUP2 #0000 EQU2 ?&nokey
+					( (val, vlen) → the used index )
+					;ms-used-idx JSR2
+					DUP2 #ffff EQU2 ?&notused
+					( the matched flag: n-buf + (idx+1)*32 = the manifest
+					  index, first-wins: 1 = the library manifest,
+					  ≥2 = an auxiliary one, hand-linked )
+					.c-s3 STZ2
+					.c-s3 LDZ2 INC2 #0020 MUL2 ;n-buf ADD2
+					DUP2 LDA #00 EQU ?&mset
+					!&mkeep
+					&mset
+						.c-mm LDZ
+						.c-s3 LDZ2 INC2 #0020 MUL2 ;n-buf ADD2
+						STA
+					&mkeep
+					( the entry append: [s4, s5) )
+					.c-s4 LDZ2 .c-s5 LDZ2 .c-s4 LDZ2 SUB2
+					;ms-append-man JSR2
+					#02 .c-f LDZ ORA .c-f STZ
+					!&ent
+					&notused
+						POP2
+						!&ent
+					&nokey
+						POP2
+						!&ent
+			&perr
+				;e-parse ;ms-fail JSR2
+		&fin
+			( the char was already popped by the xf trampoline )
+			JMP2r
+
+( -- ; the include-list fragment: the base triple, then the used
+  names' requires closure from the deps. c-i = the name index,
+  m1/m2 = the walk cells. )
+@ms-includes ( -- )
+	;p-kernel ;ms-line-s JSR2
+	;p-sbutil ;ms-line-s JSR2
+	;p-ip ;ms-line-s JSR2
+	( the names )
+	#00 .c-i STZ
+	&names
+		.c-i LDZ .c-n LDZ LTH ?&xm
+		!&done
+		&xm
+			.c-i LDZ #00 SWP #0020 MUL2 INC2 ;n-buf ADD2
+			.c-m1 STZ2 ( the entry )
+			.c-m1 LDZ2 ;ms-deps-find JSR2
+			DUP2 #0000 EQU2 ?&xn
+			!&arr0
+			&xn
+				POP2
+				( the matched flag: the entry + 0x1f — 1 = the library
+				  manifest: the deps are mandatory; ≥2 = an auxiliary
+				  manifest: the caller hand-links the class )
+				.c-m1 LDZ2 #001f ADD2 LDA
+				DUP #01 EQU ?&mfail
+				POP
+				!&next-name
+				&mfail
+					POP
+					;e-comp .c-m1 LDZ2 ;ms-fail-name JSR2
+			&arr0
+			( the pend: past the ':' — ws, '[', then the values )
+			;ms-skip-ws JSR2
+			.c-m2 STZ2
+			.c-m2 LDZ2 LDA #5b EQU ?&arr
+			;e-parse ;ms-fail JSR2
+			&arr
+				.c-m2 LDZ2 INC2 .c-m2 STZ2
+				&vals
+					.c-m2 LDZ2 ;ms-skip-ws JSR2 .c-m2 STZ2
+					.c-m2 LDZ2 LDA
+					DUP #5d EQU ?&xv
+					DUP #2c EQU ?&vcomma
+					DUP #22 EQU ?&vstr
+					;e-parse ;ms-fail JSR2
+					&xv
+						POP
+						!&next-name
+					&vcomma
+						POP
+						.c-m2 LDZ2 INC2 .c-m2 STZ2
+						!&vals
+					&vstr
+						( the value: from m2+1 to the next '"' ; consume the char.
+						  s5, not h2: line-n's line-has clobbers the h-pool )
+						POP
+						.c-m2 LDZ2 INC2 .c-s5 STZ2
+						&v
+							.c-s5 LDZ2 LDA #22 EQU ?&vend
+							.c-s5 LDZ2 LDA #00 EQU ?&perr
+							.c-s5 LDZ2 INC2 .c-s5 STZ2
+							!&v
+						&vend
+							( the (val, vlen) = (m2+1, s5 - m2 - 1) )
+							.c-m2 LDZ2 INC2
+							.c-s5 LDZ2 .c-m2 LDZ2 SUB2 #0001 SUB2
+							;ms-line-n JSR2
+							.c-s5 LDZ2 INC2 .c-m2 STZ2
+							!&vals
+				&perr
+					;e-parse ;ms-fail JSR2
+			&next-name
+				( the char was popped by the xv trampoline or the nodeps
+				  path entered with a clean stack )
+				.c-i LDZ INC .c-i STZ
+				!&names
+	&done JMP2r
+
+( str* -- ; a NUL-terminated line: ms-line-n with the strlen )
+@ms-line-s ( str* -- )
+	DUP2 ;ms-slen JSR2
+	;ms-line-n JSR2
+	JMP2r
+
+( ptr* len* -- ; write '~' + the bytes + '\n' into the i-buf,
+  dedup'd. w1/w2, then h3 for the copy. )
+@ms-line-n ( ptr* len* -- )
+	.c-w2 STZ2
+	.c-w1 STZ2
+	;ms-line-has JSR2 ?&dup
+	( the cap: c-ii + w2 + 2 <= 0x4ff )
+	.c-ii LDZ2 .c-w2 LDZ2 ADD2 #0002 ADD2 #04ff LTH2 ?&ok
+		;e-inc ;ms-fail JSR2
+	&ok
+		( the '~' )
+		#7e
+		;i-buf .c-ii LDZ2 ADD2
+		STA
+		( the bytes )
+		#0000 .c-h3 STZ2
+		&s
+			.c-h3 LDZ2 .c-w2 LDZ2 LTH2 ?&c
+			!&d
+			&c
+				.c-w1 LDZ2 .c-h3 LDZ2 ADD2 LDA
+				;i-buf .c-ii LDZ2 ADD2 INC2 .c-h3 LDZ2 ADD2 STA
+				.c-h3 LDZ2 INC2 .c-h3 STZ2
+				!&s
+		&d
+			( the '\n' )
+			#0a
+			;i-buf .c-ii LDZ2 ADD2 .c-w2 LDZ2 INC2 ADD2
+			STA
+			( the cursor += the len + 2 )
+			.c-ii LDZ2 .c-w2 LDZ2 #0002 ADD2 ADD2 .c-ii STZ2
+			JMP2r
+	&dup JMP2r
+
+( -- f ; is the (w1, w2) line already in the i-buf? h1/h2/h3/h4 )
+@ms-line-has ( -- f )
+	;i-buf .c-h1 STZ2
+	&w
+		( the walk bound: h1 (a pointer) against the i-buf END )
+		.c-h1 LDZ2 ;i-buf .c-ii LDZ2 ADD2 LTH2 ?&c
+		#00
+		JMP2r
+		&c
+			.c-h1 LDZ2 .c-h2 STZ2 ( the line start )
+			.c-h1 LDZ2 .c-h3 STZ2 ( the NL walk )
+			&nl
+				.c-h3 LDZ2 LDA #0a EQU ?&found
+				.c-h3 LDZ2 INC2 .c-h3 STZ2
+				!&nl
+			&found
+				( the line len = h3 - h2; the candidate = w2 + 1 )
+				.c-h3 LDZ2 .c-h2 LDZ2 SUB2 .c-w2 LDZ2 #0001 ADD2
+				EQU2 ?&samesize
+				!&next
+				&samesize
+					( the '~' + the w2 bytes )
+					.c-h2 LDZ2 LDA #7e EQU ?&b0
+					!&next
+					&b0
+						#0000 .c-h4 STZ2
+						&b
+							.c-h4 LDZ2 .c-w2 LDZ2 LTH2 ?&b2
+							#01
+							JMP2r
+							&b2
+								.c-h2 LDZ2 INC2 .c-h4 LDZ2 ADD2 LDA
+								.c-w1 LDZ2 .c-h4 LDZ2 ADD2 LDA
+								EQU ?&b3
+								( the mismatch: the next line, not a return )
+								!&next
+							&b3
+								.c-h4 LDZ2 INC2 .c-h4 STZ2
+								!&b
+		&next
+			( past this line )
+			.c-h3 LDZ2 INC2 .c-h1 STZ2
+			!&w
+
+( name* -- pend*|0 ; find quote+name+quote+colon in the deps, the
+  pend past the colon. h1 = the walk, h2 = the name, h3 = the len,
+  h4 = the counter. )
+@ms-deps-find ( name* -- pend*|0 )
+	.c-h2 STZ2
+	.c-h2 LDZ2 ;ms-slen JSR2 .c-h3 STZ2
+	;d-buf .c-h1 STZ2
+	&w
+		.c-h1 LDZ2 LDA #00 EQU ?&no
+		.c-h1 LDZ2 LDA #22 EQU ?&try
+		&adv
+			.c-h1 LDZ2 INC2 .c-h1 STZ2
+			!&w
+		&try
+			#0000 .c-h4 STZ2
+			&b
+				.c-h4 LDZ2 .c-h3 LDZ2 LTH2 ?&b2
+				( the bytes matched: the closing quote, then the colon )
+				.c-h1 LDZ2 .c-h3 LDZ2 INC2 ADD2 LDA #22 EQU ?&c2
+				!&adv
+				&c2
+					.c-h1 LDZ2 .c-h3 LDZ2 #0002 ADD2 ADD2 LDA #3a EQU ?&hit
+					!&adv
+				&hit
+					.c-h1 LDZ2 .c-h3 LDZ2 #0003 ADD2 ADD2
+					JMP2r
+				&b2
+					.c-h1 LDZ2 .c-h4 LDZ2 INC2 ADD2 LDA
+					.c-h2 LDZ2 .c-h4 LDZ2 ADD2 LDA
+					EQU ?&b3
+					!&adv
+					&b3
+						.c-h4 LDZ2 INC2 .c-h4 STZ2
+						!&b
+		&no
+			#0000
+			JMP2r
+
+( path* buf* len* -- ; write len bytes from buf to path )
+@ms-write ( path* buf* len* -- )
+	.c-s3 STZ2
+	.c-s2 STZ2
+	.c-s1 STZ2
+	.c-s1 LDZ2 #b8 DEO2
+	.c-s3 LDZ2 #ba DEO2
+	.c-s2 LDZ2 #be DEO2
+	( the success check: the written count == the len )
+	#b2 DEI2 .c-s3 LDZ2 EQU2 ?&ok
+		;e-write ;ms-fail JSR2
+	&ok JMP2r
+
+( -- ; the strip: the graph, the used list, the manifests, the
+  deps closure, the writes )
+@ms-run ( -- )
+	( the graph )
+	;a-buf ;g-buf #1000 ;ms-load JSR2
+	( the load-fail: the len==0 → the fail; the JCI reaches only the
+	  near label, the JMI hops the fail block )
+	DUP2 #0000 EQU2 ?&lf
+	POP2
+	!&run1
+	&lf
+		POP2
+		;e-graph ;ms-fail JSR2
+	&run1
+	;ms-scan-used JSR2
+	( the o-buf empty; the flags clear )
+	#0000 .c-o STZ2
+	#00 .c-f STZ
+	;ms-manifests JSR2
+	( the header must exist )
+	.c-f LDZ #01 AND ?&hdr
+		;e-mkey ;ms-fail JSR2
+	&hdr
+		;p-tail #0002 ;ms-append JSR2
+		( the deps )
+		;p-deps ;d-buf #1500 ;ms-load JSR2
+		DUP2 #0000 EQU2 ?&ld
+		POP2
+		!&run2
+		&ld
+			POP2
+			;e-deps ;ms-fail JSR2
+		&run2
+		#0000 .c-ii STZ2
+		;ms-includes JSR2
+		( the writes )
+		;a-buf #0080 ADD2 ;o-buf .c-o LDZ2 ;ms-write JSR2
+		;a-buf #00c0 ADD2 ;i-buf .c-ii LDZ2 ;ms-write JSR2
+		( the clean exit )
+		#80 #0f DEO
+		JMP2r
+
+
+( the RAM layout: the buffers above the code — the reservations only )
+
+|8000 @g-buf $1000 ( the graph JSON, NUL-terminated )
+|9000 @o-buf $2800 ( the stripped manifest )
+|b800 @n-buf $0500 ( the used names: count + 32-byte entries )
+|bd00 @i-buf $0500 ( the include lines, \n-separated, NUL-terminated )
+|c200 @d-buf $1500 ( the deps file, NUL-terminated )
+|d700 @m-buf $2800 ( the manifest, loaded one at a time )
+|ff00 @a-buf $0100 ( the four arg slots, $40 each, NUL-terminated )
