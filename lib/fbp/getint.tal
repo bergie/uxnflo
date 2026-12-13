@@ -9,12 +9,11 @@
   Int conversion: the codec returns ints at mp/num, right-aligned BE —
   widths >= 2 read mp/ival (the low 2 bytes: the 32/64-bit values
   truncate, the documented 16-bit deviation); width 1 reads mp/num+7
-  with the sign per the wire header byte (sb+0x107): the positive
-  fixints and the uint8 zero-extend, the negative fixints and the
-  int8 sign-extend. The key latch: the str payload <= 255 (the wire
-  cap; the reference's 64-byte bound deviates). Unconnected outs drop
-  their sends (SPEC 3.x FBP norm). Runs until both in-streams end
-  (EOS), then closes all three outs and terminates; unknown recv
+  with the sign per the wire header byte (sb+0x107). The key latch:
+  the str payload <= 255 (the wire cap; the reference's 64-byte bound
+  deviates). Unconnected outs drop their sends (SPEC 3.x FBP norm).
+  Runs until both in-streams end (EOS), then closes all three outs
+  and terminates; unknown recv
   kinds freeze.
   sb: +00 key has, +01 key len, +02.. key bytes, +102 value t,
   +103/04 value addr, +105/06 value len, +107 wire header, +108 err
@@ -41,8 +40,7 @@
 		!&loop
 	&resend
 		POP
-		#00 #03fa ;pk-st JSR2
-		!&send
+		#00 #03fa ;pk-st JSR2 !&send
 	&cont
 		POP
 		#00 #03fb ;pk-st JSR2
@@ -63,8 +61,7 @@
 		POP
 		DUP #00 EQU ?&p-key
 		POP
-		( the record port )
-		#01 .k-jt-recv LDZ2 JSR2
+		#01 .k-jt-recv LDZ2 JSR2 ( the record port )
 		DUP #00 EQU ?&park-recv
 		DUP #02 EQU ?&eos-rec
 		POP
@@ -119,13 +116,13 @@
 		POP
 		DUP
 		.k-jt-ipdata LDZ2 JSR2
-		( the record's wire type must be Bytes: the slot's type byte
-		  sits two below the payload address; the len goes to the sb
-		  first so the SUB2 sees pure shorts — the scan re-stores it )
+		( the wire type must be Bytes: the type byte sits two below
+		  the payload address; the len goes to the sb first so the
+		  SUB2 sees pure shorts — the scan re-stores it )
 		#0106 ;pk-st JSR2
 		#0002 SUB2 LDA
 		#04 EQU ?&rec-bytes
-		( not Bytes: the BAD_INPUT error )
+		( not Bytes: BAD_INPUT )
 		POP
 		;gi-name
 		;gi-m-bytes
@@ -146,10 +143,10 @@
 		#03 #0169 ;pk-st JSR2
 		!&send
 	&found
-		( the value must be a MsgPack int (t=3) )
+		( the value must be a MsgPack int, t=3 )
 		#0102 ;pk-ld JSR2
 		#03 EQU ?&int-ok
-		( the wrong type: the BAD_INPUT error )
+		( the wrong type: BAD_INPUT )
 		;gi-name
 		;gi-m-type
 		#02
@@ -163,21 +160,20 @@
 
 	&missing
 		POP
-		( the boolean 01 pulse on missing: the "just something"
-		  convention — the send flow emits it as send-kind 2 )
+		( the "just something" pulse: send-kind 2 emits it )
 		#02 #0169 ;pk-st JSR2
 		!&send
 
-	( the send flow: one IP per activation step, parks between; the
-	  payload re-derives from the sb state )
+	( the send flow: one IP per step, parks between; the payload
+	  re-derives from the sb state )
 	&send
 		#0169 ;pk-ld JSR2
 		DUP #00 EQU ?&none
 		DUP #01 EQU ?&send-value
 		DUP #02 EQU ?&send-missing
 		POP
-		( the error: the envelope from the sb scratch: the src = the
-		  13-byte fixarray envelope; the len = the stored lo byte )
+		( the error: the envelope from the sb scratch — the src =
+		  the 13-byte fixarray envelope, the len = the stored lo byte )
 		.k-jt-state LDZ2 JSR2 #010d ADD2
 		#0168 ;pk-ld JSR2
 		#02

@@ -3,14 +3,17 @@
   Each helper creates, fills and sends one IP on the given port; the
   length argument is a BYTE: payloads are at most 255 bytes.
   Try/park discipline, SPEC 3.9 stock-uxn revision: the helpers return
-  done^ — 1 sent, 0 would-block. On a block the created slot byte is
-  parked at sb+0x3fc, the port at sb+0x3fd, the conn at sb+0x3f0 and
-  the resume id 2 at sb+0x3fa; the caller propagates the block to its
-  top level (park code 2). The component entry calls ;pk-send-resume,
-  which re-sends the parked slot on the parked port and sets the
-  continuation marker at sb+0x3fb. An arena-full park ends the
-  activation with park code 3, resume id 7; the entry re-runs the send
-  flow from the current sb state.
+  done^ — 1 sent, 0 would-block, 3 arena-full (resume id 7 armed, the
+  caller must propagate it unchanged). On a block the created slot
+  byte is parked at sb+0x3fc, the port at sb+0x3fd, the conn at
+  sb+0x3f0 and the resume id 2 at sb+0x3fa; the caller propagates the
+  block to its top level (park code 2). The component entry calls
+  ;pk-send-resume, which re-sends the parked slot on the parked port
+  and sets the continuation marker at sb+0x3fb. Every helper starts
+  with the same pending-send check: the send cell at sb+0x3fc nonzero
+  means a send is already parked — drop the fresh payload and report
+  blocked. An arena-full park ends the activation with park code 3;
+  the entry re-runs the send flow from the current sb state.
 
   Number convention, doc 3: a number is a fixed 2-byte big-endian
   payload, IP type 02 — see ip-num. Port annotations, doc 3: "bang" is an IN-PORT annotation only (the component eats the IP
@@ -23,8 +26,6 @@
 @ip-open ( label* len^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&o-ok
-	( a send is already pending: drop the label and len and return
-	  blocked so the caller's ab parks with the old send intact )
 	POP2 POP
 	#00
 	JMP2r
@@ -52,26 +53,13 @@
 	pk-park-send
 	#00
 	JMP2r
-	&o-sent
-		POP
-		pk-clear-send
-		#01
-		JMP2r
-	&o-arena
-		( the arena full: pk-arena-park returns with park code 3 on the
-		  stack; propagate it as done^ — the component's caller parks
-		  and the resume id 7 re-runs the flow from the sb state )
-		POP
-		pk-arena-park
-		JMP2r
+	&o-sent POP pk-clear-send #01 JMP2r
+	&o-arena POP pk-arena-park JMP2r
 
-( src* len^ port^ -- done^ ; send a data IP of len bytes from src.
-  done^: 1 sent, 0 send-blocked (the conn is parked), 3 arena-full
-  (resume id 7 armed) — the caller must propagate 3 unchanged )
+( src* len^ port^ -- done^ ; send a data IP of len bytes from src )
 @ip-data ( src* len^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&d-ok
-	( a send is already pending: drop the src and len and return blocked )
 	POP2 POP
 	#00
 	JMP2r
@@ -99,23 +87,14 @@
 	pk-park-send
 	#00
 	JMP2r
-	&d-sent
-		POP
-		pk-clear-send
-		#01
-		JMP2r
-	&d-arena
-		POP
-		pk-arena-park
-		JMP2r
+	&d-sent POP pk-clear-send #01 JMP2r
+	&d-arena POP pk-arena-park JMP2r
 
 ( src* len^ port^ -- done^ ; send a string IP, type 03 — ip-data
-  with the Str type (the raw bytes, no NUL); same park discipline.
-  done^: 1 sent, 0 send-blocked, 3 arena-full — propagate 3 )
+  with the Str type (the raw bytes, no NUL); same park discipline )
 @ip-str ( src* len^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&s-ok
-	( a send is already pending: drop the src and len and return blocked )
 	POP2 POP
 	#00
 	JMP2r
@@ -143,15 +122,8 @@
 	pk-park-send
 	#00
 	JMP2r
-	&s-sent
-		POP
-		pk-clear-send
-		#01
-		JMP2r
-	&s-arena
-		POP
-		pk-arena-park
-		JMP2r
+	&s-sent POP pk-clear-send #01 JMP2r
+	&s-arena POP pk-arena-park JMP2r
 
 ( port^ -- done^ ; send a close bracket, empty label )
 @ip-close ( port^ -- done^ )
@@ -172,21 +144,13 @@
 	pk-park-send
 	#00
 	JMP2r
-	&c-sent
-		POP
-		pk-clear-send
-		#01
-		JMP2r
-	&c-arena
-		POP
-		pk-arena-park
-		JMP2r
+	&c-sent POP pk-clear-send #01 JMP2r
+	&c-arena POP pk-arena-park JMP2r
 
 ( src* port^ -- done^ ; send a 2-byte big-endian number IP, type 02 )
 @ip-num ( src* port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&n-ok
-	( a send is already pending: drop the src and return blocked )
 	POP2
 	#00
 	JMP2r
@@ -213,24 +177,16 @@
 	pk-park-send
 	#00
 	JMP2r
-	&n-sent
-		POP
-		pk-clear-send
-		#01
-		JMP2r
-	&n-arena
-		POP
-		pk-arena-park
-		JMP2r
+	&n-sent POP pk-clear-send #01 JMP2r
+	&n-arena POP pk-arena-park JMP2r
 
 ( val^ port^ -- done^ ; send a 1-byte boolean IP (type 01 — the
-  library's boolean convention). Also the "just something" pulse
-  payload. On an arena-full park the value is lost; the component's
+  library's boolean convention, also the "just something" pulse
+  payload). On an arena-full park the value is lost; the component's
   resume flow re-derives it from its sb state )
 @ip-bool ( val^ port^ -- done^ )
 	#03fd ;pk-st JSR2
 	#03fc ;pk-ld JSR2 #00 EQU ?&b-ok
-	( a send is already pending: drop the val and return blocked )
 	POP #00 JMP2r
 	&b-ok
 	#01 #01 #01
@@ -247,9 +203,5 @@
 	.k-jt-send LDZ2 JSR2
 	DUP ?&b-sent
 	POP pk-park-send #00 JMP2r
-	&b-sent
-		POP
-		pk-clear-send
-		#01
-		JMP2r
+	&b-sent POP pk-clear-send #01 JMP2r
 	&b-arena pk-arena-park JMP2r
