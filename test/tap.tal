@@ -1,13 +1,13 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( tap.tal - TAP + 0xd0 AgentTest instrumentation library for Uxntal. )
-( ~include this after your rom's own code, e.g. under a |2000 pad. )
+( ~include this after your rom's own code; the code flows wherever
+  the head is — no pad needed inside, the including rom owns layout )
 ( The including rom declares |00 System and |10 Console itself. )
 ( Dual mode: under the pi-uxn harness, assertions go through the )
 ( reserved AgentTest device at 0xd0 for structured results; under a )
 ( vanilla emulator it falls back to TAP lines on Console 0x18. )
 ( Written in classic Uxntal: no anonymous blocks, absolute addresses. )
 
-|2000
 
 @tap/mode $1
 @tap/count $2

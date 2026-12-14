@@ -364,7 +364,7 @@ Notes:
 | --- | --- | --- | --- |
 | `0x01` | `SPR` | `01 x*2 y*2 addr*2 blend^1` (8 bytes) | `x`,`y`,`addr` DEO2; `sprite` = `blend` (bit 7 2bpp, bit 6 layer, bits 5–4 flips, bits 0–3 mapping). `auto` = 0 by the boundary. |
 | `0x02` | `PX` | `02 x*2 y*2 px^1` (6 bytes) | `x`,`y` DEO2; `pixel` = `px` (bit 7 fill, bit 6 layer, bits 5–4 flip-fill, bits 0–1 color). |
-| `0x03` | `RECT` | `03 x*2 y*2 w^1 h^1 color^1 layer^1` (8 bytes) | A fill loop: `pixel` writes with the color and layer, advancing `x` by `auto` across `w` and `y` per row; the Screen has no rect op and the fill bit only reaches screen edges. `w`/`h` are bytes (≤255 each). |
+| `0x03` | `RECT` | `03 x*2 y*2 w^1 h^1 color^1 layer^1` (9 bytes) | A fill loop using the auto-advance: per row, `pixel` writes with `auto` = `((chunk-1)<<4)|0x02` (right-advance, ≤16 pixels per write), so a full-screen rect costs `⌈w/16⌉×h` writes (~3k cycles for 255×255) — the per-pixel variant would cost ~65k DEOs and eat the frame budget. `w`/`h` are bytes (≤255 each). |
 | `0x04` | `TEXT` | `04 x*2 y*2 blend^1 n^1 chars(n)` (7+n) | An 8×8 1bpp glyph blit per char at `x+8i` with `auto` advancing rightward; `blend` is the sprite byte with the count bits clear. `n` ≤ 255. |
 | `0x05` | `CLR` | `05 color^1` (2 bytes) | A background-layer pixel fill from (0,0) — the standard clear. |
 

@@ -1,0 +1,72 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( screen-svc-test.tal — the screen boundary, SPEC 6 / wd6 step 3.
+  Four unbracketed draw commands land as IIPs on the uisvc's draw
+  port; the boundary buffers them and marks ready; the harness ticks
+  the Screen vector, the kernel's k-on-screen executes the batch 1:1
+  as Screen DEOs, delivers a TICK to tickc and a SIZE report to sizec,
+  and resumes the scheduler — so the ROM main runs again with the
+  post-tick asserts. The main must NOT set the halt state before the
+  final assert (the same console rule). )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|20 @Screen &vector $2 &width $2 &height $2 &auto $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~src/k-screen.tal
+~lib/fbp/ip.tal
+~lib/fbp/uisvc.tal
+~test/tap.tal
+~test/fx/screen-graph.tal
+
+
+@t-main ( -- )
+	( the quiescence counter: 1 = the boot (the IIP commands buffered,
+	  ready set), 2 = the post-tick asserts )
+	.t-count LDZ INC .t-count STZ
+	.t-count LDZ #01 EQU ?&first
+	.t-count LDZ #02 EQU ?&final
+	JMP2r
+	&first
+		tap-init
+		#0005 tap-plan
+		;k-on-screen .Screen/vector DEO2
+		( 1: the ready flag set by the unbracketed IIP commands )
+		.k-scr-ready LDZ #01 EQU ;m-ready tap-ok
+		( 2: the write cursor advanced past the buffer base )
+		.k-scr-pid LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2
+		#0010 ADD2 LDA2 #0014 GTH2 ;m-buffered tap-ok
+		JMP2r
+	&final
+		( 3: the write cursor reset to the buffer base by the drain )
+		.k-scr-pid LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2
+		#0010 ADD2 LDA2 #0014 EQU2 ;m-drained tap-ok
+		( 4: the tick collector holds one payload, the first byte 01 )
+		;t-c1-n LDA #01 EQU ;m-ticked tap-ok
+		( 5: the tick payload = 01 )
+		;t-c1-buf LDA #01 EQU ;m-tickval tap-ok
+		tap-done
+		#80 .System/state DEO
+		JMP2r
+
+@m-ready "ready 00
+@m-buffered "buffered 00
+@m-drained "drained 00
+@m-ticked "tick 20 "delivered 00
+@m-tickval "tick 20 "value 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-screen 00
+	01
+	56 0050
+
+( the test's own zero page: above the kernel's 0x30-0x6a scratch )
+|006e @t-count $1
+
+~src/k-ram.tal

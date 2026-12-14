@@ -1,0 +1,106 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( screen-graph.tal — the graph fixture for the screen boundary test
+  (wd6 step 3). Graph: four unbracketed draw commands land as IIPs on
+  the uisvc's draw port; the uisvc buffers them and marks ready; the
+  kernel's k-on-screen executes them at the harness-driven vector,
+  delivering a TICK to tickc and a SIZE report to sizec. The sprite
+  data lives at a fixed RAM pad (|2600) so the SPR command's addr
+  field is a known literal. )
+
+( the collectors: record the payload into t-c1-buf (<=4 bytes), the
+  count into t-c1-n; no out-port, no sends )
+@comp-scr-collect ( -- )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #01 EQU ?&wake
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&wake
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+
+	&loop
+		#0000 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		!k-freeze
+	&ready
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos
+		POP
+		SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		POP
+		POP
+		!k-freeze
+	&brk
+		POP
+		POP
+		!k-freeze
+	&park-recv
+		POP
+		pk-recv-park
+	&eos
+		POP
+		!k-freeze
+	&data
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		.k-t3 STZ
+		.k-s1 STZ2
+		( copy up to 4 bytes of the payload into t-c1-buf )
+		.k-t3 LDZ #04 LTH ?&len1
+		#04 .k-t3 STZ
+		&len1
+		.k-t2 STZ
+		( the memcpy: push the src, the dst, the len )
+		.k-s1 LDZ2
+		;t-c1-buf
+		.k-t2 LDZ #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		;t-c1-n LDA INC ;t-c1-n STA
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+
+( the sprite: 8x8, 1bpp, drawn by the SPR command whose addr field
+  carries 0x2600 — a fixed RAM pad so the IIP command bytes are
+  known literals )
+|2600 @t-sprdata
+	ff 81 a5 81 81 bd 81 ff
+
+@g-classes =comp-uisvc =comp-scr-collect
+
+@gt-nodes 03
+	0000 0000 00 01 02
+	0007 0000 01 01 00
+	000d 0000 02 01 00
+@gt-edges 02
+	00 00 01 00 04
+	00 01 02 00 04
+@gt-iips 04
+	00 00 01 04 02 0000
+	00 00 01 04 08 0002
+	00 00 01 04 06 000a
+	00 00 01 04 09 0010
+@gt-names "uis 00 "tc 00 "sc 00
+@t-c1-buf $4
+@t-c1-n $1
+( the pool: the clear, the sprite (blend 02: set=2, unset=0), the
+  pixel color 3, the 8x8 rect color 2 — all bg layer so the clear's
+  color 1 makes every later command visibly distinct )
+@gt-data 05 01
+	01 00 10 00 10 26 00 02
+	02 00 20 00 20 03
+	03 00 40 00 40 08 08 02 00

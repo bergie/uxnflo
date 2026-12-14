@@ -85,6 +85,10 @@
 @k-p-arrays $2
 @k-p-arena $2
 
+@k-scr-pid $1
+@k-scr-dirty $1
+@k-scr-ready $1
+
 |0100 @k-reset ( -- )
 	( metadata pointer from config )
 	;k-cfg #000e ADD2 LDA2 #06 DEO2

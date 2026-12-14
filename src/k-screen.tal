@@ -1,0 +1,155 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo K0: the screen boundary (SPEC 6, wd6 step 3). Opt-in include:
+  a ROM that uses the screen boundary adds ~src/k-screen.tal and arms
+  .Screen/vector to k-on-screen in its main. The vector is the
+  execution clock: when the owner signals a ready batch, the handler
+  executes the buffered commands 1:1 as Screen DEOs, delivers TICK to
+  the subscribers, and reports SIZE on a read-back width/height
+  change. Runs between evals with empty stacks — a fresh frame.
+
+  Command vocabulary (SPEC 6): one data IP per command, the payload =
+  op(1) + fields:
+    01 SPR  x*2 y*2 addr*2 blend^1            8
+    02 PX   x*2 y*2 px^1                      6
+    03 RECT x*2 y*2 w^1 h^1 color^1 layer^1   8
+    04 TEXT x*2 y*2 blend^1 n^1 chars(n)      7+n  (stub: dropped
+       pending the font asset)
+    05 CLR  color^1                           2
+  Layer/blend bits ride inside the Varvara-encoded bytes.
+
+  Owner: the boundary component's entry registers its pid into
+  k-scr-pid on every activation; the handler reads the owner's state
+  block through its PCB. State-block layout (the owner's sb):
+    +00 poll mask (k-poll's standard)
+    +01 batch-active flag (the open bracket set it, the close cleared)
+    +0c..0d cached width, +0e..0f cached height (read-back compare)
+    +10..11 write cursor (sb offset, the boundary advances)
+    +14..3eb command buffer (linear, ~982 bytes; the executor resets
+       the write cursor to 0x14 after each drain)
+  Ingress: a command that does not fit the buffer is dropped-newest
+  (SPEC 6: rendering faults must not halt a live GUI). The executor
+  runs only when k-scr-ready: the close bracket or any unbracketed
+  data command sets it; the open bracket clears it, so a bracketed
+  batch executes atomically. )
+
+@k-on-screen ( -- )
+	.k-scr-ready LDZ ?&go
+	JMP2r
+	&go
+	( the owner's pcb: point the kernel's process cells at it so the
+	  conn ops and the state access run with the owner as cur )
+	.k-scr-pid LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 .k-cpcb STZ2
+	.k-scr-pid LDZ .k-cur STZ
+	;k-screen-run JSR2
+	( resume the scheduler: the TICK/SIZE wakes and the owners' own
+	  process state need the network to run — same pattern as the
+	  console handler; quiescence falls through to k-post and BRK )
+	!k-sched
+
+@k-screen-run ( -- )
+	( the buffer drain: from 0x14 to the write cursor )
+	#0014 .k-s2 STZ2
+	.k-cpcb LDZ2 #0010 ADD2 LDA2 .k-t STZ
+	&sweep
+		.k-s2 LDZ2 .k-t LDZ EQU2 ?&done
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 LDA .k-t2 STZ
+		.k-t2 LDZ #01 EQU ?&c-spr
+		.k-t2 LDZ #02 EQU ?&c-px
+		.k-t2 LDZ #03 EQU ?&c-rect
+		.k-t2 LDZ #05 EQU ?&c-clr
+		( unknown op (incl. the deferred TEXT): drop the rest of the
+		  buffer, v0 policy — the rendering must not halt )
+		POP
+		!&done
+	&c-spr
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA2 .Screen/x DEO2
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0003 ADD2 LDA2 .Screen/y DEO2
+		#00 .Screen/auto DEO
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0005 ADD2 LDA2 .Screen/addr DEO2
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0007 ADD2 LDA .Screen/sprite DEO
+		#0008 .k-c STZ !&adv
+	&c-px
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA2 .Screen/x DEO2
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0003 ADD2 LDA2 .Screen/y DEO2
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0005 ADD2 LDA .Screen/pixel DEO
+		#0006 .k-c STZ !&adv
+	&c-rect
+		( per row: the chunks of up to 16 pixels via the auto count )
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0003 ADD2 LDA2 .k-s3 STZ2
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0005 ADD2 LDA .k-w STZ
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0006 ADD2 LDA .k-i STZ
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0007 ADD2 LDA .k-c STZ
+		&row
+			.k-w LDZ #00 EQU ?&rdone
+			.k-s3 LDZ2 .Screen/y DEO2
+			( x per row = the rect's x )
+			.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA2 .Screen/x DEO2
+			( the chunk loop: the remaining width in k-i )
+			&chunk
+				.k-i LDZ #00 EQU ?&rowend
+				.k-i LDZ #10 LTH ?&small
+				#0f #02 ORA .Screen/auto DEO
+				.k-i LDZ #10 SUB .k-i STZ
+				!&poke
+				&small
+					.k-i LDZ #01 SUB #02 ORA .Screen/auto DEO
+					#00 .k-i STZ
+				&poke
+				.k-c LDZ .Screen/pixel DEO
+				!&chunk
+			&rowend
+			.k-s3 LDZ2 INC2 .k-s3 STZ2
+			.k-w LDZ INC .k-w STZ
+			!&row
+		&rdone
+		#0008 .k-c STZ !&adv
+	&c-clr
+		#0000 .Screen/x DEO2
+		#0000 .Screen/y DEO2
+		( the fill bit + the color: the bg layer, to the edges )
+		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA #80 ORA .Screen/pixel DEO
+		#0002 .k-c STZ !&adv
+	&adv
+		.k-s2 LDZ2 .k-c LDZ #00 SWP ADD2 .k-s2 STZ2
+		!&sweep
+	&done
+		#0014 .k-cpcb LDZ2 #0010 ADD2 STA2
+		#00 .k-scr-dirty STZ
+		#00 .k-scr-ready STZ
+		( TICK to the out-port 0 subscribers; a full conn drops the tick —
+		  frame timing must not block on consumers, SPEC 6 )
+		#01 #01 #01 .k-jt-create LDZ2 JSR2
+		DUP #ff EQU ?&t-done
+		.k-t3 STZ
+		#01 .k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 #0004 ADD2 STA
+		.k-t3 LDZ #00 .k-jt-send LDZ2 JSR2
+		DUP ?&t-sent
+		POP
+		( would-block: drop the tick )
+		.k-t3 LDZ .k-jt-drop LDZ2 JSR2
+		!&t-done
+		&t-sent
+		POP
+		&t-done
+		( SIZE: the read-back vs the cached; a change reports w*2 h*2 )
+		.Screen/width DEI2 .k-cpcb LDZ2 #000c ADD2 LDA2 EQU2
+		.Screen/height DEI2 .k-cpcb LDZ2 #000e ADD2 LDA2 EQU2
+		AND ?&s-done
+		.Screen/width DEI2 .k-cpcb LDZ2 #000c ADD2 STA2
+		.Screen/height DEI2 .k-cpcb LDZ2 #000e ADD2 STA2
+		#04 #01 #04 .k-jt-create LDZ2 JSR2
+		DUP #ff EQU ?&s-done
+		.k-t3 STZ
+		.Screen/width DEI2 .k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 #0004 ADD2 STA2
+		.Screen/height DEI2 .k-t3 LDZ #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 #0006 ADD2 STA2
+		.k-t3 LDZ #01 .k-jt-send LDZ2 JSR2
+		DUP ?&s-sent
+		POP
+		.k-t3 LDZ .k-jt-drop LDZ2 JSR2
+		!&s-done
+		&s-sent
+		POP
+	&s-done
+		( the same-size path arrives here stack-clean; the changed path
+		  falls through after the report is sent or dropped )
+	JMP2r

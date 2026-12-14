@@ -1,0 +1,124 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/uisvc.tal — the layer-0 screen boundary, wd6 step 3.
+  SPEC 6: the boundary process owns the Screen device. The producers
+  connect ordinary graph edges to this component's in-port; the entry
+  registers its pid into the kernel's k-scr-pid on every activation,
+  and the ROM arms .Screen/vector to the kernel's k-on-screen (the
+  vector is the execution clock: the handler executes the buffered
+  batch when the owner signals a ready batch, delivers TICK, and
+  reports SIZE on a read-back change).
+  This process's job: drain the DRAW in-stream into the kernel-visible
+  command buffer in the state block, set the dirty/ready flags, and
+  park when the stream is quiet — never DONE while the producers' edge
+  stays open; the dead stream ends the boundary (its edge is closed).
+  Bracket discipline (SPEC 6): the open bracket starts a batch
+  (batch-active = 1, ready cleared), the close ends it and marks the
+  batch ready — so a widget's frame executes atomically at the next
+  vector. Unbracketed data commands mark ready directly.
+  Ingress: a command that does not fit the buffer is dropped-newest
+  (SPEC 6: rendering faults must not halt a live GUI).
+  State block: +00 poll mask, +01 batch-active, +0c..0f the cached
+  size (w then h), +10..11 the write cursor, +14..3eb the command
+  buffer. The sb tail from +0x3ec is reserved for the kernel park
+  cells — see lib/fbp/ip.tal and src/k1/sb-util.tal. )
+
+@comp-uisvc ( -- )
+	( register as the screen owner — every activation, same pid )
+	.k-cur LDZ .k-scr-pid STZ
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #01 EQU ?&wake
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		( the write cursor = 0x14; the batch-active = 0 )
+		#0014 .k-jt-state LDZ2 JSR2 #0010 ADD2 STA2
+		#00 .k-jt-state LDZ2 JSR2 INC STA
+		( the size cache = the read-back: the first ready drain reports )
+		.Screen/width DEI2 .k-jt-state LDZ2 JSR2 #000c ADD2 STA2
+		.Screen/height DEI2 .k-jt-state LDZ2 JSR2 #000e ADD2 STA2
+		!&loop
+	&wake
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+
+	&loop
+		#0000 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( the producers' edge is closed: the boundary is done )
+		#00 JMP2r
+	&ready
+		POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos
+		POP
+		SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&open
+		DUP #03 EQU ?&close
+		( an eos IP or an unknown kind: the stream carries commands,
+		  brackets and nothing else — corruption )
+		POP
+		POP
+		!k-freeze
+	&open
+		POP
+		.k-jt-drop LDZ2 JSR2
+		#01 .k-jt-state LDZ2 JSR2 INC STA
+		#00 .k-scr-ready STZ
+		!&loop
+	&close
+		POP
+		.k-jt-drop LDZ2 JSR2
+		#00 .k-jt-state LDZ2 JSR2 INC STA
+		#01 .k-scr-ready STZ
+		!&loop
+	&park-recv
+		POP
+		pk-recv-park
+	&eos
+		POP
+		#0000 ;pk-ld JSR2 #01 ORA #0000 ;pk-st JSR2
+		!&loop
+	&data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		.k-t3 STZ
+		.k-s1 STZ2
+		( the write cursor: sb+0x10 )
+		.k-jt-state LDZ2 JSR2 #0010 ADD2 LDA2 .k-s2 STZ2
+		( the room: 0x3ec - write >= len ? else drop-newest )
+		#03ec .k-s2 LDZ2 SUB2 .k-t3 LDZ #00 SWP LTH2 ?&full
+		( the LTH2 consumed the room; the stack now holds just the ip )
+		( copy the command into the buffer: the memcpy pops len, dst, src
+		  off the stack, so push the src, then the dst, then the len )
+		.k-s1 LDZ2
+		.k-jt-state LDZ2 JSR2 .k-s2 LDZ2 ADD2
+		.k-t3 LDZ #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		( the write += len; the dirty; the ready per the batch state.
+		  Reload the cursor from the sb — the memcpy just clobbered the
+		  k-s1/s2/s3 kernel scratch it runs in, and k-s2 held the cursor )
+		.k-jt-state LDZ2 JSR2 #0010 ADD2 LDA2
+		.k-t3 LDZ #00 SWP ADD2
+		.k-jt-state LDZ2 JSR2 #0010 ADD2 STA2
+		#01 .k-scr-dirty STZ
+		.k-jt-state LDZ2 JSR2 INC LDA #01 EQU ?&bactive
+		#01 .k-scr-ready STZ
+		&bactive
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&full
+		POP
+		( the command does not fit: drop it, SPEC 6 no-input-backpressure )
+		.k-jt-drop LDZ2 JSR2
+		!&loop
