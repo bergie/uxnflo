@@ -6,10 +6,21 @@
 @k-build ( -- )
 	;k-cfg LDA2 LDA #10 LTH ?&nok !k-freeze
 	&nok
-	;k-cfg #0002 ADD2 LDA2 LDA #20 LTH ?&eok !k-freeze
+	;k-cfg #0002 ADD2 LDA2 LDA #1f LTH ?&eok !k-freeze
 	&eok
 	;k-cfg #0004 ADD2 LDA2 LDA #20 LTH ?&iok !k-freeze
 	&iok
+	( the console boundary conn: slot 1f, cap 8, no waiters — SPEC 6.
+	  Graph edges cap at 1e above, so conn id 1f is the boundary's
+	  alone; the slot lives inside the k-conn array so the recv, park
+	  and wake paths stay uniform with every other conn )
+	.k-p-conn LDZ2 #01f0 ADD2 .k-s1 STZ2
+	#00 .k-s1 LDZ2 STA
+	#00 .k-s1 LDZ2 INC2 STA
+	#08 .k-s1 LDZ2 INC2 INC2 STA
+	#00 .k-s1 LDZ2 INC2 INC2 INC2 STA
+	#ff .k-s1 LDZ2 #0004 ADD2 STA
+	#ff .k-s1 LDZ2 #0005 ADD2 STA
 	;k-cfg LDA2 LDA .k-nc STZ
 	;k-cfg #0002 ADD2 LDA2 LDA .k-ec STZ
 	;k-cfg #0004 ADD2 LDA2 LDA .k-ic STZ
