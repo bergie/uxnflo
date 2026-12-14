@@ -2366,3 +2366,14 @@ Three findings along the way:
 3. **The manstrip's strip carries only the parent graph's direct components.** The flattened graph references the subgraph's internal leaves (`uxnflo/mul`), whose manifest entries the strip does not have, so graphc fails `unknown-component`. The fix — a deps closure in manstrip's used-list (the deps entry's `.tal` files' owning manifest components must be note-used'd) — is sketched but not landed; a first attempt hit a stack-discipline tangle and was reverted. The full manifest exceeds graphc's comp-scan file cap ($2800), so a bigger-manifest shortcut is not available.
 
 Also: stock uxncli's File device keeps the `success` port at zero even for successful reads/writes on the local build (Nov 28, contradicting the SPEC's success=count model); the flattener's file load now NUL-scans ROM-zeroed buffers for content ends instead of trusting `success`, and the console re-fire spam from stock hosts' post-halt pumping is guarded but the residual re-run path still needs its own pass.
+
+## Session 27 — the flatten phase in the toolchain, gated and fragment-stripped
+
+`build-graph.sh` gained the flatten phase between fbpc and manstrip, **gated on the graph actually using a subgraph component** (the manifest may declare subgraphs the graph never references; running the flattener on those graphs churns for nothing and on stock hosts produces duplicated output from re-run artifacts). The gate compares the graph's own `component` values against the manifest's subgraph names; without a match the parent graph is its own flat graph.
+
+Two flattener fixes along the way:
+
+1. **The manifest's subgraph path carries a `#fragment`** (graphc's comp-build requires `path#entry`, and a dummy fragment is the pragmatic form until comp-scan learns to skip `kind: subgraph` entries). `fl-load` now NUL-terminates the path at any `#` — the fragment is the toolchain's annotation, never part of a file name.
+2. Stock hosts' post-halt console re-fires made the flattener emit duplicated records (each re-run appended to a fresh o-buf but wrote the same output path repeatedly). The gate avoids the whole class for graphs without subgraphs; the flattener's own one-shot sentinel (c-a = 4) handles the rest.
+
+**Remaining for the arith-demo end-to-end:** the flattener's manifest-load fails on the gate-created `flat.manifest` (the same input works when the single-level fixture passes it) — one more stock-vs-vendored divergence to chase, likely in the file-load path when the manifest is a shell-copied file rather than a flattener-written one. The build-graph.sh flatten phase is committed behind the gate, so no graph without subgraphs is affected.
