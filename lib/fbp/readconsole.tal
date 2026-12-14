@@ -1,0 +1,109 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/readconsole.tal — the layer-0 console boundary, read half.
+  SPEC 6: the boundary process owns the Console device's read half —
+  the ROM arms .Console/vector to the kernel's k-on-console, which
+  delivers each input byte as an IP on the kernel-owned boundary conn
+  (ABI port ff, conn slot 1f); this process recvs it and forwards each
+  byte as a 1-byte buffer IP on out. One owner: the graph touches the
+  Console read side only through this component. The process never
+  reaches DONE — Console input is unbounded — so a graph with this
+  boundary runs until the ROM's main halts it (System/state).
+  Port ff is the reserved ABI console port; conn id 1f is the kernel's
+  boundary slot (graph edges cap at 1e — the k-build check). Overflow
+  policy: the boundary conn drops the newest byte (SPEC 6: the Console
+  ingress has no input backpressure).
+  The write half of dev/console needs no component: uxnflo/print
+  already sends IP payloads verbatim to Console/write.
+  State block: +00 the pending byte (an arena-full retry re-derives
+  the forward from it). The sb tail from +0x3ec is reserved for the
+  kernel park cells — see lib/fbp/ip.tal and src/k1/sb-util.tal. )
+
+@comp-readconsole ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 1 recv wake, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #01 EQU ?&wake
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&wake
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the byte is still at sb+1 )
+		!&send
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		!&loop
+
+	&loop
+		( the console boundary conn: ABI port ff, SPEC 6 )
+		#ff .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos
+		POP
+		SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		( kind 00 eos or an unknown kind on the boundary conn: the
+		  boundary conn carries bare bytes only — corruption )
+		POP
+		POP
+		!k-freeze
+	&brk
+		POP
+		( open/close brackets cannot arrive either — corruption )
+		POP
+		!k-freeze
+	&park-recv
+		POP
+		pk-recv-park
+	&eos
+		( the boundary conn is never closed; an eos is corruption )
+		POP
+		!k-freeze
+	&data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#01 EQU ?&len-ok
+		!k-freeze
+	&len-ok
+		LDA
+		( the byte parks at sb+1 for an arena-full retry )
+		.k-jt-state LDZ2 JSR2 INC2
+		STA
+		.k-jt-drop LDZ2 JSR2
+		!&send
+	( the send flow: forward the byte on out-port 0 as a 1-byte
+	  buffer IP )
+	&send
+		.k-jt-state LDZ2 JSR2 INC2
+		#01
+		#00
+		;ip-data JSR2
+		DUP #03 EQU ?&apark
+		DUP ?&sent
+		POP
+		( blocked: ip-data parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		!&loop
+	&apark
+		POP #03 JMP2r
