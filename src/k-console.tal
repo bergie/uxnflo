@@ -1,0 +1,82 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo K0: the console boundary (SPEC 6, wd6 step 1). The ROM arms
+  .Console/vector to k-on-console; each input byte is delivered as an
+  IP on the kernel-owned boundary conn (ABI port ff, conn slot 1f) and
+  the reader resumes. Vectors fire between evals with empty stacks —
+  the routine is a fresh frame, and it ends by resuming the scheduler,
+  whose quiescence falls through to k-post and BRK, ending this eval.
+  The ROM's main runs again at every quiescence; a console ROM's main
+  must not set the halt state before its final decision, or the
+  harness's input streaming stops at the first byte. )
+
+( The console boundary, SPEC 6: the ROM arms .Console/vector to
+  k-on-console; each input byte is delivered as an IP on the boundary
+  conn (slot 1f) and the reader resumes. Vectors fire between evals
+  with empty stacks — the routine is a fresh frame, and it ends by
+  resuming the scheduler, whose quiescence falls through to k-post
+  and BRK, ending this eval. The ROM's main runs again at every
+  quiescence; a console ROM's main must not set the halt state
+  before its final decision, or the harness's input streaming stops
+  at the first byte. )
+
+@k-on-console ( -- )
+	( the Console/read port is read raw (0x12): not every ROM's device
+	  lines declare a read field — the port number is fixed by Varvara )
+	#12 DEI
+	;k-console-push JSR2
+	!k-sched
+
+( byte -- ; the console delivery: allocate a kernel-owned IP, push it
+  onto the boundary conn (slot 1f), wake a blocked reader. A full ring
+  or a full arena drops the byte — SPEC 6: the Console ingress has no
+  input backpressure, and the v0 policy is drop-newest, untraced )
+@k-console-push ( byte -- )
+	.k-t2 STZ
+	( the console boundary conn: slot 1f )
+	.k-p-conn LDZ2 #01f0 ADD2 .k-s1 STZ2
+	( full ring: count >= cap — drop the byte )
+	.k-s1 LDZ2 INC2 LDA
+	.k-s1 LDZ2 INC2 INC2 LDA LTH ?&push
+	JMP2r
+	&push
+		( tail = ( head + count ) mod cap )
+		.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 LDA ADD
+		.k-s1 LDZ2 INC2 INC2 LDA ;k-mod JSR2 .k-t3 STZ
+		( allocate an arena slot: owner ff = free, fe = kernel-owned )
+		#00 .k-w STZ
+		&sc
+			.k-w LDZ #10 LTH ?&scb !&drop
+			&scb
+				.k-p-arena LDZ2 .k-w LDZ #00 SWP #0104 MUL2 ADD2
+				LDA #ff EQU ?&got
+				.k-w LDZ INC .k-w STZ
+				!&sc
+		&got
+			.k-w LDZ #00 SWP .k-s2 STZ2
+			( kind 01 data, type 04 buffer, len 1, owner fe kernel )
+			( the arena slot address: arena + slot*0x104 )
+			.k-p-arena LDZ2 .k-s2 LDZ2 #0104 MUL2 ADD2 .k-s3 STZ2
+			( kind 01 data, type 04 buffer, len 1, owner fe kernel )
+			#fe .k-s3 LDZ2 STA
+			#01 .k-s3 LDZ2 INC2 STA
+			#04 .k-s3 LDZ2 INC2 INC2 STA
+			#01 .k-s3 LDZ2 INC2 INC2 INC2 STA
+			.k-t2 LDZ .k-s3 LDZ2 #0004 ADD2 STA
+			( ring[ tail ] = slot )
+			.k-w LDZ .k-s1 LDZ2 #0006 ADD2 .k-t3 LDZ #00 SWP ADD2 STA
+			( count++ )
+			.k-s1 LDZ2 INC2 LDA INC .k-s1 LDZ2 INC2 STA
+			( wake a blocked reader: status READY, waiter cleared )
+			.k-s1 LDZ2 #0004 ADD2 LDA
+			DUP #ff EQU ?&wkp
+			#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
+			#ff .k-s1 LDZ2 #0004 ADD2 STA
+			!&wkd
+			&wkp
+			POP
+		&wkd
+	JMP2r
+	&drop
+		( ring full or no free arena slot: drop-newest )
+	JMP2r
+
