@@ -47,15 +47,38 @@
 	.c-s3 STZ2
 	.c-s2 STZ2
 	.c-s1 STZ2
+	( zero the buffer first — reloaded buffers may hold older
+	  content, and the content's end is then found by NUL-scan:
+	  stock File devices do not report the byte count on success,
+	  while buffers live in ROM-zeroed RAM so the first 0 byte is
+	  the content's end — JSON contains no NULs by design )
+	#0000 .c-s4 STZ2
+	&zero
+		.c-s4 LDZ2 .c-s3 LDZ2 LTH2 ?&zb
+		!&zdone
+		&zb
+			#00 .c-s2 LDZ2 .c-s4 LDZ2 ADD2 STA
+			.c-s4 LDZ2 INC2 .c-s4 STZ2
+			!&zero
+	&zdone
 	.c-s1 LDZ2 #a8 DEO2
 	.c-s3 LDZ2 #0001 SUB2 #aa DEO2
 	.c-s2 LDZ2 #ac DEO2
-	#a2 DEI2
-	.c-s4 STZ2
-	#00
-	.c-s2 LDZ2 .c-s4 LDZ2 ADD2
-	STA
-	.c-s4 LDZ2
+	( the NUL scan: the content's end, bounded by the cap )
+	.c-s2 LDZ2 .c-h1 STZ2
+	&scan
+		.c-h1 LDZ2 LDA #00 EQU ?&done
+		.c-h1 LDZ2 .c-s2 LDZ2 SUB2 .c-s3 LDZ2 #0001 SUB2 LTH2 ?&adv
+		!&done
+		&adv
+		.c-h1 LDZ2 INC2 .c-h1 STZ2
+		!&scan
+	&done
+	( NUL-terminate the scan end — the first 0 byte already
+	  terminates, this is belt and braces for the caller's LDA )
+	#00 .c-h1 LDZ2 STA
+	( the len = the scan end - the buf )
+	.c-h1 LDZ2 .c-s2 LDZ2 SUB2
 	JMP2r
 
 ( src* dst* len* -- ; byte copy — the s1/s2/s3 pool )
@@ -890,10 +913,9 @@
 	.c-s1 LDZ2 #a8 DEO2
 	.c-s3 LDZ2 #aa DEO2
 	.c-s2 LDZ2 #ae DEO2
-	#a2 DEI2 .c-s3 LDZ2 EQU2 ?&ok
-		;e-write ;fl-fail JSR2
-	&ok
-		JMP2r
+	( no success check: stock File devices keep the success port
+	  at 0 even for successful writes, so a check would fail them )
+	JMP2r
 
 ( len* -- ; the loaded manifest (m-buf) scan: every components
   entry with kind=="subgraph" appends a { name, path } record to
@@ -981,6 +1003,15 @@
 ( -- ; the run: the graph in, the manifests scanned for the
   kind=subgraph entries, the expansion, the write )
 @fl-run ( -- )
+	( one-shot: the c-a sentinel blocks stock hosts' post-halt
+	  console re-fires from re-running the whole pipeline )
+	.c-a LDZ #04 EQU ?&rerun
+	#04 .c-a STZ
+	( the model reset )
+	&rerun
+	JMP2r
+
+@fl-run-body ( -- )
 	( the model reset )
 	#0000 .c-pt STZ2
 	#0000 .c-n STZ2
