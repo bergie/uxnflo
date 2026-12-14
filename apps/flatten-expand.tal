@@ -236,21 +236,22 @@
 			( the src: find the spliced node with the old id )
 			.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2 LDA2
 			;p-pool ADD2
-			#0000 .c-h1 STZ2
+			.c-s3 STZ2 ( the parked src-id: streq consumes its args, so the abs rides in a cell )
+			#0000 .c-s7 STZ2
 			&sen
-				.c-h1 LDZ2 .c-nn LDZ2 LTH2 ?&sent
-				POP2
+				.c-s7 LDZ2 .c-nn LDZ2 LTH2 ?&sent
 				!&sev
 				&sent
-					.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+					.c-s3 LDZ2
+					.c-n0 LDZ2 .c-s7 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
 					;p-pool ADD2
 					;fl-streq JSR2
 					?&sem
-					.c-h1 LDZ2 INC2 .c-h1 STZ2
+					.c-s7 LDZ2 INC2 .c-s7 STZ2
 					!&sen
 			&sem
 				( the src := pf + the old id; the sport stays )
-				.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+				.c-n0 LDZ2 .c-s7 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
 				;fl-pf-append JSR2
 				;fl-intern JSR2
 				.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2
@@ -260,20 +261,21 @@
 			( the tgt: the same scan on the tgt id )
 			.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2 LDA2
 			;p-pool ADD2
-			#0000 .c-h1 STZ2
+			.c-s3 STZ2
+			#0000 .c-s7 STZ2
 			&sen2
-				.c-h1 LDZ2 .c-nn LDZ2 LTH2 ?&sent2
-				POP2
+				.c-s7 LDZ2 .c-nn LDZ2 LTH2 ?&sent2
 				!&sev2
 				&sent2
-					.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+					.c-s3 LDZ2
+					.c-n0 LDZ2 .c-s7 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
 					;p-pool ADD2
 					;fl-streq JSR2
 					?&sem2
-					.c-h1 LDZ2 INC2 .c-h1 STZ2
+					.c-s7 LDZ2 INC2 .c-s7 STZ2
 					!&sen2
 			&sem2
-				.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+				.c-n0 LDZ2 .c-s7 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
 				;fl-pf-append JSR2
 				;fl-intern JSR2
 				.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2
@@ -292,20 +294,21 @@
 		&sit
 			.c-h4 LDZ2 .c-i0 LDZ2 ADD2 #0008 MUL2 ;i-buf ADD2 INC2 INC2 LDA2
 			;p-pool ADD2
-			#0000 .c-h1 STZ2
+			.c-s3 STZ2
+			#0000 .c-s7 STZ2
 			&sin
-				.c-h1 LDZ2 .c-nn LDZ2 LTH2 ?&sint
-				POP2
+				.c-s7 LDZ2 .c-nn LDZ2 LTH2 ?&sint
 				!&siv
 				&sint
-					.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+					.c-s3 LDZ2
+					.c-n0 LDZ2 .c-s7 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
 					;p-pool ADD2
 					;fl-streq JSR2
 					?&sim
-					.c-h1 LDZ2 INC2 .c-h1 STZ2
+					.c-s7 LDZ2 INC2 .c-s7 STZ2
 					!&sin
 			&sim
-				.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+				.c-n0 LDZ2 .c-s7 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
 				;fl-pf-append JSR2
 				;fl-intern JSR2
 				.c-h4 LDZ2 .c-i0 LDZ2 ADD2 #0008 MUL2 ;i-buf ADD2 INC2 INC2
