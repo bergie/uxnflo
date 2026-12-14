@@ -712,10 +712,15 @@
 		.c-s1 LDZ2 LDA
 		DUP #22 EQU ?&ent
 		DUP #7d EQU ?&xd
+		DUP #2c EQU ?&xc
 		;e-parse ;fl-fail JSR2
 		&xd
 			POP
 			JMP2r
+		&xc
+			POP
+			.c-s1 LDZ2 INC2 .c-s1 STZ2
+			!&s
 		&ent
 			POP
 			( the alias: from the walk+1 to the closing quote; h1
