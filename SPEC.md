@@ -167,7 +167,16 @@ Freezing, not isolating the failed process, is normative:
 
 ### 3.7 Subgraphs
 
-A subgraph is a component of kind `subgraph`: a graph definition wired as a component. Because this profile serves the main plane only (§7.4), subgraphs are **flattened at instantiation**: the runtime expands the subgraph's processes and edges into the main graph and aliases exported ports onto the parent's connections. Flattening has no per-packet runtime cost.
+A subgraph is a component of kind `subgraph`: a graph definition wired as a component. Because this profile serves the main plane only (§7.4), subgraphs are **flattened at compile time**: the toolchain expands the subgraph's processes and edges into the main graph before the kernel tables are emitted, and aliases exported ports onto the parent's connections. The runtime never sees a subgraph and flattening has no per-packet runtime cost.
+
+The expansion semantics (implemented by the repository's flattener, `apps/flatten.tal`):
+
+- each subgraph instance's internal nodes are **spliced** after the parent's records, with ids prefixed `<parent-id>-` (recursively for nested subgraphs);
+- every parent connection touching the instance is **remapped through the instance's alias maps**: a connection into an inport alias targets the aliased inner process (prefixed) and the inner port; a connection out of an outport alias likewise. Parent inits targeting the instance remap the same way;
+- the spliced content's own connections are remapped by id prefix with their ports kept (the subgraph's internal ports are leaf-level, not aliases);
+- the instance node itself is **marked deleted** and omitted from emitted output;
+- a parent connection whose port is not an alias in the instance's map is **already remapped** — it was rewritten by an earlier expansion, which happens when a subgraph expands inside another expanded instance because spliced ids collide with already-prefixed ids — and is left untouched;
+- the parent graph's own `inports`/`outports` maps, when present, resolve through the same alias maps and are emitted with the flattened procs and ports.
 
 Telemetry attributes events to the main plane using the expanded node ids. The `sg/<parent>/<node_id>` plane tree of FBP Protocol 2.0 is not materialized.
 
@@ -340,6 +349,7 @@ Notes:
 - **File requests and replies** are bracketed substreams: a request names the file, the operation (read / write / append / delete / stat / list) and the length; reads reply with chunk IPs bracketed by `open`/`close`; failure is a reply carrying `success = 0`. Directory listings use the current Varvara line format: four detail characters, a tab, the name, and a trailing `/` on directory entries.
 - **No mkdir, no rename.** Varvara has no directory-creation or rename operation, and a runtime MUST NOT assume either. The current stock uxncli and the test harness both create missing parent directories as a side effect of a write (an implementation convenience, not a spec guarantee); older or embedded hosts may not. A ROM writes only into directories that exist or that it has verified with `stat`.
 - **`success = 0` is ambiguous.** It signals both end of data and failure on reads; reading a missing file signals `success = 0` without faulting. A file service that must tell the two apart needs a `stat` first.
+- **Stock builds may not report the count.** The success-port-as-count model matches the 79K sources, but the local stock uxncli build (2026-11-28) keeps `success` at `0x0000` even for successful reads and writes — the bytes land in the buffer regardless. Tools that must distinguish a full read from a failure should either `stat` first or NUL-scan a ROM-zeroed buffer for the content's end (JSON contains no NULs by design), and MUST NOT treat `success = 0` on such a build as proof of failure when the buffer was pre-zeroed. **verify** — whether this build predates the 79K rework or diverges; re-verify against a current stock build before relying on success-count semantics.
 - **Verified behavior** (2026-12-03, re-checked against the 79K sources 2026-12-08): reads continue from the last position; `append` concatenates; with `append` clear the first write replaces the whole file; `delete` reports `success = 1` and removes the file; `stat` returns the four detail characters; the `name` write implicitly closes and flushes the previously open file; a read that returns zero bytes (end of file, or a missing file) also closes the handle; the two File devices are independently usable.
 - **Quirk.** Writing to an open directory handle returns `success = 1` without writing anything. A File service MUST NOT treat `success = 1` as proof of persistence for a name it has not checked to be a file.
 - **No input backpressure.** Console, Controller and Mouse deliver whether or not the graph is ready. Each such boundary owns a bounded ingress buffer with a documented drop policy; overflow is an `0x04 ERROR` event.
