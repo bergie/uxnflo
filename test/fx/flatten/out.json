@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    { "id": "Consumer", "component": "uxnflo-test/consume" },
+    { "id": "A-X", "component": "uxnflo/add" }
+  ],
+  "edges": [
+    { "source": { "id": "A-X", "port": "out" }, "target": { "id": "Consumer", "port": "value" } }
+  ],
+  "inits": [
+    { "data": 1, "target": { "id": "A-X", "port": "a" } }
+  ]
+}

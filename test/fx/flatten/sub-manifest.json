@@ -1,0 +1,5 @@
+{
+  "components": [
+    { "name": "add2", "kind": "subgraph", "path": "tmp/flatten-e2e/sub.json" }
+  ]
+}

@@ -76,6 +76,7 @@ test:
 	sh scripts/build-graph.sh apps/hello/say-first.fbp
 	@out=`$(UXNCLI) build/say-first.rom`; \
 	case "$$out" in *"Hello, World!"*) echo "graph wake smoke: OK";; *) echo "graph wake smoke: FAIL: $$out"; exit 1;; esac
+	node scripts/flatten-smoke.mjs
 
 # Compile a .fbp graph into a runnable ROM with the POSIX build chain
 # (the toolchain ROMs under uxncli, assembled by the vendored Drifblim;

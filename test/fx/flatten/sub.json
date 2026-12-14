@@ -1,0 +1,10 @@
+{
+  "nodes": [
+    { "id": "X", "component": "uxnflo/add" }
+  ],
+  "edges": [],
+  "inits": []
+,
+  "inports": {"in": { "process": "X", "port": "a" } },
+  "outports": {"res": { "process": "X", "port": "out" } }
+}
