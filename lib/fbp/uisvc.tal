@@ -84,6 +84,10 @@
 		pk-recv-park
 	&eos
 		POP
+		( consume the conn byte too — the mask ops below must run on an
+		  empty stack or the conn byte leaks as a WST stray that shifts
+		  every later dispatch's stack pairing )
+		POP
 		#0000 ;pk-ld JSR2 #01 ORA #0000 ;pk-st JSR2
 		!&loop
 	&data
