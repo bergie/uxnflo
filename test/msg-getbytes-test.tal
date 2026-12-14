@@ -19,6 +19,7 @@
 ~lib/fbp/mp-zp.tal
 ~src/kernel.tal
 ~src/k1/sb-util.tal
+~test/tap.tal
 ~lib/fbp/ip.tal
 ~lib/fbp/mpcore.tal
 ~lib/fbp/mpread.tal
@@ -27,7 +28,6 @@
 ~lib/fbp/msgenv.tal
 ~lib/fbp/getbytes.tal
 ~lib/fbp/getbytes-snd.tal
-~test/tap.tal
 ~test/fx/msg-getbytes-graph.tal
 
 ( pid^ -- sb* ; the state block of the given process )

@@ -32,7 +32,9 @@
 	#0000 ;tap/fails STA2
 	;tap/mode LDA ?&agent
 	#31 #18 DEO #2e #18 DEO #2e #18 DEO ( "1.." )
-	tap-putd
+	( the STA2s consumed the count argument; reload the stored plan
+	  for the console-mode print — the agent path never reaches here )
+	;tap/planned LDA2 tap-putd
 	#0a #18 DEO
 	JMP2r
 	&agent

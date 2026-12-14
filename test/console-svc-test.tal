@@ -1,0 +1,80 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( console-svc-test.tal — the console boundary, SPEC 6 / wd6 step 1.
+  The kernel's k-on-console delivers each Console input byte as an IP
+  on the boundary conn (ABI port ff, conn slot 1f); the readconsole
+  process recvs it and forwards it as a 1-byte buffer IP; the collector
+  appends. The TAP asserts run in the ROM main, which the kernel
+  re-runs after every quiescence: the boot (no bytes yet) and once per
+  pumped byte. The main must NOT set the halt state before the final
+  assert — the runner's stdin streaming stops on a halt request.
+  Drive: the harness pumps "abc" as type-1 stdin; the collector must
+  hold exactly those three bytes in order. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~src/k-console.tal
+~lib/fbp/ip.tal
+~lib/fbp/readconsole.tal
+~test/tap.tal
+~test/fx/console-graph.tal
+
+@t-exp "abc
+
+@t-main ( -- )
+	( the quiescence counter: 1 = the boot, 2..4 = one per byte;
+	  three bytes pumped, so the final is count 4 )
+	.t-count LDZ INC .t-count STZ
+	.t-count LDZ #01 EQU ?&first
+	.t-count LDZ #04 EQU ?&final
+	JMP2r
+	&first
+		tap-init
+		#0007 tap-plan
+		;k-on-console .Console/vector DEO2
+		( 1: the reader parked recv on the boundary conn at the boot
+		  quiescence, before any input )
+		.k-p-pcbs LDZ2 INC2 INC2 LDA #03 EQU ;m-parked tap-ok
+		( 2: the console conn registered pid 0 as its blocked reader )
+		.k-p-conn LDZ2 #01f4 ADD2 LDA #00 EQU ;m-registered tap-ok
+		JMP2r
+	&final
+		( 3: the collector holds three bytes )
+		;t-col-n LDA #03 EQU ;m-count tap-ok
+		( 4-6: the bytes are the expected ones, in order )
+		;t-col-buf LDA #61 EQU ;m-b1 tap-ok
+		;t-col-buf INC2 LDA #62 EQU ;m-b2 tap-ok
+		;t-col-buf INC2 INC2 LDA #63 EQU ;m-b3 tap-ok
+		( 7: the reader parked again after the last forward )
+		.k-p-pcbs LDZ2 INC2 INC2 LDA #03 EQU ;m-again tap-ok
+		tap-done
+		( the clean run end: halt only after the asserts are in )
+		#80 .System/state DEO
+		JMP2r
+
+@m-parked "reader 20 "parked 00
+@m-registered "conn 20 "registered 00
+@m-count "collected 20 "three 00
+@m-b1 "first 20 "byte 00
+@m-b2 "second 20 "byte 00
+@m-b3 "third 20 "byte 00
+@m-again "reader 20 "parked 20 "again 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-console 00
+	01
+	56 0050
+
+( the test's own zero page: above the kernel's 0x30-0x6a scratch )
+|006e @t-count $1
+@t-a $2 @t-b $2 @t-n $2
+
+~src/k-ram.tal
