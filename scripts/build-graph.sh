@@ -102,6 +102,7 @@ mkdir -p build tmp/graph-build
 tool apps/fbpc/main.tal build/fbpc.rom
 tool apps/graphc/main.tal build/graphc.rom
 tool apps/manstrip.tal build/manstrip.rom
+tool apps/flatten.tal build/flatten.rom
 
 scratch=tmp/graph-build/$name
 mkdir -p "$scratch"
@@ -134,18 +135,61 @@ guard "$UXNCLI" "$scratch/fbpc.rom" >/dev/null 2>&1 || true
 [ -f "$json" ] || fail "fbpc produced no $json"
 echo "FBPC     $src -> $json"
 
-# ---- phase 2: manstrip — the per-graph manifest + include list ----------
+# ---- phase 2: flatten — expand kind=subgraph components -----------------
+# Each subgraph component's .fbp is compiled by fbpc to its own JSON, the
+# manifest's path fields are retargeted to those JSONs, and the flattener
+# inlines the instances into the parent graph. Without subgraphs the
+# parent graph is its own flat graph.
+flat=build/$name-flat.json
+# the gate: the graph uses a subgraph only if one of its components is
+# declared kind=subgraph in the manifest
+subnames=`grep -o '"name":"[^"]*","path":"[^"]*","kind":"subgraph"' manifests/uxnflo.json | sed 's/.*"name":"//; s/","path".*//'` || true
+need=0
+for c in `grep -o '"component": "[^"]*"' "$json" | sed 's/.*"component": "//; s/"$//' | sort -u`; do
+  for n in $subnames; do
+    [ "$c" = "$n" ] && need=1
+  done
+done
+if [ "$need" = "1" ]; then
+  cp manifests/uxnflo.json "$flat.manifest"
+  subpaths=`grep -o '"path":"[^"]*","kind":"subgraph"' "$flat.manifest" | sed 's/.*"path":"//; s/","kind":"subgraph"$//'` || true
+  for p in $subpaths; do
+    subbase=`basename "${p%%#*}" .fbp`
+    subjson=build/$name-$subbase.json
+    worklist apps/fbpc/graph.tal "${p%%#*}" "$subjson" "$scratch/sub-$subbase-graph.tal"
+    sed "s|~apps/fbpc/graph.tal|~$scratch/sub-$subbase-graph.tal|" \
+      apps/fbpc/main.tal > "$scratch/sub-$subbase-main.tal"
+    asm "$scratch/sub-$subbase-main.tal" "$scratch/sub-$subbase.rom" "$scratch/sub-$subbase.log"
+    rm -f "$subjson"
+    guard "$UXNCLI" "$scratch/sub-$subbase.rom" >/dev/null 2>&1 || true
+    [ -f "$subjson" ] || fail "fbpc produced no $subjson for $p"
+    sed -e "s|\"$p\"|\"$subjson\"|" "$flat.manifest" > "$flat.manifest.tmp" && mv "$flat.manifest.tmp" "$flat.manifest"
+    echo "SUBGRAPH $p -> $subjson"
+  done
+  rm -f "$flat"
+  guard "$UXNCLI" build/flatten.rom "$json" "$flat.manifest" "$flat" >/dev/null 2>&1 || true
+  [ -f "$flat" ] || fail "flatten produced no $flat"
+  echo "FLATTEN  $json -> $flat"
+else
+  cp "$json" "$flat"
+  rm -f "$flat.manifest"
+fi
+
+# ---- phase 3: manstrip — the per-graph manifest + include list ----------
+# Runs on the FLAT graph: the used components are the leaves, so the
+# deps closure (the strip's subgraph-internals expansion) sees real
+# leaf names.
 strip=build/$name-strip.json
 inc=build/$name-includes.tal
 rm -f "$strip" "$inc"
-guard "$UXNCLI" build/manstrip.rom "$json" manifests/uxnflo.json \
+guard "$UXNCLI" build/manstrip.rom "$flat" manifests/uxnflo.json \
   "$strip" "$inc" >/dev/null 2>&1 || true
 [ -f "$strip" ] && [ -f "$inc" ] || fail "manstrip produced no $strip/$inc"
-echo "MANSTRIP $json -> $strip + $inc"
+echo "MANSTRIP $flat -> $strip + $inc"
 
-# ---- phase 3: graphc — the graph JSON into gt tables --------------------
+# ---- phase 4: graphc — the graph JSON into gt tables --------------------
 gt=build/$name.tal
-worklist apps/graphc/graph.tal "$json" "$gt" "$scratch/graphc-graph.tal"
+worklist apps/graphc/graph.tal "$flat" "$gt" "$scratch/graphc-graph.tal"
 sed "s|\"manifests/uxnflo.json 00|\"$strip 00|; s|\"manifests/uxnflo-test.json 00|\"$strip 00|" \
   apps/graphc/comp-scan.tal > "$scratch/graphc-scan.tal"
 sed -e "s|~apps/graphc/graph.tal|~$scratch/graphc-graph.tal|" \

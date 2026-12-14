@@ -46,7 +46,6 @@
 @fl-load ( path* buf* cap* -- len* )
 	.c-s3 STZ2
 	.c-s2 STZ2
-	.c-s1 STZ2
 	( zero the buffer first — reloaded buffers may hold older
 	  content, and the content's end is then found by NUL-scan:
 	  stock File devices do not report the byte count on success,
@@ -61,6 +60,21 @@
 			.c-s4 LDZ2 INC2 .c-s4 STZ2
 			!&zero
 	&zdone
+	( the path: NUL-terminate at any '#' — the fragment is the
+	  toolchain's annotation (graphc's comp-build needs path#entry
+	  in manifests), never part of a file name )
+	.c-s1 STZ2
+	#0000 .c-h1 STZ2
+	&p
+		.c-s1 LDZ2 .c-h1 LDZ2 ADD2 LDA
+		DUP #23 EQU ?&pe
+		DUP #00 EQU ?&pe
+		POP
+		.c-h1 LDZ2 INC2 .c-h1 STZ2
+		!&p
+	&pe
+		POP
+		#00 .c-s1 LDZ2 .c-h1 LDZ2 ADD2 STA
 	.c-s1 LDZ2 #a8 DEO2
 	.c-s3 LDZ2 #0001 SUB2 #aa DEO2
 	.c-s2 LDZ2 #ac DEO2
