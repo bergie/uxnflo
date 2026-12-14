@@ -2393,3 +2393,17 @@ The design, mapped onto the existing kernel machinery:
 The one-owner rule needs the half-ownership wording for Console (read half vector-driven, write half graph-driven, race-free) — recorded in wd6 update #4.
 
 Tests: a TAP suite driving Console bytes through the vendored harness and asserting the `out` IPs arrive in order, plus the stock-run behavior (arg-pumped bytes arrive identically).
+
+## Session 28 continued — the console boundary implemented and passing
+
+Implementation of the session-28 design; `console-svc: PASS (7/7 asserts)` in `make test`.
+
+- **`src/k-console.tal`** (new, opt-in include — ROMs add `~src/k-console.tal` themselves): `k-on-console` (the vector handler: `.Console/read` raw `#12 DEI`, since not every ROM declares a read field; push; `!k-sched` resume) and `k-console-push` (arena slot alloc, kind 01/type 04 buffer/len 1/owner 0xfe, ring push, wake; drop-newest on a full ring or arena). Kept out of kernel.tal because its ~160 bytes pushed the msg suites' component chain past tap.tal's |2000 pad (assembly rewind).
+- **`src/k-build.tal`**: edge cap `#20 LTH` -> `#1f LTH` (slot 0x1f = the console boundary conn; the array slot lives inside k-conn so recv/park/wake stay uniform) + the console conn init (cap 8, no waiters).
+- **`src/k-abi.tal`**: `k-recv-try` port `0xff` = the console boundary conn; graph in-ports unchanged.
+- **`lib/fbp/readconsole.tal`**: the boundary reader (out-port `out`, buffer); recv-loop on port ff; byte-granular, never DONE; the recv wake id 1; the arena-full retry via sb+1.
+- **`test/console-svc-test.tal` + `test/fx/console-graph.tal` + `scripts/console-svc-test.mjs`**: the TAP suite + a `runProgram(stdin)` driver — three type-1 stdin bytes pumped after the boot; the asserts run in the ROM main, which the kernel re-runs after every quiescence (boot + one per byte); the main must not set the halt state before the final assert (the runner's stdin streaming stops on a halt request).
+- **Two real kernel bugs found while debugging** (committed with the fix): (1) `k-post`'s `#00 .System/state DEI` pushed a dead byte — DEI's ZP-address form pops its own address — and (2) the bare `JSR2` call *consumes* the main pointer, so the trailing `&nomain POP2` underflowed whenever a ROM main *returned* instead of BRKing. Suites never noticed because their mains end in BRK; the console ROM's re-entered main returned every byte. Fixed: the DEI's stray removed; the called path BRKs directly, the no-main path pops the pointer.
+- **`test/tap.tal`**: `tap-plan`'s console fallback called `tap-putd` with the count already consumed by the three STA2s (underflow under the main pointer) — reloads `;tap/planned` now; only reachable in console mode (agent: false), which no suite used before.
+- **Gotchas for future sessions**: (a) `.far-label` on a non-ZP label silently truncates to a byte in the JS assembler (warning only) — use `;label` for anything above 0xff; (b) the manifest must stay compact single-line JSON — `json.dump(indent=1)` reformats it and blows the manstrip's parser; (c) the JS assembler's `?`/`!` runes emit the modern JCI/JMI immediate forms (0x20/0x40) — they are correct, don't "fix" them.
+- **Not done here**: graphc vector wiring (graph ROMs arm the vector by hand for now), the SPEC §6 revision, the ingress drop tracing. The console ROM's main must not halt before its final decision — documented in k-console.tal's header.
