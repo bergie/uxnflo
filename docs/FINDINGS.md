@@ -2377,3 +2377,19 @@ Two flattener fixes along the way:
 2. Stock hosts' post-halt console re-fires made the flattener emit duplicated records (each re-run appended to a fresh o-buf but wrote the same output path repeatedly). The gate avoids the whole class for graphs without subgraphs; the flattener's own one-shot sentinel (c-a = 4) handles the rest.
 
 **Remaining for the arith-demo end-to-end:** the flattener's manifest-load fails on the gate-created `flat.manifest` (the same input works when the single-level fixture passes it) — one more stock-vs-vendored divergence to chase, likely in the file-load path when the manifest is a shell-copied file rather than a flattener-written one. The build-graph.sh flatten phase is committed behind the gate, so no graph without subgraphs is affected.
+
+## Session 28 — the console boundary: design settled (wd6 step 1)
+
+Naming settled (wd6 update #4): components are verbs. The console pair is `readconsole` (the new read-side boundary) + `uxnflo/print` (the existing verb sink — no write-side component needed; it already sends IP payloads verbatim to Console/write).
+
+The design, mapped onto the existing kernel machinery:
+
+- **Console boundary conn**: a dedicated kernel-owned connection (same conn shape as every edge: head/count/cap/closed/blocked-recv/blocked-send/ring) allocated as an extra slot in the k-conn array after the graph's edges, with ABI conn id `0xff` as the reserved id (`k-recv-try` currently bounds conn ids at 0x1f, so the kernel's recv gains a one-line special case: conn == 0xff resolves to the console conn).
+- **The device-config hook** (what wd6's step 1 calls the "boundary config hook"): the kernel's `k-on-console` vector handler reads `.Console/read`, allocates an arena IP with owner = the console-owner process, pushes it onto the console conn, and wakes the blocked-recv process — the same push-and-wake as any `k-send-try`. The console-owner process id is resolved at build time: after `k-build`, the kernel scans the built processes for the `readconsole` class and stores it (or the config block names it; config entry is the conservative form to settle when implementing).
+- **`uxnflo/readconsole`** (layer-0, `lib/fbp/readconsole.tal`): out-port `out` (bytes); process body is a recv-loop on conn `0xff` — each byte becomes an IP on `out`, brackets are impossible (Console is byte-granular), and the process never reaches DONE (Console input is unbounded), so the ROM's quiescence rule needs a wording note: a blocked-forever boundary reader is not a stalled network. Per SPEC §6 the console boundary is present only when the control plane is absent or detached (§7.5).
+- **The vector wiring**: the ROM's `on-console` handler arms `.Console/vector` to the kernel's `k-on-console`; graphc emits the wiring when the graph contains a readconsole node. Idle rule: no console-owner → immediate return.
+- **The ingress buffer**: the console conn's ring is the bounded ingress; overflow drops newest and reports (SPEC §6's no-input-backpressure note) — drop policy is a v0 decision to record.
+
+The one-owner rule needs the half-ownership wording for Console (read half vector-driven, write half graph-driven, race-free) — recorded in wd6 update #4.
+
+Tests: a TAP suite driving Console bytes through the vendored harness and asserting the `out` IPs arrive in order, plus the stock-run behavior (arg-pumped bytes arrive identically).
