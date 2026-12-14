@@ -358,7 +358,21 @@ Notes:
 - **Time.** Varvara has no timer. Timing graph elements are available only through the Screen vector (60 Hz, absent in headless uxncli), by polling Datetime, or from host-injected wake bytes on Console. A runtime declares its clock source in `runtime_metadata` (§7.4). Verified (2026-12-03): in a headless run no Screen, Console or Controller vector fires without input (registered handlers' counters stay zero through the reset vector), so the idle dirty-flag pattern of §3.8 is safe in uxncli-like environments. Datetime is readable and plausible. Screen width and height are readable without fault but host-dependent, so a runtime MUST derive layout from the read-back values.
 - **Audio** is not used. It is the least portable corner of Varvara.
 
-**open** — the draw-command IP vocabulary and wire format for `dev/screen`'s `DRAW` substream (the architecture is decided: commands, not widget state); the platform's UI library conventions are the likely source, and the format must let a widget's frame be expressible as a bounded byte payload per command.
+**Draw-command substream, v0 vocabulary** (decided 2026-12-14, wd6 step 2; replaces the former format question). One command = one data IP; the payload is a fixed-format byte sequence whose fields align with the Varvara Screen ports so the boundary translates 1:1 with no parsing. The op byte is the payload's first byte. Layer and blend bits ride inside the Varvara-encoded bytes, not as separate fields.
+
+| Op | Name | Payload | Screen translation |
+| --- | --- | --- | --- |
+| `0x01` | `SPR` | `01 x*2 y*2 addr*2 blend^1` (8 bytes) | `x`,`y`,`addr` DEO2; `sprite` = `blend` (bit 7 2bpp, bit 6 layer, bits 5–4 flips, bits 0–3 mapping). `auto` = 0 by the boundary. |
+| `0x02` | `PX` | `02 x*2 y*2 px^1` (6 bytes) | `x`,`y` DEO2; `pixel` = `px` (bit 7 fill, bit 6 layer, bits 5–4 flip-fill, bits 0–1 color). |
+| `0x03` | `RECT` | `03 x*2 y*2 w^1 h^1 color^1 layer^1` (8 bytes) | A fill loop: `pixel` writes with the color and layer, advancing `x` by `auto` across `w` and `y` per row; the Screen has no rect op and the fill bit only reaches screen edges. `w`/`h` are bytes (≤255 each). |
+| `0x04` | `TEXT` | `04 x*2 y*2 blend^1 n^1 chars(n)` (7+n) | An 8×8 1bpp glyph blit per char at `x+8i` with `auto` advancing rightward; `blend` is the sprite byte with the count bits clear. `n` ≤ 255. |
+| `0x05` | `CLR` | `05 color^1` (2 bytes) | A background-layer pixel fill from (0,0) — the standard clear. |
+
+- **Batching.** Bracket pairs on the `DRAW` stream delimit a frame's batch; the boundary executes a complete batch atomically at the next Screen vector. Unbracketed commands execute individually at the next vector. A widget's frame is one open/close bracket pair — the UI engine emits exactly one per redraw.
+- **Ingress and drops.** The boundary's command buffer is bounded (v0: 512 bytes); a full buffer drops the newest command and continues (v0 policy — the overflow-to-ERROR-event refinement is deferred to the protocol plane). A command with an unknown op byte or a malformed length is dropped and traced, not frozen: a rendering fault must not halt a live GUI (revisit alongside the ERROR-event work).
+- **`TICK`** fires once per executed frame with a 1-byte boolean payload (the usual just-something byte); **`SIZE`** fires when the boundary's cached width/height read-back differs from the last seen value, payload `w*2 h*2`. Size changes are detected by comparison — there is no resize callback in the base spec.
+- **The font.** The boundary carries the ROM's 8×8 font (the 0x7008 convention); `TEXT` character bytes index it directly (ASCII). **verify** — whether the glyph-index mapping is the uxncli convention or needs its own table.
+- **Widget ports** (`text.set`, `num.set`, `toggle.set`, …) are the UI engine's component-level interface above this vocabulary; they are not device ports.
 
 ## 7. Protocol profile
 
