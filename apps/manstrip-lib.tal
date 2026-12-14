@@ -672,6 +672,137 @@
 		;e-write ;ms-fail JSR2
 	&ok JMP2r
 
+( file* len^ -- ; note-used the manifest components that own a
+  .tal source: the deps map's keys whose file list contains the file.
+  The deps entry shape is name: file1, file2; the match = the file's
+  bytes inside the value array. The flattened graph references leaves
+  (subgraph internals) the parent's comp list does not carry, so their
+  owners must land in the strip. One pass: deps files belong to leaves.
+  Uses h1 (the file src), h2 (the len), h3 (the deps walk),
+  h4 (the field walk), j (the file idx). )
+@ms-deps-owner ( file* len^ -- )
+	.c-h2 STZ2
+	.c-h1 STZ2
+	;d-buf .c-h3 STZ2
+	&w
+		.c-h3 LDZ2 LDA #00 EQU ?&done
+		.c-h3 LDZ2 LDA #22 EQU ?&key
+		&adv
+			.c-h3 LDZ2 INC2 .c-h3 STZ2
+			!&w
+		&key
+			#0000 .c-h4 STZ2
+			&kn
+				.c-h3 LDZ2 .c-h4 LDZ2 ADD2 LDA #22 EQU ?&ke
+				.c-h4 LDZ2 INC .c-h4 STZ2
+				!&kn
+			&ke
+				.c-h3 LDZ2 .c-h4 LDZ2 INC ADD2 .c-h4 STZ2 ( past the closing quote )
+				&vb
+					.c-h3 LDZ2 .c-h4 LDZ2 ADD2 LDA #5b EQU ?&vs
+					.c-h3 LDZ2 .c-h4 LDZ2 ADD2 LDA #00 EQU ?&mal
+					.c-h4 LDZ2 INC .c-h4 STZ2
+					!&vb
+				&vs
+					.c-h3 LDZ2 .c-h4 LDZ2 INC ADD2 .c-h4 STZ2 ( past the '[' )
+					#0000 .c-j STZ2
+					&vf
+						.c-j LDZ2 .c-h2 LDZ2 LTH2 ?&vf2
+						!&hit
+						&vf2
+							.c-h3 LDZ2 .c-h4 LDZ2 ADD2 LDA
+							.c-h1 LDZ2 .c-j LDZ2 ADD2 LDA
+							EQU ?&vm
+							!&nxt
+							&vm
+								.c-h4 LDZ2 INC .c-h4 STZ2
+								.c-j LDZ2 INC2 .c-j STZ2
+								!&vf
+					&nxt
+						&ae
+							.c-h3 LDZ2 .c-h4 LDZ2 ADD2 LDA #5d EQU ?&adone
+							.c-h4 LDZ2 INC .c-h4 STZ2
+							!&ae
+						&adone
+							.c-h3 LDZ2 .c-h4 LDZ2 ADD2 INC2 .c-h3 STZ2
+							!&w
+					&hit
+						.c-h3 LDZ2 INC2
+						.c-h4 LDZ2
+						;ms-note-used JSR2
+						POP2
+						&ae2
+							.c-h3 LDZ2 .c-h4 LDZ2 ADD2 LDA #5d EQU ?&adone2
+							.c-h4 LDZ2 INC .c-h4 STZ2
+							!&ae2
+						&adone2
+							.c-h3 LDZ2 .c-h4 LDZ2 ADD2 INC2 .c-h3 STZ2
+							!&w
+				&mal
+					.c-h3 LDZ2 INC2 .c-h3 STZ2
+					!&w
+				&done
+					POP2 POP2
+					JMP2r
+
+( -- ; expand the used list with the deps owners of its components:
+  one pass, the deps' files belong to leaves, so no iteration is
+  needed. The used list grows while the scan walks it; new names get
+  their own pass through the same loop because the index walks the
+  live count. Uses i as the loop index. )
+@ms-deps-closure ( -- )
+	#0000 .c-i STZ
+	&names
+		.c-i LDZ .c-n LDZ LTH ?&xm
+		!&done
+		&xm
+			.c-i LDZ #00 SWP #0020 MUL2 INC2 ;n-buf ADD2
+			.c-s1 STZ2 ( the name )
+			.c-s1 LDZ2 ;ms-deps-find JSR2
+			DUP2 #0000 EQU2 ?&next
+			!&fl
+			&next
+				POP2
+			&sadv
+				.c-i LDZ INC .c-i STZ
+				!&names
+			&fl
+				.c-s2 STZ2 ( the files pend )
+				( skip ws, bracket, ws — then the quoted files )
+				.c-s2 LDZ2 ;ms-skip-ws JSR2 .c-s2 STZ2
+				.c-s2 LDZ2 LDA #5b EQU ?&lb
+					POP2
+					!&sadv
+				&lb
+					.c-s2 LDZ2 INC2 .c-s2 STZ2
+				&floop
+					.c-s2 LDZ2 ;ms-skip-ws JSR2 .c-s2 STZ2
+					.c-s2 LDZ2 LDA #22 EQU ?&fqt
+					.c-s2 LDZ2 LDA #5d EQU ?&fend
+					.c-s2 LDZ2 LDA #00 EQU ?&fend
+					( stray char: skip )
+					.c-s2 LDZ2 INC2 .c-s2 STZ2
+					!&floop
+				&fqt
+					.c-s2 LDZ2 INC2 .c-s2 STZ2 ( past the quote )
+					( the file: to the closing quote, then scan the length )
+					#0000 .c-s3 STZ2
+					&fc
+						.c-s2 LDZ2 .c-s3 LDZ2 ADD2 LDA #22 EQU ?&fce
+						.c-s3 LDZ2 INC .c-s3 STZ2
+						!&fc
+					&fce
+					( the owner-lookup: note-used the owners of this .tal )
+					.c-s2 LDZ2 .c-s3 LDZ2 ;ms-deps-owner JSR2
+					( advance past the quote )
+					.c-s2 LDZ2 .c-s3 LDZ2 INC ADD2 .c-s2 STZ2
+					!&floop
+				&fend
+					.c-s2 LDZ2 INC2 .c-s2 STZ2
+					!&sadv
+				&done
+					JMP2r
+
 ( -- ; the strip: the graph, the used list, the manifests, the
   deps closure, the writes )
 @ms-run ( -- )
@@ -687,6 +818,7 @@
 		;e-graph ;ms-fail JSR2
 	&run1
 	;ms-scan-used JSR2
+	;ms-deps-closure JSR2
 	( the o-buf empty; the flags clear )
 	#0000 .c-o STZ2
 	#00 .c-f STZ
