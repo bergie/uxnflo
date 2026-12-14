@@ -64,21 +64,41 @@
 	( anything else — the type-1 has-args marker — is not a char )
 	JMP2r
 	&push
+		( slot guards: the c-a reaching 4 means the run already
+		  happened — stock hosts re-fire console vectors after a
+		  halt, and the guarded slots stay whatever they were )
+		.c-a LDZ #03 LTH ?&ok
+			JMP2r
+		&ok
 		#12 DEI
 		( the cap: the args region is $100 bytes of slots; the NULs at
 		  the slot edges come off the same check )
-		.c-p LDZ2 ;a-buf SUB2 #00ff LTH2 ?&ok
+		.c-p LDZ2 ;a-buf SUB2 #00ff LTH2 ?&ok2
 		;e-args ;fl-fail JSR2
-		&ok
+		&ok2
 		.c-p LDZ2 STA
 		.c-p LDZ2 INC2 .c-p STZ2
 		JMP2r
 	&fin
+		.c-a LDZ #04 LTH ?&fin2
+			JMP2r
+		&fin2
 		;fl-arg-fin JSR2
 		JMP2r
 	&run
+		.c-a LDZ #04 LTH ?&run2
+			JMP2r
+		&run2
 		;fl-arg-fin JSR2
-		;fl-run JSR2
+		( the run fires exactly once: the type-4 advances the c-a to
+		  4, and 4 < 3 is false, so re-fired vectors fall through )
+		.c-a LDZ #03 EQU ?&go
+			JMP2r
+		&go
+		( disarm the console vector — stock hosts keep re-firing
+		  vectors after a halt, which would re-run everything )
+		#0000 .Console/vector DEO2
+		;fl-run-body JSR2
 		JMP2r
 
 ( -- ; NUL-terminate the current slot, advance to the next )
