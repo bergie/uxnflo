@@ -1,0 +1,4 @@
+A(uxnflo/mul)
+INPORT=A.a:in
+INPORT=A.b:other
+OUTPORT=A.out:res
