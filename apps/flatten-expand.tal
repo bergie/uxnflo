@@ -1,0 +1,453 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/flatten-expand.tal — the subgraph expansion; included
+  after flatten-lib.tal. The splices land behind the parent
+  ranges; the remaps: parent edges/inits, spliced edges/inits,
+  node prefixes, main port maps. )
+
+( ptr* tab* cnt-cell* -- proc-off* port-off* ; the alias lookup:
+  the pool port name against the entries' alias fields. A miss
+  fails with e-port and the port name. The s1-s4 pool. )
+@fl-port-lookup ( ptr* tab* cnt* -- proc-off* port-off* )
+	.c-s4 STZ2
+	.c-s3 STZ2
+	.c-s2 STZ2
+	#0000 .c-s1 STZ2
+	&s
+		.c-s1 LDZ2 .c-s4 LDZ2 LDA2 LTH2 ?&t
+		( the miss )
+		;e-port .c-s2 LDZ2 ;fl-fail-name JSR2
+	&t
+		.c-s1 LDZ2 #0008 MUL2 .c-s3 LDZ2 ADD2
+		DUP2 LDA2 ;p-pool ADD2
+		.c-s2 LDZ2
+		;fl-streq JSR2
+		?&hit
+		POP2
+		.c-s1 LDZ2 INC2 .c-s1 STZ2
+		!&s
+	&hit
+		( the entry: the proc at +2, the port at +4 )
+		DUP2 INC2 INC2 LDA2
+		SWP2 #0004 ADD2 LDA2
+		SWP2
+		JMP2r
+
+( ptr* tab* cnt* -- proc-off* port-off* ; the same lookup without
+  the fail: returns 0 0 on a miss, so callers can treat a miss as
+  "this connection is not routed through this instance" — which
+  is what already-remapped edges look like when a subgraph expands
+  inside another expanded instance )
+@fl-port-peek ( ptr* tab* cnt* -- proc-off* port-off* | 0 0 )
+	.c-s4 STZ2
+	.c-s3 STZ2
+	.c-s2 STZ2
+	#0000 .c-s1 STZ2
+	&s
+		.c-s1 LDZ2 .c-s4 LDZ2 LDA2 LTH2 ?&t
+		( the miss: the zero pair )
+		#0000 #0000
+		JMP2r
+	&t
+		.c-s1 LDZ2 #0008 MUL2 .c-s3 LDZ2 ADD2
+		DUP2 LDA2 ;p-pool ADD2
+		.c-s2 LDZ2
+		;fl-streq JSR2
+		?&hit
+		POP2
+		.c-s1 LDZ2 INC2 .c-s1 STZ2
+		!&s
+	&hit
+		DUP2 INC2 INC2 LDA2
+		SWP2 #0004 ADD2 LDA2
+		SWP2
+		JMP2r
+
+( off* -- val* vlen* ; append the pool string at off to pf-buf at
+  the prefix boundary (c-k3), NUL-terminated. The h1/h2 pool; the
+  prefix length parked in c-k3 by fl-expand. )
+@fl-pf-append ( off* -- val* vlen* )
+	.c-h2 STZ2
+	#0000 .c-h1 STZ2
+	&s
+		.c-h2 LDZ2 .c-h1 LDZ2 ADD2 ;p-pool ADD2 LDA
+		DUP #00 EQU ?&d
+		.c-k3 LDZ2 .c-h1 LDZ2 ADD2 ;pf-buf ADD2 STA
+		.c-h1 LDZ2 INC2 .c-h1 STZ2
+		!&s
+	&d
+		POP
+		( the total length: the prefix + the appended; the NUL at
+		  pf-buf + total — the value first, then the addr for the STA )
+		.c-k3 LDZ2 .c-h1 LDZ2 ADD2
+		;pf-buf SWP2 ADD2
+		#00 ROT ROT STA
+		( returns: the val = pf-buf, the vlen = the total )
+		;pf-buf
+		.c-k3 LDZ2 .c-h1 LDZ2 ADD2
+		JMP2r
+
+( i* -- ; expand the node i: load the instance's subgraph, splice
+  its nodes/edges/inits after the main graph's (the ids prefixed
+  "<node>-"), remap the parent's connections to the instance
+  through the alias maps, remap the spliced connections through
+  the prefix, then mark the instance deleted. The node record in
+  s6, the prefix length in c-k3, the edge/init indexes in c-h4 —
+  both survive the helper pools (s1-s4, h1-h3). )
+@fl-expand ( i* -- )
+	( the snapshots: the counts at entry — the appended records
+	  come after, the remaps cover the ranges before )
+	.c-n LDZ2 .c-n0 STZ2
+	.c-e LDZ2 .c-e0 STZ2
+	.c-in LDZ2 .c-i0 STZ2
+	#0003 MUL2 #0002 MUL2 ;n-buf ADD2 .c-s6 STZ2
+	( the component name → the sub-table path )
+	.c-s6 LDZ2 INC2 INC2 LDA2 ;p-pool ADD2
+	;fl-sub-find JSR2
+	DUP2 #0000 EQU2 ?&nfail
+	( the load: the path stays under the len )
+	DUP2 ;s-buf #1000 ;fl-load JSR2
+	SWP2 POP2
+	DUP2 #0000 EQU2 ?&lfail
+	POP2
+	;fl-parse-sub JSR2
+	( the sub counts from the snapshots )
+	.c-n LDZ2 .c-n0 LDZ2 SUB2 .c-nn STZ2
+	.c-e LDZ2 .c-e0 LDZ2 SUB2 .c-en STZ2
+	.c-in LDZ2 .c-i0 LDZ2 SUB2 .c-inn STZ2
+	( the prefix: the instance id + '-', the length parked in k3 )
+	#0000 .c-h3 STZ2
+	.c-s6 LDZ2 LDA2 ;p-pool ADD2
+	&s
+		DUP2 .c-h3 LDZ2 ADD2 LDA
+		DUP #00 EQU ?&pd
+		.c-h3 LDZ2 ;pf-buf ADD2 STA
+		.c-h3 LDZ2 INC2 .c-h3 STZ2
+		!&s
+	&pd
+		POP
+		#2d .c-h3 LDZ2 ;pf-buf ADD2 STA
+		.c-h3 LDZ2 INC2 .c-k3 STZ2
+		POP2 ( the loop's pool pointer, no longer needed )
+	( the remap pass 1: the PARENT edges [0, e0) touching the
+	  instance go through the alias maps )
+	#0000 .c-h4 STZ2
+	&pe
+		.c-h4 LDZ2 .c-e0 LDZ2 LTH2 ?&pet
+		!&ped
+		&pet
+			( the src match? )
+			.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2 LDA2 ;p-pool ADD2
+			.c-s6 LDZ2 LDA2 ;p-pool ADD2
+			;fl-streq JSR2
+			?&psrc
+			!&ptgt
+			&psrc
+				( the sport is the outport alias → the inner
+				  process (prefixed) and the inner port (kept) )
+				.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2 INC2 INC2 LDA2
+				;p-pool ADD2
+				;ot-buf ;c-so
+				;fl-port-peek JSR2
+				( the miss = the edge is already remapped: skip )
+				OVR2 #0000 EQU2 ?&psk
+				;fl-pf-append JSR2
+				;fl-intern JSR2
+				.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2
+				STA2
+				( the port: the inner port → rec+2 )
+				.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2 INC2 INC2
+				STA2
+				!&pedv
+			&psk
+				POP2 POP2
+				!&pedv
+			&ptgt
+				( the tgt match? )
+				.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2 LDA2
+				;p-pool ADD2
+				.c-s6 LDZ2 LDA2 ;p-pool ADD2
+				;fl-streq JSR2
+				?&ptg2
+				!&pedv
+				&ptg2
+					( the tport is the inport alias )
+					.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2 #0006 ADD2 LDA2
+					;p-pool ADD2
+					;it-buf ;c-si
+					;fl-port-peek JSR2
+					OVR2 #0000 EQU2 ?&tsk
+					;fl-pf-append JSR2
+					;fl-intern JSR2
+					.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2
+					STA2
+					( the port: kept → rec+6 )
+					.c-h4 LDZ2 #0008 MUL2 ;e-buf ADD2 #0006 ADD2
+					STA2
+					!&pedv
+				&tsk
+					POP2 POP2
+					!&pedv
+			&pedv
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&pe
+		&ped
+	( the remap pass 2: the PARENT inits [0, i0) targeting the
+	  instance go through the inport alias map )
+	#0000 .c-h4 STZ2
+	&pi
+		.c-h4 LDZ2 .c-i0 LDZ2 LTH2 ?&pit
+		!&pid
+		&pit
+			.c-h4 LDZ2 #0008 MUL2 ;i-buf ADD2 INC2 INC2 LDA2
+			;p-pool ADD2
+			.c-s6 LDZ2 LDA2 ;p-pool ADD2
+			;fl-streq JSR2
+			?&pitm
+			!&piv
+			&pitm
+				( the tport is the inport alias → rec+2 = the
+				  prefixed inner process, rec+4 = the inner port )
+				.c-h4 LDZ2 #0008 MUL2 ;i-buf ADD2 #0004 ADD2 LDA2
+				;p-pool ADD2
+				;it-buf ;c-si
+				;fl-port-peek JSR2
+				OVR2 #0000 EQU2 ?&isk
+				;fl-pf-append JSR2
+				;fl-intern JSR2
+				.c-h4 LDZ2 #0008 MUL2 ;i-buf ADD2 INC2 INC2
+				STA2
+				.c-h4 LDZ2 #0008 MUL2 ;i-buf ADD2 #0004 ADD2
+				STA2
+				!&piv
+			&isk
+				POP2 POP2
+				!&piv
+			&piv
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&pi
+		&pid
+	( the remap pass 3: the SPLICED edges [e0, c-e) — the ids
+	  rewrite through the prefix, the ports stay )
+	#0000 .c-h4 STZ2
+	&se
+		.c-h4 LDZ2 .c-e0 LDZ2 ADD2 .c-e LDZ2 LTH2 ?&set
+		!&sed
+		&set
+			( the src: find the spliced node with the old id )
+			.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2 LDA2
+			;p-pool ADD2
+			#0000 .c-h1 STZ2
+			&sen
+				.c-h1 LDZ2 .c-nn LDZ2 LTH2 ?&sent
+				POP2
+				!&sev
+				&sent
+					.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+					;p-pool ADD2
+					;fl-streq JSR2
+					?&sem
+					.c-h1 LDZ2 INC2 .c-h1 STZ2
+					!&sen
+			&sem
+				( the src := pf + the old id; the sport stays )
+				.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+				;fl-pf-append JSR2
+				;fl-intern JSR2
+				.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2
+				STA2
+				!&sev
+			&sev
+			( the tgt: the same scan on the tgt id )
+			.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2 LDA2
+			;p-pool ADD2
+			#0000 .c-h1 STZ2
+			&sen2
+				.c-h1 LDZ2 .c-nn LDZ2 LTH2 ?&sent2
+				POP2
+				!&sev2
+				&sent2
+					.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+					;p-pool ADD2
+					;fl-streq JSR2
+					?&sem2
+					.c-h1 LDZ2 INC2 .c-h1 STZ2
+					!&sen2
+			&sem2
+				.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+				;fl-pf-append JSR2
+				;fl-intern JSR2
+				.c-h4 LDZ2 .c-e0 LDZ2 ADD2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2
+				STA2
+				!&sev2
+			&sev2
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&se
+		&sed
+	( the remap pass 4: the SPLICED inits [i0, c-in) — the tgt
+	  rewrite through the prefix )
+	#0000 .c-h4 STZ2
+	&si
+		.c-h4 LDZ2 .c-i0 LDZ2 ADD2 .c-in LDZ2 LTH2 ?&sit
+		!&sid
+		&sit
+			.c-h4 LDZ2 .c-i0 LDZ2 ADD2 #0008 MUL2 ;i-buf ADD2 INC2 INC2 LDA2
+			;p-pool ADD2
+			#0000 .c-h1 STZ2
+			&sin
+				.c-h1 LDZ2 .c-nn LDZ2 LTH2 ?&sint
+				POP2
+				!&siv
+				&sint
+					.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+					;p-pool ADD2
+					;fl-streq JSR2
+					?&sim
+					.c-h1 LDZ2 INC2 .c-h1 STZ2
+					!&sin
+			&sim
+				.c-n0 LDZ2 .c-h1 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+				;fl-pf-append JSR2
+				;fl-intern JSR2
+				.c-h4 LDZ2 .c-i0 LDZ2 ADD2 #0008 MUL2 ;i-buf ADD2 INC2 INC2
+				STA2
+				!&siv
+			&siv
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&si
+		&sid
+	( the spliced node ids: prefix in place )
+	#0000 .c-h4 STZ2
+	&sn
+		.c-h4 LDZ2 .c-nn LDZ2 LTH2 ?&snt
+		!&snd
+		&snt
+			.c-n0 LDZ2 .c-h4 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+			;fl-pf-append JSR2
+			;fl-intern JSR2
+			.c-n0 LDZ2 .c-h4 LDZ2 ADD2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2
+			STA2
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&sn
+		&snd
+	( the parent port remaps: the main graph's inports/outports
+	  resolve through the same maps — an alias pointing at the
+	  instance re-points at the prefixed inner process )
+	#0000 .c-h4 STZ2
+	&mp
+		.c-h4 LDZ2 .c-it LDZ2 LTH2 ?&mpt
+		!&mpd
+		&mpt
+			( the entry: [alias, proc, port] — the proc match? )
+			.c-h4 LDZ2 #0008 MUL2 ;mi-buf ADD2 INC2 INC2 LDA2
+			;p-pool ADD2
+			.c-s6 LDZ2 LDA2 ;p-pool ADD2
+			;fl-streq JSR2
+			?&mpm
+			!&mpv
+			&mpm
+				( the proc field points at the deleted instance; its
+				  port field is the inports alias — remap through
+				  the inports map: the prefixed inner process and
+				  the inner port )
+				.c-h4 LDZ2 #0008 MUL2 ;mi-buf ADD2 #0004 ADD2 LDA2
+				;p-pool ADD2
+				;it-buf ;c-si
+				;fl-port-peek JSR2
+				OVR2 #0000 EQU2 ?&msk
+				;fl-pf-append JSR2
+				;fl-intern JSR2
+				.c-h4 LDZ2 #0008 MUL2 ;mi-buf ADD2 INC2 INC2
+				STA2
+				( the port: the inner port → entry+4 )
+				.c-h4 LDZ2 #0008 MUL2 ;mi-buf ADD2 #0004 ADD2
+				STA2
+				!&mpv
+			&msk
+				POP2 POP2
+				!&mpv
+			&mpv
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&mp
+		&mpd
+	#0000 .c-h4 STZ2
+	&mo
+		.c-h4 LDZ2 .c-ot LDZ2 LTH2 ?&mot
+		!&mod
+		&mot
+			.c-h4 LDZ2 #0008 MUL2 ;mo-buf ADD2 INC2 INC2 LDA2
+			;p-pool ADD2
+			.c-s6 LDZ2 LDA2 ;p-pool ADD2
+			;fl-streq JSR2
+			?&mom
+			!&mov
+			&mom
+				( the same remap through the outports map )
+				.c-h4 LDZ2 #0008 MUL2 ;mo-buf ADD2 #0004 ADD2 LDA2
+				;p-pool ADD2
+				;ot-buf ;c-so
+				;fl-port-peek JSR2
+				OVR2 #0000 EQU2 ?&osk
+				;fl-pf-append JSR2
+				;fl-intern JSR2
+				.c-h4 LDZ2 #0008 MUL2 ;mo-buf ADD2 INC2 INC2
+				STA2
+				.c-h4 LDZ2 #0008 MUL2 ;mo-buf ADD2 #0004 ADD2
+				STA2
+				!&mov
+			&osk
+				POP2 POP2
+				!&mov
+			&mov
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&mo
+		&mod
+	( the instance deleted: the value first, then the addr )
+	#ff
+	.c-s6 LDZ2 #0004 ADD2
+	STA
+	JMP2r
+	&nfail
+		POP2
+		;e-submiss .c-s6 LDZ2 INC2 INC2 LDA2 ;p-pool ADD2
+		;fl-fail-name JSR2
+	&lfail
+		POP2
+		;e-sub ;fl-fail JSR2
+
+( -- ; expand all: the walk over the live nodes; a node whose
+  component is in the sub-table expands — the spliced nodes come
+  after and get their own walk slots )
+@fl-expand-all ( -- )
+	#00 .c-x STZ
+	#0000 .c-s7 STZ2
+	&s
+		.c-s7 LDZ2 .c-n LDZ2 LTH2 ?&t
+		JMP2r
+		&t
+			( the deleted nodes skip )
+			.c-s7 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 #0004 ADD2 LDA
+			#ff EQU ?&advd
+			( the component: a subgraph? )
+			.c-s7 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 INC2 INC2 LDA2
+			;p-pool ADD2
+			;fl-sub-find JSR2
+			DUP2 #0000 EQU2 ?&adv
+			POP2
+			( the expansion: the node index parked on the stack,
+			  the expand helpers clobber s1-s7 )
+			.c-s7 LDZ2
+			;fl-expand JSR2
+			( the counter: capped )
+			.c-x LDZ INC DUP .c-x STZ
+			#20 LTH ?&xok
+				;e-expcap ;fl-fail JSR2
+			&xok
+			!&s
+			&adv
+			POP2
+			.c-s7 LDZ2 INC2 .c-s7 STZ2
+			!&s
+			&advd
+			.c-s7 LDZ2 INC2 .c-s7 STZ2
+			!&s
+

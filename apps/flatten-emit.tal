@@ -1,0 +1,230 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/flatten-emit.tal — the fbpc-shaped JSON emitter; included
+  after flatten-lib.tal. Deleted instance nodes (flag 0xff) are
+  skipped; the port maps (when present) come last, then the tail. )
+
+( -- ; emit the expanded graph as fbpc-shaped JSON )
+@fl-emit ( -- )
+	#0000 .c-o STZ2
+	;p-open ;fl-elit JSR2
+	( the nodes: the deleted ones (flag 0xff) are skipped )
+	;p-nodesk ;fl-elit JSR2
+	( the emit count first )
+	#0000 .c-s1 STZ2
+	#0000 .c-s2 STZ2
+	&w1
+		.c-s2 LDZ2 .c-n LDZ2 LTH2 ?&n1
+		!&n1d
+		&n1
+			.c-s2 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2
+			#0004 ADD2 LDA #ff EQU ?&skip
+			.c-s1 LDZ2 INC2 .c-s1 STZ2
+			&skip
+			.c-s2 LDZ2 INC2 .c-s2 STZ2
+			!&w1
+		&n1d
+		#0000 .c-s3 STZ2 ( the emitted-so-far counter )
+		.c-s1 LDZ2 #0000 EQU2 ?&nempty
+		;p-abrk ;fl-elit JSR2
+		#0000 .c-s2 STZ2
+		&w2
+			.c-s2 LDZ2 .c-n LDZ2 LTH2 ?&n2
+			!&n2d
+			&n2
+				.c-s2 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2
+				#0004 ADD2 LDA #ff EQU ?&nskip
+				( the emit entry )
+				;p-ent ;fl-elit JSR2
+				;p-idk ;fl-elit JSR2
+				( the record + 0: the id )
+				.c-s2 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+				;fl-pool-str JSR2
+				;p-mid ;fl-elit JSR2
+				;p-compk ;fl-elit JSR2
+				.c-s2 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 INC2 INC2 LDA2
+				;fl-pool-str JSR2
+				;p-nclose ;fl-elit JSR2
+				( the separator: the comma unless the last )
+				.c-s3 LDZ2 .c-s1 LDZ2 #0001 SUB2 LTH2 ?&nc
+				!&nnl
+				&nc
+					;p-commanl ;fl-elit JSR2
+				&nnl
+				( the emitted count up )
+				.c-s3 LDZ2 INC2 .c-s3 STZ2
+				&nskip
+				.c-s2 LDZ2 INC2 .c-s2 STZ2
+				!&w2
+			&n2d
+			;p-acl ;fl-elit JSR2
+			!&ndone
+		&nempty
+			;p-empty ;fl-elit JSR2
+		&ndone
+		( the edges )
+		;p-edgesk ;fl-elit JSR2
+		.c-e LDZ2 #0000 EQU2 ?&eempty
+		;p-abrk ;fl-elit JSR2
+		#0000 .c-s2 STZ2
+		&w3
+			.c-s2 LDZ2 .c-e LDZ2 LTH2 ?&n3
+			!&n3d
+			&n3
+				;p-esrc ;fl-elit JSR2
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 LDA2
+				;fl-pool-str JSR2
+				;p-mid ;fl-elit JSR2
+				;p-portk ;fl-elit JSR2
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 INC2 INC2 LDA2
+				;fl-pool-str JSR2
+				;p-etgt ;fl-elit JSR2
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2 LDA2
+				;fl-pool-str JSR2
+				;p-mid ;fl-elit JSR2
+				;p-portk ;fl-elit JSR2
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 #0006 ADD2 LDA2
+				;fl-pool-str JSR2
+				;p-eclose ;fl-elit JSR2
+				.c-s2 LDZ2 .c-e LDZ2 #0001 SUB2 LTH2 ?&ec
+				!&enl
+				&ec
+					;p-commanl ;fl-elit JSR2
+				&enl
+				.c-s2 LDZ2 INC2 .c-s2 STZ2
+				!&w3
+			&n3d
+			;p-acl ;fl-elit JSR2
+			!&edone
+		&eempty
+			;p-empty ;fl-elit JSR2
+		&edone
+		( the inits )
+		;p-initsk ;fl-elit JSR2
+		.c-in LDZ2 #0000 EQU2 ?&iempty
+		;p-abrk ;fl-elit JSR2
+		#0000 .c-s2 STZ2
+		&w4
+			.c-s2 LDZ2 .c-in LDZ2 LTH2 ?&n4
+			!&n4d
+			&n4
+				;p-ent ;fl-elit JSR2
+				;p-datak ;fl-elit JSR2
+				.c-s2 LDZ2 #0008 MUL2 ;i-buf ADD2 LDA2
+				;fl-pool-str JSR2
+				;p-itgt ;fl-elit JSR2
+				.c-s2 LDZ2 #0008 MUL2 ;i-buf ADD2 INC2 INC2 LDA2
+				;fl-pool-str JSR2
+				;p-mid ;fl-elit JSR2
+				;p-portk ;fl-elit JSR2
+				.c-s2 LDZ2 #0008 MUL2 ;i-buf ADD2 #0004 ADD2 LDA2
+				;fl-pool-str JSR2
+				;p-eclose ;fl-elit JSR2
+				.c-s2 LDZ2 .c-in LDZ2 #0001 SUB2 LTH2 ?&ic
+				!&inl
+				&ic
+					;p-commanl ;fl-elit JSR2
+				&inl
+				.c-s2 LDZ2 INC2 .c-s2 STZ2
+				!&w4
+			&n4d
+			;p-acln ;fl-elit JSR2
+			!&idone
+		&iempty
+			;p-emptyn ;fl-elit JSR2
+		&idone
+		( the main graph's inports/outports )
+		.c-f LDZ #01 AND ?&mi
+		!&mo
+		&mi
+			;p-mihead ;fl-elit JSR2
+			#0000 .c-s2 STZ2
+			&w5
+				.c-s2 LDZ2 .c-it LDZ2 LTH2 ?&n5
+				!&n5d
+				&n5
+					.c-s2 LDZ2 #0008 MUL2 ;mi-buf ADD2
+					#22 ;fl-eb JSR2
+					DUP2 LDA2 ;fl-pool-str JSR2
+					;p-miarg ;fl-elit JSR2
+					INC2 INC2 LDA2 ;fl-pool-str JSR2
+					;p-miport ;fl-elit JSR2
+					.c-s2 LDZ2 #0008 MUL2 ;mi-buf ADD2 #0004 ADD2 LDA2
+					;fl-pool-str JSR2
+					;p-miclose ;fl-elit JSR2
+					( the comma-space between entries )
+					.c-s2 LDZ2 .c-it LDZ2 #0001 SUB2 LTH2 ?&mic
+					!&minl
+					&mic
+						;p-ospace ;fl-elit JSR2
+					&minl
+					.c-s2 LDZ2 INC2 .c-s2 STZ2
+					!&w5
+				&n5d
+				;p-miclose2 ;fl-elit JSR2
+				.c-f LDZ #02 AND ?&moc
+				!&mo
+				&moc
+					;p-comma ;fl-elit JSR2
+		&mo
+		.c-f LDZ #02 AND ?&mo2
+		!&end
+		&mo2
+			;p-mohead ;fl-elit JSR2
+			#0000 .c-s2 STZ2
+			&w6
+				.c-s2 LDZ2 .c-ot LDZ2 LTH2 ?&n6
+				!&n6d
+				&n6
+					.c-s2 LDZ2 #0008 MUL2 ;mo-buf ADD2
+					#22 ;fl-eb JSR2
+					DUP2 LDA2 ;fl-pool-str JSR2
+					;p-miarg ;fl-elit JSR2
+					INC2 INC2 LDA2 ;fl-pool-str JSR2
+					;p-miport ;fl-elit JSR2
+					.c-s2 LDZ2 #0008 MUL2 ;mo-buf ADD2 #0004 ADD2 LDA2
+					;fl-pool-str JSR2
+					;p-miclose ;fl-elit JSR2
+					.c-s2 LDZ2 .c-ot LDZ2 #0001 SUB2 LTH2 ?&moc2
+					!&monl
+					&moc2
+						;p-ospace ;fl-elit JSR2
+					&monl
+					.c-s2 LDZ2 INC2 .c-s2 STZ2
+					!&w6
+				&n6d
+				;p-miclose2 ;fl-elit JSR2
+		&end
+		;p-tail ;fl-elit JSR2
+		JMP2r
+
+( the ROM constants for the emitter: the JSON shape )
+@p-open 7b 0a 00
+@p-nodesk 20 20 22 "nodes 22 3a 20 00
+@p-edgesk 20 20 22 "edges 22 3a 20 00
+@p-abrk 5b 0a 00
+@p-ent 20 20 20 20 7b 20 00
+@p-idk 22 "id 22 3a 20 22 00
+@p-mid 22 2c 20 00
+@p-compk 22 "component 22 3a 20 22 00
+@p-portk 22 "port 22 3a 20 22 00
+@p-esrc 20 20 20 20 7b 20 22 "source 22 3a 20 7b 20 22 "id 22 3a 20 22 00
+@p-etgt 22 20 7d 2c 20 22 "target 22 3a 20 7b 20 22 "id 22 3a 20 22 00
+@p-eclose 22 20 7d 20 7d 00
+@p-nclose 22 20 7d 00
+@p-itgt 2c 20 22 "target 22 3a 20 7b 20 22 "id 22 3a 20 22 00
+@p-initsk 20 20 22 "inits 22 3a 20 00
+@p-datak 22 "data 22 3a 20 00
+@p-acl 0a 20 20 5d 2c 0a 00
+@p-acln 0a 20 20 5d 00
+@p-empty 5b 5d 2c 0a 00
+@p-emptyn 5b 5d 00
+@p-commanl 2c 0a 00
+@p-mihead 0a 2c 0a 20 20 22 "inports 22 3a 20 7b 00
+@p-miarg 22 3a 20 7b 20 22 "process 22 3a 20 22 00
+@p-miport 22 2c 20 22 "port 22 3a 20 22 00
+@p-miclose 22 20 7d 00
+@p-miclose2 20 7d 00
+@p-ospace 2c 20 00
+@p-mohead 20 20 22 "outports 22 3a 20 7b 00
+@p-tail 0a 7d 0a 00
+

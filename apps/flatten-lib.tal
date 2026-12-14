@@ -1,0 +1,1044 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/flatten-lib.tal — the flatten routines: the JSON scanning
+  helpers, the model parsers, the fail paths. The cells live in
+  flatten-zp.tal (included before this); no |0100 — the code rides
+  after the caller's main. )
+
+( the ROM constants: the JSON keys, the errors )
+@p-id "id 00
+@p-component "component 00
+@p-nodes "nodes 00
+@p-edges "edges 00
+@p-inits "inits 00
+@p-inports "inports 00
+@p-outports "outports 00
+@p-source "source 00
+@p-target "target 00
+@p-data "data 00
+@p-port "port 00
+@p-process "process 00
+@p-name "name 00
+@p-path "path 00
+@p-kind "kind 00
+@p-components "components 00
+@p-subgraph "subgraph 00
+@p-nl 0a
+@p-comma ", 0a 00
+@e-usage "usage: 20 "flatten.rom 20 "<graph.json> 20 "<m1,m2> 20 "<out.json> 0a 00
+@e-args "args-slot-overflow 0a 00
+@e-graph "graph-load-failed 0a 00
+@e-man "manifest-load-failed 0a 00
+@e-mkey "manifest-missing-components 0a 00
+@e-parse "malformed-json 0a 00
+@e-sub "subgraph-load-failed 0a 00
+@e-submiss "subgraph-missing-path: 0a 00
+@e-port "unmatched-subgraph-port: 0a 00
+@e-nodecap "node-overflow 0a 00
+@e-edgecap "edge-overflow 0a 00
+@e-initcap "init-overflow 0a 00
+@e-subcap "subgraph-overflow 0a 00
+@e-pool "pool-overflow 0a 00
+@e-expcap "expansion-overflow 0a 00
+@e-out "output-overflow 0a 00
+@e-write "write-failed 0a 00
+
+( path* buf* cap* -- len* ; the whole-file read, NUL-terminated )
+@fl-load ( path* buf* cap* -- len* )
+	.c-s3 STZ2
+	.c-s2 STZ2
+	.c-s1 STZ2
+	.c-s1 LDZ2 #a8 DEO2
+	.c-s3 LDZ2 #0001 SUB2 #aa DEO2
+	.c-s2 LDZ2 #ac DEO2
+	#a2 DEI2
+	.c-s4 STZ2
+	#00
+	.c-s2 LDZ2 .c-s4 LDZ2 ADD2
+	STA
+	.c-s4 LDZ2
+	JMP2r
+
+( src* dst* len* -- ; byte copy — the s1/s2/s3 pool )
+@fl-copy ( src* dst* len* -- )
+	.c-s3 STZ2
+	.c-s2 STZ2
+	.c-s1 STZ2
+	&s
+		.c-s3 LDZ2 #0000 EQU2 ?&done
+		.c-s1 LDZ2 LDA
+		.c-s2 LDZ2 STA
+		.c-s1 LDZ2 INC2 .c-s1 STZ2
+		.c-s2 LDZ2 INC2 .c-s2 STZ2
+		.c-s3 LDZ2 #0001 SUB2 .c-s3 STZ2
+		!&s
+	&done JMP2r
+
+( ptr* -- ptr* ; skip whitespace )
+@fl-skip-ws ( ptr* -- ptr* )
+	&w
+		DUP2 LDA #20 EQU ?&adv
+		DUP2 LDA #09 EQU ?&adv
+		DUP2 LDA #0a EQU ?&adv
+		DUP2 LDA #0d EQU ?&adv
+		JMP2r
+		&adv INC2 !&w
+
+( a* b* n* -- f ; n-byte compare — the h1/h2/h3 pool )
+@fl-mem-eq ( a* b* n* -- f )
+	.c-h3 STZ2
+	.c-h2 STZ2
+	.c-h1 STZ2
+	&s
+		.c-h3 LDZ2 #0000 EQU2 ?&yes
+		.c-h1 LDZ2 LDA .c-h2 LDZ2 LDA EQU ?&next
+		#00
+		JMP2r
+		&next
+			.c-h1 LDZ2 INC2 .c-h1 STZ2
+			.c-h2 LDZ2 INC2 .c-h2 STZ2
+			.c-h3 LDZ2 #0001 SUB2 .c-h3 STZ2
+			!&s
+	&yes #01 JMP2r
+
+( str* -- len* — the h4 cell )
+@fl-slen ( str* -- len* )
+	#0000 .c-h4 STZ2
+	&s
+		DUP2 LDA #00 EQU ?&done
+		INC2
+		.c-h4 LDZ2 INC2 .c-h4 STZ2
+		!&s
+	&done
+		POP2
+		.c-h4 LDZ2
+	JMP2r
+
+( a* b* -- f ; two NUL-terminated strings equal — the h1/h2/h3 pool )
+@fl-streq ( a* b* -- f )
+	.c-h2 STZ2
+	.c-h1 STZ2
+	&s
+		.c-h1 LDZ2 LDA
+		.c-h2 LDZ2 LDA
+		EQU ?&eq
+		#00
+		JMP2r
+		&eq
+			.c-h1 LDZ2 LDA #00 EQU ?&yes
+			.c-h1 LDZ2 INC2 .c-h1 STZ2
+			.c-h2 LDZ2 INC2 .c-h2 STZ2
+			!&s
+		&yes #01 JMP2r
+
+( hay* end* key* klen* -- pend*|0 ; find quote+key+quote in [hay,end),
+  returning the pointer past the closing quote — the k1/k2/k3 pool,
+  with the hay in h4; calls mem-eq (h1/h2/h3) )
+@fl-find-key ( hay* end* key* klen* -- pend*|0 )
+	.c-k3 STZ2
+	.c-k2 STZ2
+	.c-k1 STZ2
+	.c-h4 STZ2
+	&s
+		.c-h4 LDZ2 .c-k3 LDZ2 #0002 ADD2 ADD2 .c-k1 LDZ2 LTH2 ?&try
+		#0000
+		JMP2r
+		&try
+			.c-h4 LDZ2 LDA #22 EQU ?&open
+			!&adv
+			&open
+				.c-h4 LDZ2 INC2 .c-k2 LDZ2 .c-k3 LDZ2 ;fl-mem-eq JSR2 ?&q
+				!&adv
+			&q
+				.c-h4 LDZ2 INC2 .c-k3 LDZ2 ADD2 LDA #22 EQU ?&hit
+				!&adv
+			&hit
+				.c-h4 LDZ2 .c-k3 LDZ2 #0002 ADD2 ADD2
+				JMP2r
+		&adv
+			.c-h4 LDZ2 INC2 .c-h4 STZ2
+			!&s
+
+( key-end* -- val* vlen* | 0 ; after a matched key: skip ws, expect
+  the colon, skip ws, expect the quote; the value runs to the next
+  quote. Returns the (val, vlen) pair with the vlen on top, or the
+  single short 0 on any miss. Uses h1/h2. )
+@fl-key-val ( key-end* -- val* vlen* | 0 )
+	;fl-skip-ws JSR2
+	.c-h1 STZ2
+	.c-h1 LDZ2 LDA #3a EQU ?&c1
+		#0000
+		JMP2r
+	&c1
+		.c-h1 LDZ2 INC2
+		;fl-skip-ws JSR2
+		.c-h1 STZ2
+		.c-h1 LDZ2 LDA #22 EQU ?&q1
+		#0000
+		JMP2r
+	&q1
+		( h1 = the opening quote, h2 walks it )
+		.c-h1 LDZ2 INC2 .c-h2 STZ2
+		&v
+			.c-h2 LDZ2 LDA #22 EQU ?&ve
+			.c-h2 LDZ2 LDA #00 EQU ?&no
+			.c-h2 LDZ2 INC2 .c-h2 STZ2
+			!&v
+		&ve
+			( val = h1 + 1 (past the opening quote), vlen = h2 - (h1 + 1) )
+			.c-h1 LDZ2 INC2
+			.c-h2 LDZ2 .c-h1 LDZ2 INC2 SUB2
+			JMP2r
+		&no
+			#0000
+			JMP2r
+
+( key-end* -- start* end* next* | 0 0 0 ; the value is an object:
+  skip ws, expect the colon, then the object span. All three shorts
+  are 0 on any miss. )
+@fl-key-obj ( key-end* -- start* end* next* )
+	.c-h3 STZ2
+	.c-h3 LDZ2 ;fl-skip-ws JSR2 LDA #3a EQU ?&c1
+		#0000 #0000 #0000
+		JMP2r
+	&c1
+		.c-h3 LDZ2 INC2
+		;fl-obj-span JSR2
+		JMP2r
+
+( key-end* -- walk* | 0 ; the value is an array: skip ws, expect the
+  colon, skip ws, expect the bracket; the walk starts past it. The
+  single short 0 on any miss. )
+@fl-key-arr ( key-end* -- walk* | 0 )
+	.c-h3 STZ2
+	.c-h3 LDZ2 ;fl-skip-ws JSR2 LDA #3a EQU ?&c1
+		#0000
+		JMP2r
+	&c1
+		.c-h3 LDZ2 INC2
+		;fl-skip-ws JSR2
+		.c-h3 STZ2
+		.c-h3 LDZ2 LDA #5b EQU ?&a1
+		#0000
+		JMP2r
+	&a1
+		.c-h3 LDZ2 INC2
+		JMP2r
+
+( ptr* -- start* end* next* | 0 0 0 ; the object span: skip ws,
+  expect the opening brace, walk with brace depth to the matching
+  close. start = the brace, end = past the close, next = the first
+  char after. All three shorts are 0 on any miss. )
+@fl-obj-span ( ptr* -- start* end* next* )
+	;fl-skip-ws JSR2
+	.c-s1 STZ2
+	.c-s1 LDZ2 LDA #7b EQU ?&o
+		#0000 #0000 #0000
+		JMP2r
+	&o
+		.c-s1 LDZ2 ( start )
+		#0001 .c-h2 STZ2 ( the depth )
+		.c-s1 LDZ2 INC2 .c-s2 STZ2 ( the walk )
+		&w
+			.c-s2 LDZ2 LDA #00 EQU ?&x
+			.c-s2 LDZ2 LDA #7b EQU ?&ob
+			.c-s2 LDZ2 LDA #7d EQU ?&cb
+			.c-s2 LDZ2 INC2 .c-s2 STZ2
+			!&w
+			&ob
+				.c-h2 LDZ2 INC2 .c-h2 STZ2
+				.c-s2 LDZ2 INC2 .c-s2 STZ2
+				!&w
+			&cb
+				.c-h2 LDZ2 #0001 SUB2 .c-h2 STZ2
+				.c-s2 LDZ2 INC2 .c-s2 STZ2
+				.c-h2 LDZ2 #0000 EQU2 ?&done
+				!&w
+		&x
+			POP
+			#0000 #0000 #0000
+			JMP2r
+		&done
+			( start, then end = the walk, then next = the walk )
+			.c-s2 LDZ2
+			.c-s2 LDZ2
+			JMP2r
+
+( key-end* -- val* vlen* | 0 ; a raw value: quoted (kept verbatim
+  with the quotes, escapes skipped) or a bare number token. Uses
+  h1/h2. )
+@fl-key-raw ( key-end* -- val* vlen* | 0 )
+	;fl-skip-ws JSR2
+	.c-h1 STZ2
+	.c-h1 LDZ2 LDA #3a EQU ?&c1
+		#0000
+		JMP2r
+	&c1
+		.c-h1 LDZ2 INC2
+		;fl-skip-ws JSR2
+		.c-h1 STZ2
+		.c-h1 LDZ2 LDA #22 EQU ?&q1
+		( the bare number: to the next delimiter )
+		.c-h1 LDZ2 .c-h2 STZ2
+		&n
+			.c-h2 LDZ2 LDA #2c EQU ?&ne
+			.c-h2 LDZ2 LDA #7d EQU ?&ne
+			.c-h2 LDZ2 LDA #20 EQU ?&ne
+			.c-h2 LDZ2 LDA #09 EQU ?&ne
+			.c-h2 LDZ2 LDA #0a EQU ?&ne
+			.c-h2 LDZ2 LDA #0d EQU ?&ne
+			.c-h2 LDZ2 LDA #00 EQU ?&ne
+			.c-h2 LDZ2 INC2 .c-h2 STZ2
+			!&n
+		&ne
+			.c-h1 LDZ2
+			.c-h2 LDZ2 .c-h1 LDZ2 SUB2
+			JMP2r
+	&q1
+		( the quoted string: h1 = the opening quote, h2 walks it with
+		  escape skips; the span keeps both quotes )
+		.c-h1 LDZ2 INC2 .c-h2 STZ2
+		&v
+			.c-h2 LDZ2 LDA #5c EQU ?&esc
+			.c-h2 LDZ2 LDA #22 EQU ?&ve
+			.c-h2 LDZ2 LDA #00 EQU ?&no
+			.c-h2 LDZ2 INC2 .c-h2 STZ2
+			!&v
+			&esc
+				.c-h2 LDZ2 LDA #00 EQU ?&no
+				.c-h2 LDZ2 #0002 ADD2 .c-h2 STZ2
+				!&v
+		&ve
+			( the value is unquoted: val = h1+1 (past the opening
+			  quote), vlen = h2 - (h1+1); the escapes pass through )
+			.c-h1 LDZ2 INC2
+			.c-h2 LDZ2 .c-h1 LDZ2 SUB2 #0001 SUB2
+			JMP2r
+		&no
+			#0000
+			JMP2r
+
+( val* vlen* -- off* ; append to the pool, NUL-terminated; returns
+  the pool-relative offset. The h1/h2/h3 pool, k1 = the dst. )
+@fl-intern ( val* vlen* -- off* )
+	.c-h2 STZ2
+	.c-h1 STZ2
+	( the capacity: the top + the len + the NUL within $1000 )
+	.c-pt LDZ2 .c-h2 LDZ2 #0001 ADD2 ADD2 #1000 LTH2 ?&ok
+		;e-pool ;fl-fail JSR2
+	&ok
+		.c-pt LDZ2 ( the return = the old top )
+		.c-pt LDZ2 ;p-pool ADD2 .c-k1 STZ2
+		#0000 .c-h3 STZ2
+		&cp
+			.c-h3 LDZ2 .c-h2 LDZ2 LTH2 ?&cpb
+			!&cpd
+			&cpb
+				.c-h1 LDZ2 .c-h3 LDZ2 ADD2 LDA
+				.c-k1 LDZ2 .c-h3 LDZ2 ADD2 STA
+				.c-h3 LDZ2 INC2 .c-h3 STZ2
+				!&cp
+		&cpd
+			#00
+			.c-k1 LDZ2 .c-h2 LDZ2 ADD2
+			STA
+			.c-pt LDZ2 .c-h2 LDZ2 #0001 ADD2 ADD2 .c-pt STZ2
+			JMP2r
+
+( msg* -- ; print to stderr and exit 1 )
+@fl-fail ( msg* -- )
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+		POP2
+	#81 #0f DEO
+
+( msg* name* -- ; print the message, the name, then exit 1 )
+@fl-fail-name ( msg* name* -- )
+	.c-s1 STZ2
+	&pr
+		LDAk ?&p2 !&pe
+		&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe
+		POP2
+	#20 #19 DEO
+	.c-s1 LDZ2
+	&prn
+		LDAk ?&n2 !&ne
+		&n2 DUP2 LDA #19 DEO INC2 !&prn
+	&ne
+		POP2
+	#0a #19 DEO
+	#81 #0f DEO
+
+( -- ; parse the main graph JSON (g-buf) into the model: the nodes,
+  the edges, the inits, and the optional inports/outports. )
+@fl-parse-graph ( -- )
+	( the nodes )
+	;g-buf DUP2 ;fl-slen JSR2 ADD2 ;g-buf SWP2
+	;p-nodes #0005
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&no-n
+	;fl-key-arr JSR2
+	!&n0
+	&no-n
+		POP2
+		;e-parse ;fl-fail JSR2
+	&n0
+		DUP2 #0000 EQU2 ?&perr
+		;fl-parse-nodes JSR2
+	( the edges )
+	;g-buf DUP2 ;fl-slen JSR2 ADD2 ;g-buf SWP2
+	;p-edges #0005
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&no-e
+	;fl-key-arr JSR2
+	!&e0
+	&no-e
+		POP2
+		;e-parse ;fl-fail JSR2
+	&e0
+		DUP2 #0000 EQU2 ?&perr
+		;fl-parse-edges JSR2
+	( the inits )
+	;g-buf DUP2 ;fl-slen JSR2 ADD2 ;g-buf SWP2
+	;p-inits #0005
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&no-i
+	;fl-key-arr JSR2
+	!&i0
+	&no-i
+		POP2
+		;e-parse ;fl-fail JSR2
+	&i0
+		DUP2 #0000 EQU2 ?&perr
+		;fl-parse-inits JSR2
+	( the inports: optional )
+	;g-buf DUP2 ;fl-slen JSR2 ADD2 ;g-buf SWP2
+	;p-inports #0007
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&ipd
+	;fl-key-obj JSR2
+	#0000 EQU2 ?&perr
+	#01 .c-f LDZ ORA .c-f STZ
+	;mi-buf ;c-it ;fl-parse-ports JSR2
+	!&op
+	&ipd
+		POP2
+	&op
+	( the outports: optional )
+	;g-buf DUP2 ;fl-slen JSR2 ADD2 ;g-buf SWP2
+	;p-outports #0008
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&opd
+	;fl-key-obj JSR2
+	#0000 EQU2 ?&perr
+	#02 .c-f LDZ ORA .c-f STZ
+	;mo-buf ;c-ot ;fl-parse-ports JSR2
+	!&fin
+	&opd
+		POP2
+	&fin
+		JMP2r
+	&perr
+		;e-parse ;fl-fail JSR2
+
+( walk* -- ; the nodes array: one { id, component } object each )
+@fl-parse-nodes ( walk* -- )
+	&s
+		;fl-skip-ws JSR2
+		DUP2 LDA
+		DUP #5d EQU ?&xd
+		DUP #2c EQU ?&xc
+		DUP #7b EQU ?&xo
+		;e-parse ;fl-fail JSR2
+		&xd
+			POP
+			POP2
+			JMP2r
+		&xc
+			POP
+			INC2
+			!&s
+		&xo
+			POP
+			( the object span: [start, end, next] )
+			;fl-obj-span JSR2
+			( the next parked for the loop tail, the end for the scans,
+			  then the fail check on a copy of the start )
+			.c-s1 STZ2
+			.c-s3 STZ2
+			DUP2 #0000 EQU2 ?&perr
+			.c-s2 STZ2
+			( the id )
+			.c-s2 LDZ2 .c-s3 LDZ2 ;p-id #0002
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			( the record append )
+			.c-n LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2
+			( the cap: 48 nodes, 6 bytes each )
+			DUP2 ;n-buf SUB2 #0180 LTH2 ?&nok
+				;e-nodecap ;fl-fail JSR2
+			&nok
+			STA2
+			( the component )
+			.c-s2 LDZ2 .c-s3 LDZ2 ;p-component #0009
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			( the record + 2 )
+			.c-n LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 INC2 INC2
+			STA2
+			( the flag byte at +4: clear = live — the value first,
+			  then the addr for the STA )
+			#00
+			.c-n LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 #0004 ADD2
+			STA
+			.c-n LDZ2 INC2 .c-n STZ2
+			( the walk: restored from the parked next )
+			.c-s1 LDZ2
+			!&s
+		&perr
+			;e-parse ;fl-fail JSR2
+
+( walk* -- ; the edges array: one { source: { id, port },
+  target: { id, port } } object each. The loop walk lives in s3 —
+  the object spans park their start in s2 and their end in s4. )
+@fl-parse-edges ( walk* -- )
+	&s
+		;fl-skip-ws JSR2
+		DUP2 LDA
+		DUP #5d EQU ?&xd
+		DUP #2c EQU ?&xc
+		DUP #7b EQU ?&xo
+		;e-parse ;fl-fail JSR2
+		&xd
+			POP
+			POP2
+			JMP2r
+		&xc
+			POP
+			INC2
+			!&s
+		&xo
+			POP
+			( the object span: [start, end, next] )
+			;fl-obj-span JSR2
+			.c-s3 STZ2
+			.c-s4 STZ2
+			DUP2 #0000 EQU2 ?&perr
+			.c-s2 STZ2
+			( the source object: start in s2, end in s4 )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-source #0006
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-obj JSR2
+			.c-s1 STZ2
+			.c-s4 STZ2
+			DUP2 #0000 EQU2 ?&perr
+			.c-s2 STZ2
+			( the id )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-id #0002
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			( the edge record + 0 )
+			.c-e LDZ2 #0008 MUL2 ;e-buf ADD2
+			( the cap: 96 edges, 8 bytes each )
+			DUP2 ;e-buf SUB2 #0300 LTH2 ?&eok
+				;e-edgecap ;fl-fail JSR2
+			&eok
+			STA2
+			( the source port )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-port #0004
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			.c-e LDZ2 #0008 MUL2 ;e-buf ADD2 INC2 INC2
+			STA2
+			( the target object: start in s2, end in s4 )
+			.c-s2 LDZ2 .c-s3 LDZ2 ;p-target #0006
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-obj JSR2
+			.c-s1 STZ2
+			.c-s4 STZ2
+			DUP2 #0000 EQU2 ?&perr
+			.c-s2 STZ2
+			( the target id = record + 4 )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-id #0002
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			.c-e LDZ2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2
+			STA2
+			( the target port = record + 6 )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-port #0004
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			.c-e LDZ2 #0008 MUL2 ;e-buf ADD2 #0006 ADD2
+			STA2
+			.c-e LDZ2 INC2 .c-e STZ2
+			( the walk restored from the parked next )
+			.c-s3 LDZ2
+			!&s
+		&perr
+			;e-parse ;fl-fail JSR2
+
+( walk* -- ; the inits array: one { data: <raw>, target: { id,
+  port } } object each. The loop walk in s3; the spans in s2/s4. )
+@fl-parse-inits ( walk* -- )
+	&s
+		;fl-skip-ws JSR2
+		DUP2 LDA
+		DUP #5d EQU ?&xd
+		DUP #2c EQU ?&xc
+		DUP #7b EQU ?&xo
+		;e-parse ;fl-fail JSR2
+		&xd
+			POP
+			POP2
+			JMP2r
+		&xc
+			POP
+			INC2
+			!&s
+		&xo
+			POP
+			;fl-obj-span JSR2
+			.c-s3 STZ2
+			.c-s4 STZ2
+			DUP2 #0000 EQU2 ?&perr
+			.c-s2 STZ2
+			( the data: a raw token, copied verbatim )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-data #0004
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-raw JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			( the record + 0 )
+			.c-in LDZ2 #0008 MUL2 ;i-buf ADD2
+			( the cap: 64 inits, 8 bytes each )
+			DUP2 ;i-buf SUB2 #0200 LTH2 ?&iok
+				;e-initcap ;fl-fail JSR2
+			&iok
+			STA2
+			( the target object: start in s2, end in s4 )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-target #0006
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-obj JSR2
+			.c-s1 STZ2
+			.c-s4 STZ2
+			DUP2 #0000 EQU2 ?&perr
+			.c-s2 STZ2
+			( the target id = record + 2 )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-id #0002
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			.c-in LDZ2 #0008 MUL2 ;i-buf ADD2 INC2 INC2
+			STA2
+			( the target port = record + 4 )
+			.c-s2 LDZ2 .c-s4 LDZ2 ;p-port #0004
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&perr
+			;fl-intern JSR2
+			.c-in LDZ2 #0008 MUL2 ;i-buf ADD2 #0004 ADD2
+			STA2
+			.c-in LDZ2 INC2 .c-in STZ2
+			.c-s3 LDZ2
+			!&s
+		&perr
+			;e-parse ;fl-fail JSR2
+
+( start* end* tab* cnt-cell* -- ; the ports map: "alias": {
+  "process": P, "port": Q } entries, comma-separated, inside
+  braces. The walk in s1, the span in s2/s4, the tab in s3, the
+  count cell in s5. )
+@fl-parse-ports ( start* end* tab* cnt-cell* -- )
+	.c-s5 STZ2
+	.c-s3 STZ2
+	.c-s2 STZ2
+	.c-s1 STZ2
+	( the walk starts past the opening brace )
+	.c-s1 LDZ2 INC2 .c-s1 STZ2
+	&s
+		.c-s1 LDZ2
+		;fl-skip-ws JSR2
+		.c-s1 STZ2
+		.c-s1 LDZ2 LDA
+		DUP #22 EQU ?&ent
+		DUP #7d EQU ?&xd
+		;e-parse ;fl-fail JSR2
+		&xd
+			POP
+			JMP2r
+		&ent
+			POP
+			( the alias: from the walk+1 to the closing quote; h1
+			  walks to the quote, the walk parked in h3 — obj-span
+			  clobbers s1/s2, so the alias calc needs its own slot )
+			.c-s1 LDZ2 .c-h3 STZ2
+			.c-s1 LDZ2 INC2 .c-h1 STZ2
+			&al
+				.c-h1 LDZ2 LDA #22 EQU ?&ale
+				.c-h1 LDZ2 LDA #00 EQU ?&perr
+				.c-h1 LDZ2 INC2 .c-h1 STZ2
+				!&al
+			&ale
+			( the colon must follow )
+			.c-h1 LDZ2 INC2
+			;fl-skip-ws JSR2
+			LDA #3a EQU ?&c1
+				;e-parse ;fl-fail JSR2
+			&c1
+				( the entry object span: [start, end, next] — the ptr
+				  goes past the colon, the ws then skipped )
+				.c-h1 LDZ2 INC2 INC2
+				;fl-skip-ws JSR2
+				;fl-obj-span JSR2
+				( the span returns [start, end, next]; the end and the
+				  next are one — the next popped, the end parked )
+				POP2
+				.c-s4 STZ2
+				DUP2 #0000 EQU2 ?&perr
+				.c-s2 STZ2
+				( the alias — interned before the walk moves: the
+				  val = the parked walk+1, the len = h1-walk-1; the
+				  span's end and next are one )
+				.c-h3 LDZ2 INC2
+				.c-h1 LDZ2 .c-h3 LDZ2 INC2 SUB2
+				;fl-intern JSR2
+				( the record base: tab + count*8 )
+				.c-s3 LDZ2 .c-s5 LDZ2 LDA2 #0008 MUL2 ADD2
+				STA2
+				( the process = record + 2 )
+				.c-s2 LDZ2 .c-s4 LDZ2 ;p-process #0007
+				;fl-find-key JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-key-val JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-intern JSR2
+				.c-s3 LDZ2 .c-s5 LDZ2 LDA2 #0008 MUL2 ADD2 INC2 INC2
+				STA2
+				( the port = record + 4 )
+				.c-s2 LDZ2 .c-s4 LDZ2 ;p-port #0004
+				;fl-find-key JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-key-val JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-intern JSR2
+				.c-s3 LDZ2 .c-s5 LDZ2 LDA2 #0008 MUL2 ADD2 #0004 ADD2
+				STA2
+				( the count cell up )
+				.c-s5 LDZ2 LDA2 INC2 .c-s5 LDZ2 STA2
+				( the walk: the span's next = its end, parked in s4 )
+				.c-s4 LDZ2 .c-s1 STZ2
+				!&s
+		&perr
+			;e-parse ;fl-fail JSR2
+
+( -- ; parse the loaded subgraph JSON (s-buf) into the sub model:
+  the nodes into sn-buf, the edges into se-buf, the inits into
+  si-buf, the inports/outports into it-buf/ot-buf with the counts
+  c-si/c-so. Shares the parsers with the main graph — the counters
+  are reset first and the main ones snapshotted by the caller. )
+@fl-parse-sub ( -- )
+	#0000 .c-si STZ2
+	#0000 .c-so STZ2
+	( the sub records APPEND after the main graph's: the counters
+	  keep running — the caller snapshot c-n0/e0/i0 and derives
+	  the sub counts by subtraction )
+	;s-buf DUP2 ;fl-slen JSR2 ADD2 ;s-buf SWP2
+	;p-nodes #0005
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&no-n
+	;fl-key-arr JSR2
+	!&n0
+	&no-n
+		POP2
+		;e-parse ;fl-fail JSR2
+	&n0
+		DUP2 #0000 EQU2 ?&perr
+		;fl-parse-nodes JSR2
+	( the edges )
+	;s-buf DUP2 ;fl-slen JSR2 ADD2 ;s-buf SWP2
+	;p-edges #0005
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&no-e
+	;fl-key-arr JSR2
+	!&e0
+	&no-e
+		POP2
+		;e-parse ;fl-fail JSR2
+	&e0
+		DUP2 #0000 EQU2 ?&perr
+		;fl-parse-edges JSR2
+	( the inits )
+	;s-buf DUP2 ;fl-slen JSR2 ADD2 ;s-buf SWP2
+	;p-inits #0005
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&no-i
+	;fl-key-arr JSR2
+	!&i0
+	&no-i
+		POP2
+		;e-parse ;fl-fail JSR2
+	&i0
+		DUP2 #0000 EQU2 ?&perr
+		;fl-parse-inits JSR2
+	( the inports/outports: required for a subgraph — an inner node
+	  may be legitimately unconnected, but the alias maps are the
+	  expansion's whole point )
+	;s-buf DUP2 ;fl-slen JSR2 ADD2 ;s-buf SWP2
+	;p-inports #0007
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&perr
+	;fl-key-obj JSR2
+	#0000 EQU2 ?&perr
+	;it-buf ;c-si ;fl-parse-ports JSR2
+	;s-buf DUP2 ;fl-slen JSR2 ADD2 ;s-buf SWP2
+	;p-outports #0008
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&perr
+	;fl-key-obj JSR2
+	#0000 EQU2 ?&perr
+	;ot-buf ;c-so ;fl-parse-ports JSR2
+	JMP2r
+	&perr
+		;e-parse ;fl-fail JSR2
+
+( comp-ptr* -- path* | 0 ; the sub-table lookup: the NUL-terminated
+  component name against the st-buf entries' name fields )
+@fl-sub-find ( comp-ptr* -- path* | 0 )
+	#0000 .c-s1 STZ2
+	&s
+		.c-s1 LDZ2 .c-st LDZ #00 SWP LTH2 ?&try
+		#0000
+		JMP2r
+		&try
+			DUP2 .c-s1 LDZ2 #0008 MUL2 ;st-buf ADD2 LDA2 ;p-pool ADD2
+			;fl-streq JSR2
+			?&hit
+			.c-s1 LDZ2 INC2 .c-s1 STZ2
+			!&s
+		&hit
+			POP2
+			.c-s1 LDZ2 #0008 MUL2 ;st-buf ADD2 INC2 INC2
+			LDA2 ;p-pool ADD2
+			JMP2r
+
+( pooloff -- ; write the pool string's bytes, the NUL skipped )
+@fl-pool-str ( off* -- )
+	;p-pool ADD2
+	&s
+		DUP2 LDA #00 EQU ?&xd
+		DUP2 LDA ;fl-eb JSR2
+		INC2
+		!&s
+	&xd
+		POP2
+		JMP2r
+
+( byte -- ; append to o-buf, the cap checked )
+@fl-eb ( byte -- )
+	.c-o LDZ2 #2800 LTH2 ?&ok
+		POP
+		;e-out ;fl-fail JSR2
+	&ok
+		;o-buf .c-o LDZ2 ADD2 STA
+		.c-o LDZ2 INC2 .c-o STZ2
+		JMP2r
+
+( lit* -- ; copy a NUL-terminated literal into o-buf )
+@fl-elit ( lit* -- )
+	&s
+		DUP2 LDA #00 EQU ?&xd
+		DUP2 LDA ;fl-eb JSR2
+		INC2
+		!&s
+	&xd
+		POP2
+		JMP2r
+
+( path* buf* len* -- ; the File-device write, the count checked —
+  manstrip's ms-write shape )
+@fl-write ( path* buf* len* -- )
+	.c-s3 STZ2
+	.c-s2 STZ2
+	.c-s1 STZ2
+	.c-s1 LDZ2 #a8 DEO2
+	.c-s3 LDZ2 #aa DEO2
+	.c-s2 LDZ2 #ae DEO2
+	#a2 DEI2 .c-s3 LDZ2 EQU2 ?&ok
+		;e-write ;fl-fail JSR2
+	&ok
+		JMP2r
+
+( len* -- ; the loaded manifest (m-buf) scan: every components
+  entry with kind=="subgraph" appends a { name, path } record to
+  the sub-table. The entry walk in s1/s2/s3, the finds in k1/k2. )
+@fl-scan-man ( len* -- )
+	POP2
+	( the components array )
+	;m-buf DUP2 ;fl-slen JSR2 ADD2 ;m-buf SWP2
+	;p-components #000a
+	;fl-find-key JSR2
+	DUP2 #0000 EQU2 ?&nokey
+	;fl-key-arr JSR2
+	DUP2 #0000 EQU2 ?&perr
+	&s
+		;fl-skip-ws JSR2
+		DUP2 LDA
+		DUP #5d EQU ?&xd
+		DUP #2c EQU ?&xc
+		DUP #7b EQU ?&xo
+		;e-parse ;fl-fail JSR2
+		&xd
+			POP
+			POP2
+			JMP2r
+		&xc
+			POP
+			INC2
+			!&s
+		&xo
+			POP
+			;fl-obj-span JSR2
+			.c-s1 STZ2
+			.c-s3 STZ2
+			DUP2 #0000 EQU2 ?&perr
+			.c-s2 STZ2
+			( the kind: present and equal to "subgraph"? )
+			.c-s2 LDZ2 .c-s3 LDZ2 ;p-kind #0004
+			;fl-find-key JSR2
+			DUP2 #0000 EQU2 ?&notsub
+			;fl-key-val JSR2
+			DUP2 #0000 EQU2 ?&notsub
+			( the val, the vlen: equal to "subgraph" (8 bytes)? )
+			POP2
+			;p-subgraph #0008
+			;fl-mem-eq JSR2
+			?&issub
+			!&notsub
+			&issub
+				( the name )
+				.c-s2 LDZ2 .c-s3 LDZ2 ;p-name #0004
+				;fl-find-key JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-key-val JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-intern JSR2
+				.c-s4 STZ2
+				( the path )
+				.c-s2 LDZ2 .c-s3 LDZ2 ;p-path #0004
+				;fl-find-key JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-key-val JSR2
+				DUP2 #0000 EQU2 ?&perr
+				;fl-intern JSR2
+				.c-k1 STZ2
+				( the sub-table append )
+				.c-st LDZ #10 LTH ?&stok
+					;e-subcap ;fl-fail JSR2
+				&stok
+				.c-st LDZ #00 SWP #0008 MUL2 ;st-buf ADD2
+				DUP2 .c-s4 LDZ2 SWP2 STA2
+				INC2 INC2
+				.c-k1 LDZ2 SWP2 STA2
+				.c-st LDZ INC .c-st STZ
+				!&notsub
+			&notsub
+				( the walk: restored from the parked next )
+				.c-s1 LDZ2
+				!&s
+		&perr
+			;e-parse ;fl-fail JSR2
+		&nokey
+			POP2
+			;e-mkey ;fl-fail JSR2
+
+( -- ; the run: the graph in, the manifests scanned for the
+  kind=subgraph entries, the expansion, the write )
+@fl-run ( -- )
+	( the model reset )
+	#0000 .c-pt STZ2
+	#0000 .c-n STZ2
+	#0000 .c-e STZ2
+	#0000 .c-in STZ2
+	#0000 .c-it STZ2
+	#0000 .c-ot STZ2
+	#00 .c-st STZ
+	#00 .c-f STZ
+	#00 .c-x STZ
+	( the arg 0: the graph )
+	;a-buf ;g-buf #1000 ;fl-load JSR2
+	DUP2 #0000 EQU2 ?&gfail
+	POP2
+	;fl-parse-graph JSR2
+	( the arg 1: the comma-joined manifests — each segment
+	  NUL-terminated in place, then loaded and scanned )
+	;a-buf #0040 ADD2 .c-s1 STZ2
+	&ms
+		( the segment end: the walk to ',' or NUL )
+		.c-s1 LDZ2 .c-s2 STZ2
+		&w
+			.c-s2 LDZ2 LDA
+			DUP #2c EQU ?&split
+			DUP #00 EQU ?&last
+			POP
+			.c-s2 LDZ2 INC2 .c-s2 STZ2
+			!&w
+		&split
+			POP
+			#00 .c-s2 LDZ2 STA
+			.c-s2 LDZ2 INC2 .c-s5 STZ2
+			!&load
+		&last
+			POP
+			#0000 .c-s5 STZ2
+		&load
+			.c-s1 LDZ2 ;m-buf #2000 ;fl-load JSR2
+			DUP2 #0000 EQU2 ?&mfail
+			;fl-scan-man JSR2
+			( the next segment? )
+			.c-s5 LDZ2 #0000 EQU2 ?&msdone
+			.c-s5 LDZ2 .c-s1 STZ2
+			!&ms
+		&msdone
+	( the expansion )
+	;fl-expand-all JSR2
+	( the emit )
+	;fl-emit JSR2
+	( the write: the arg 2 )
+	;a-buf #0080 ADD2 ;o-buf .c-o LDZ2
+	;fl-write JSR2
+	( the clean exit )
+	#80 #0f DEO
+	&gfail
+		POP2
+		;e-graph ;fl-fail JSR2
+	&mfail
+		POP2
+		;e-man ;fl-fail JSR2
+
