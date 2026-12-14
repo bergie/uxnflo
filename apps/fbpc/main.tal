@@ -51,6 +51,7 @@
   aliased c-s2..d-top and s-i..s-type, which corrupted the token
   type byte in c-s3 every time an offset was interned )
 @b-off $2 @b-off2 $2 @b-off3 $2 @b-off4 $2 @b-off5 $2 @b-off6 $2
+@b-isrc $2
 |0080
 ( the scanner's token scratch )
 @s-i $1 @s-j $1 @s-k $1 @s-n $2 @s-num $2 @s-type $1

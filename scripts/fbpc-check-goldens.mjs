@@ -154,6 +154,20 @@ if (regen) {
       }).join(',\n'));
       lines.push('  ]');
     }
+    // the exported inports/outports, only when present (fbpc's
+    // emit-only-when-present contract) — the GraphPort shape maps
+    // 1:1 to fbpc's {"process", "port"} member
+    const portsLine = (rec, key, label, tail) => {
+      const entries = Object.entries(rec[key] ?? {});
+      if (entries.length === 0) return false;
+      lines.push(`  "${label}": {${entries.map(([alias, p]) => `"${esc(alias)}": { "process": "${esc(p.process)}", "port": "${esc(p.port)}" }`).join(', ')} }${tail ? ',' : ''}`);
+      return true;
+    };
+    const hasInp = Object.keys(g.inports ?? {}).length > 0;
+    const hasOut = Object.keys(g.outports ?? {}).length > 0;
+    if (hasInp || hasOut) lines.push(',');
+    portsLine(g, 'inports', 'inports', hasOut);
+    portsLine(g, 'outports', 'outports', false);
     lines.push('}');
     return lines.join('\n') + '\n';
   };
