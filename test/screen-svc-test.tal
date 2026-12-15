@@ -66,7 +66,8 @@
 	01
 	56 0050
 
-( the test's own zero page: above the kernel's 0x30-0x6a scratch )
-|006e @t-count $1
+( the test's own zero page: above the kernel's 0x30-0x6f scratch
+  (0x6d-0x6f = the k-scr cells) )
+|0070 @t-count $1
 
 ~src/k-ram.tal
