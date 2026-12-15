@@ -29,15 +29,17 @@
 ( byte -- ; the console delivery: allocate a kernel-owned IP, push it
   onto the boundary conn (slot 1f), wake a blocked reader. A full ring
   or a full arena drops the byte — SPEC 6: the Console ingress has no
-  input backpressure, and the v0 policy is drop-newest, untraced )
+  input backpressure; drops are recorded as 0x33 INGRESS_DROP
+  events with proc 0xfe (the kernel) and conn 0x1f )
 @k-console-push ( byte -- )
 	.k-t2 STZ
 	( the console boundary conn: slot 1f )
 	.k-p-conn LDZ2 #01f0 ADD2 .k-s1 STZ2
-	( full ring: count >= cap — drop the byte )
+	( full ring: count >= cap — drop the byte, recorded )
 	.k-s1 LDZ2 INC2 LDA
 	.k-s1 LDZ2 INC2 INC2 LDA LTH ?&push
-	JMP2r
+	( fall through to the drop path: the ring-full case )
+	!&drop
 	&push
 		( tail = ( head + count ) mod cap )
 		.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 LDA ADD
@@ -77,6 +79,11 @@
 		&wkd
 	JMP2r
 	&drop
-		( ring full or no free arena slot: drop-newest )
+		( ring full or no free arena slot: drop-newest, recorded )
+		#fe .k-cur STZ
+		#12 .k-t STZ
+		#1f .k-c STZ
+		#00 .k-t3 STZ
+		#33 ;k-trace JSR2
 	JMP2r
 

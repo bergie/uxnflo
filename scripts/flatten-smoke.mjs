@@ -29,7 +29,17 @@ const m = createMachine({ workDir: root, strict: true });
 const r = runCliRom(m, new Uint8Array(fs.readFileSync(root + "/build/flatten.rom")), [
 	"test/fx/flatten/parent.json", "test/fx/flatten/sub-manifest.json", "build/flatten-smoke-out.json",
 ]);
-const out = fs.readFileSync(root + "/build/flatten-smoke-out.json", "utf8");
+let out;
+try {
+	out = fs.readFileSync(root + "/build/flatten-smoke-out.json", "utf8");
+} catch (e) {
+	console.error("flatten smoke: FAIL: the ROM wrote no output (" + e.code + ")");
+	console.error("  file ops:", JSON.stringify(m.file?.operations ?? null));
+	if (r.stderr) console.error("  stderr:", r.stderr);
+	if (r.stdout) console.error("  stdout:", r.stdout);
+	if (r.failure) console.error("  failure:", r.failure);
+	process.exit(1);
+}
 const exp = fs.readFileSync(root + "/test/fx/flatten/out.json", "utf8");
 if (r.ok && r.exitCode === 0 && out === exp) {
 	console.log("flatten smoke: OK");
