@@ -1711,6 +1711,10 @@
 			POP
 			#00 .c-j STZ
 		&send
+		( the empty pool: nothing follows the label - a bare open
+		  quote is a drifblim literal-token error, and the hex path
+		  emits nothing anyway )
+		.d-top LDZ2 #0000 EQU2 ?&none
 		( the quoted form )
 		.c-j LDZ ?&quoted
 		( the hex form: byte tokens separated by spaces )
@@ -1731,6 +1735,10 @@
 				.c-s1 LDZ2 INC2 .c-s1 STZ2
 				!&hx
 		&hend
+			#0a ;build-ch JSR2
+			;build-flush JSR2
+			JMP2r
+		&none
 			#0a ;build-ch JSR2
 			;build-flush JSR2
 			JMP2r

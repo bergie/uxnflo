@@ -187,6 +187,18 @@ guard "$UXNCLI" build/manstrip.rom "$flat" manifests/uxnflo.json \
 [ -f "$strip" ] && [ -f "$inc" ] || fail "manstrip produced no $strip/$inc"
 echo "MANSTRIP $flat -> $strip + $inc"
 
+# the device boundaries: the graph's boundary components pull in their
+# kernel files (the opt-in includes) and arm the device vectors in the
+# ROM main. A boundary graph's main must NOT halt — it re-runs after
+# every quiescence and the host keeps streaming input (SPEC 6)
+bnd_console=0
+bnd_screen=0
+grep -q '"uxnflo/readconsole"' "$strip" && bnd_console=1
+grep -q '"uxnflo/uisvc"' "$strip" && bnd_screen=1
+bnd=0
+[ $bnd_console = 1 ] && bnd=1
+[ $bnd_screen = 1 ] && bnd=1
+
 # ---- phase 4: graphc — the graph JSON into gt tables --------------------
 gt=build/$name.tal
 worklist apps/graphc/graph.tal "$flat" "$gt" "$scratch/graphc-graph.tal"
@@ -215,6 +227,8 @@ main=build/$name-main.tal
 
 EOF
   cat "$inc"
+  [ $bnd_console = 1 ] && echo "~src/k-console.tal"
+  [ $bnd_screen = 1 ] && echo "~src/k-screen.tal"
   cat <<EOF
 
 ~$gt
@@ -230,7 +244,11 @@ EOF
 	56 0050
 
 @$name-main ( -- )
-	#80 .System/state DEO
+EOF
+  [ $bnd_console = 1 ] && echo "	;k-on-console .Console/vector DEO2"
+  [ $bnd_screen = 1 ] && echo "	;k-on-screen .Screen/vector DEO2"
+  [ $bnd = 0 ] && echo "	#80 .System/state DEO"
+  cat <<'EOF'
 	JMP2r
 
 ~src/k-ram.tal

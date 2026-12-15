@@ -26,7 +26,7 @@ ROMS := $(filter-out test/svc-probe.tal, \
 	$(wildcard test/*-test.tal) $(wildcard test/*-probe.tal) \
 	$(wildcard test/cswitch-*.tal) test/console-probe-rom.tal \
 	apps/slice1/slice1-test.tal apps/graphc/main.tal apps/fbpc/main.tal \
-	apps/manstrip.tal)
+	apps/manstrip.tal apps/flatten.tal)
 
 all: check
 
@@ -82,6 +82,7 @@ test:
 	[ "$$out" = "#" ] && echo "graph flatten smoke: OK" || { echo "graph flatten smoke: FAIL: [$$out]"; exit 1; }
 	node scripts/console-svc-test.mjs
 	node scripts/screen-svc-test.mjs
+	node scripts/console-demo-smoke.mjs
 
 # Compile a .fbp graph into a runnable ROM with the POSIX build chain
 # (the toolchain ROMs under uxncli, assembled by the vendored Drifblim;

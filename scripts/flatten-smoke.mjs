@@ -8,10 +8,22 @@ import { execSync } from "node:child_process";
 import path from "node:path";
 
 const root = path.join(path.dirname(import.meta.url).replace(/^file:\/\//, ""), "..");
+// locate a stock uxncli: UXNCLI, then PATH, then the conventional
+// local install. make check assembles build/flatten.rom, so this
+// fallback usually does not run
+let uxncli = process.env.UXNCLI;
+if (!uxncli) {
+	try {
+		uxncli = execSync("command -v uxncli", { cwd: root, shell: "/bin/sh", stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+	} catch {
+		uxncli = process.env.HOME + "/.local/bin/uxncli";
+	}
+}
+fs.mkdirSync(path.join(root, "build"), { recursive: true });
 try {
-	execSync("test -f build/flatten.rom", { cwd: root });
+	execSync(`test -f build/flatten.rom`, { cwd: root, shell: "/bin/sh" });
 } catch {
-	execSync("$(HOME)/.local/bin/uxncli toolchain/drifblim.rom apps/flatten.tal build/flatten.rom >/dev/null", { cwd: root, shell: "/bin/sh" });
+	execSync(`${uxncli} toolchain/drifblim.rom apps/flatten.tal build/flatten.rom >/dev/null`, { cwd: root, shell: "/bin/sh" });
 }
 const m = createMachine({ workDir: root, strict: true });
 const r = runCliRom(m, new Uint8Array(fs.readFileSync(root + "/build/flatten.rom")), [
