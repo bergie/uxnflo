@@ -81,8 +81,8 @@
 @b-c-sport 22 2c 20 22 "port 22 ": 20 22 00
 @b-c-tgt 20 7d 2c 20 22 "target 22 ": 20 7b 20 22 "id 22 ": 20 22 00
 @b-c-e2 22 20 7d 20 7d 00
-@b-c-r1 22 2c 20 22 "metadata 22 ": 20 7b 20 22 "ring 22 ": 20 00
-@b-c-r2 20 7d 20 7d 20 7d 00
+@b-c-r1 22 20 7d 2c 20 22 "metadata 22 ": 20 7b 20 22 "ring 22 ": 20 00
+@b-c-r2 20 7d 20 7d 00
 @b-c-dat 20 20 20 20 7b 20 22 "data 22 ": 20 00
 @b-c-dtn 2c 20 22 "target 22 ": 20 7b 20 22 "id 22 ": 20 22 00
 @b-c-e3 22 20 7d 20 7d 00
