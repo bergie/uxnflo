@@ -25,7 +25,8 @@ if (!boot.ok) {
   console.error("screen-svc: boot trap", boot.fault, boot.symbol);
   process.exit(1);
 }
-// one frame tick: the vector handler executes the ready batch
+// one frame tick: the vector handler executes the ready batch.
+// The harness keeps devices in the separate dev[] array, not RAM 0x00-0xff.
 const vec = (m.uxn.dev[0x20] << 8) | m.uxn.dev[0x21];
 const tick = m.uxn.evalVector(vec, 2_000_000);
 if (!tick.ok) {
