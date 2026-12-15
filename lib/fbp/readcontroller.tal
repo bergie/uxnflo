@@ -82,9 +82,10 @@
 		#02 EQU ?&len-ok
 		!k-freeze
 	&len-ok
-		( copy the [button, key] payload to sb+1 for the forward )
+		( copy the [button, key] payload to sb+1 for the forward: the
+		  memcpy pops its length as a short, so push #0002 )
 		.k-jt-state LDZ2 JSR2 INC2
-		#02
+		#0002
 		;k-memcpy JSR2
 		POP2 POP2
 		.k-jt-drop LDZ2 JSR2

@@ -62,8 +62,10 @@
 		#04 .k-t3 STZ
 		&len1
 		.k-t3 LDZ .k-t2 STZ
+		( append at the byte cursor: two bytes per event, so the offset
+		  is the event count times two )
 		.k-s1 LDZ2
-		;t-c2-buf
+		;t-c2-buf ;t-c2-n LDA #00 SWP DUP2 ADD2 ADD2
 		.k-t2 LDZ #00 SWP
 		;k-memcpy JSR2
 		POP2 POP2

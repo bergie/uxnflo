@@ -83,6 +83,7 @@ test:
 	node scripts/console-svc-test.mjs
 	node scripts/screen-svc-test.mjs
 	node scripts/console-demo-smoke.mjs
+	node scripts/controller-svc-test.mjs
 
 # Compile a .fbp graph into a runnable ROM with the POSIX build chain
 # (the toolchain ROMs under uxncli, assembled by the vendored Drifblim;
