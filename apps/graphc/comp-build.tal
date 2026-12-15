@@ -28,13 +28,19 @@
       +0e pool-top(2) +0f ref-dir +10 ports-flag +11 cur-comp
       +12 iip-type +13 iip-len +14 iip-off(2)
       +16 n-nodes +17 n-edges +18 n-iips +19 n-regs
-      +1a cur-label(2) +1c fmt-cur(2) +1e stream-off(2)
+      +1a cur-label(2) +1c fmt-cur(2) +1e pend-init node/port
       +20 ctx-stack $08
-      +38 resume id (0 fresh, 5 stream chunk pending, 6 stream marker
+      +28 file-boundary flag +38 in-port datatype bytes (per port)
+      +41 resume id (0 fresh, 5 stream chunk pending, 6 stream marker
         pending — the token recv parks via pk-recv-park-id at sb+0x3fa
         and never dispatches: the wake guarantees its recv succeeds)
-      +3a pending send slot +3b pending send port +3e pending len(2)
-      +40 emit-pending flag: the rendered tables await the stream )
+      +42 pending send slot +43 pending send port +44 pending len(2)
+      +46 stream offset(2)
+      +40 emit-pending flag: the rendered tables await the stream.
+      The stream cells sit ABOVE the datatype table (sb+0x38+port, up
+      to 8 ports) and the pend-init cells — the first port of this
+      port collided with both and the stream silently skipped its
+      chunks )
 
 ( registry entry, 64 bytes each: +0 name-off(2) +2 label-off(2)
   +4 in-count +5 out-count +6 in-port name-offs(8x2) +0x16 out-port
@@ -116,6 +122,7 @@
 	DUP #03 EQU ?&c3
 	DUP #06 EQU ?&c6
 	DUP #0a EQU ?&ca
+	DUP #0b EQU ?&cb
 	DUP #0e EQU ?&ce
 	POP
 	#00 !&push
@@ -167,6 +174,13 @@
 			#01 ;build-sb JSR2 #0010 ADD2 STA ( the ref dir: in )
 			#0b !&push
 		&cam
+			#0c !&push
+	&cb ( ref: id/port/metadata — the reference's target-level
+	  metadata shape: the ring object opens inside the target ref )
+		POP
+		;build-key JSR2 ;b-k-meta ;s-eq JSR2 ?&cbm
+		#00 !&push
+		&cbm
 			#0c !&push
 	&ce ( init: the target ref is always an in-ref )
 		POP
@@ -286,7 +300,7 @@
 	  marker pending — both re-enter build-stream, which retries the
 	  parked send first. The token recv parks via pk-recv-park-id and
 	  never dispatches: its wake guarantees the recv succeeds )
-	#0038 ;pk-ld JSR2
+	#0041 ;pk-ld JSR2
 	DUP #05 EQU ?&emit-resume
 	DUP #06 EQU ?&emit-resume
 	POP
@@ -1080,19 +1094,15 @@
 		;build-key JSR2 ;b-k-ring ;s-eq JSR2 ?&vring
 		JMP2r
 		&vring
-			( the value must be an integer: type 02, len 2 )
+			( the value must be an integer: type 02 )
 			.c-s3 LDZ #02 EQU ?&vr1
 			;b-e-cap ;build-fail JSR2
 			&vr1
-				( the payload: two bytes, big-endian; the sb cap cell is a
-				  BYTE — store only the low byte, or the high byte lands
-				  where the next field reads it )
-				.c-s1 LDZ2 LDA #00 SWP
-				.c-s1 LDZ2 INC2 LDA ORA ( the cap as a short )
-				( park the cap: the val first, then the addr on top )
-				.c-s1 STZ2 ( park the cap )
-				( the cap low byte as a single byte on the stack )
-				.c-s1 INC LDZ
+				( the scanner emits numbers as two binary bytes,
+				  big-endian; the sb cap cell is a BYTE 1..8 — store the
+				  short's low byte, the edge record's cap field reads
+				  it back )
+				.c-s1 LDZ2 INC2 LDA
 				;build-sb JSR2 #000a ADD2
 				STA
 				JMP2r
@@ -1456,40 +1466,40 @@
   sb+0x1e. The emit-pending flag at sb+0x40 gates the token loop )
 @build-stream ( -- )
 	( a parked send? retry it first )
-	;build-sb JSR2 #003a ADD2 LDA ?&resend
+	;build-sb JSR2 #0042 ADD2 LDA ?&resend
 	&loop
 		( stream first: bytes rendered but not yet sent )
 		;build-sb JSR2 #001c ADD2 LDA2 ( cursor )
-		;build-sb JSR2 #001e ADD2 LDA2 ( off )
+		;build-sb JSR2 #0046 ADD2 LDA2 ( off )
 		GTH2 ?&send
 		( drained: the end-of-graph marker for the writer )
 		#0000 #03 #03 .k-jt-create LDZ2 JSR2
 		DUP #ff EQU ?&afull
-		;build-sb JSR2 #003a ADD2 STA
-		#00 ;build-sb JSR2 #003b ADD2 STA ( the port )
-		#0000 ;build-sb JSR2 #003e ADD2 STA2 ( the len )
+		;build-sb JSR2 #0042 ADD2 STA
+		#00 ;build-sb JSR2 #0043 ADD2 STA ( the port )
+		#0000 ;build-sb JSR2 #0044 ADD2 STA2 ( the len )
 		( the send )
-		;build-sb JSR2 #003a ADD2 LDA
+		;build-sb JSR2 #0042 ADD2 LDA
 		#00
 		.k-jt-send LDZ2 JSR2
 		DUP ?&br-sent
 		POP
 		#03f0 ;pk-st JSR2
-		#06 #0038 ;pk-st JSR2
+		#06 #0041 ;pk-st JSR2
 		#02 POP2r JMP2r
 		&br-sent
 			POP
 			( the graph is fully delivered: clear the pending state )
-			#00 ;build-sb JSR2 #003a ADD2 STA
-			#00 ;build-sb JSR2 #0038 ADD2 STA
+			#00 ;build-sb JSR2 #0042 ADD2 STA
+			#00 ;build-sb JSR2 #0041 ADD2 STA
 			#00 ;build-sb JSR2 #0040 ADD2 STA
 			#0000 ;build-sb JSR2 #001c ADD2 STA2
-			#0000 ;build-sb JSR2 #001e ADD2 STA2
+			#0000 ;build-sb JSR2 #0046 ADD2 STA2
 			JMP2r
 	&send
 		( the chunk: the remainder clamped to 240 — the slot payload cap )
 		;build-sb JSR2 #001c ADD2 LDA2
-		;build-sb JSR2 #001e ADD2 LDA2
+		;build-sb JSR2 #0046 ADD2 LDA2
 		SUB2
 		DUP2 #00f0 GTH2 ?&capped
 		!&have
@@ -1497,29 +1507,29 @@
 			POP2 #00f0
 		&have
 			( park the len, create the slot )
-			DUP2 ;build-sb JSR2 #003e ADD2 STA2
+			DUP2 ;build-sb JSR2 #0044 ADD2 STA2
 			DUP2 #01 #03 .k-jt-create LDZ2 JSR2
 			( ff = arena full: with at most one chunk in flight this is
 			  a contract violation, not a recoverable wait )
 			DUP #ff EQU ?&afull
 			( park the slot at sb+0x3a — the send parks below )
-			;build-sb JSR2 #003a ADD2 STA
+			;build-sb JSR2 #0042 ADD2 STA
 			( the len lives at sb+0x3e now: the stack byte is dead )
 			POP
-			#00 ;build-sb JSR2 #003b ADD2 STA ( the port )
+			#00 ;build-sb JSR2 #0043 ADD2 STA ( the port )
 			( the copy: src = b-emit + off, dst = the slot payload )
-			;b-emit ;build-sb JSR2 #001e ADD2 LDA2 ADD2
-			;build-sb JSR2 #003a ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
-			;build-sb JSR2 #003e ADD2 LDA2
+			;b-emit ;build-sb JSR2 #0046 ADD2 LDA2 ADD2
+			;build-sb JSR2 #0042 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;build-sb JSR2 #0044 ADD2 LDA2
 			;k-memcpy JSR2
 			POP2 POP2
 			( NUL-terminate: reused slots carry stale bytes past the len )
 			#00
-			;build-sb JSR2 #003a ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
-			;build-sb JSR2 #003e ADD2 LDA2 ADD2
+			;build-sb JSR2 #0042 ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;build-sb JSR2 #0044 ADD2 LDA2 ADD2
 			STA
 			( the send )
-			;build-sb JSR2 #003a ADD2 LDA
+			;build-sb JSR2 #0042 ADD2 LDA
 			#00
 			.k-jt-send LDZ2 JSR2
 			DUP ?&sent
@@ -1527,23 +1537,23 @@
 			  one byte each; pop the flag only and park the conn )
 			POP
 			#03f0 ;pk-st JSR2
-			#05 #0038 ;pk-st JSR2
+			#05 #0041 ;pk-st JSR2
 			#02 POP2r JMP2r
 			&sent
 				POP
 				( advance the offset, clear the pending slot )
-				;build-sb JSR2 #001e ADD2 LDA2
-				;build-sb JSR2 #003e ADD2 LDA2
+				;build-sb JSR2 #0046 ADD2 LDA2
+				;build-sb JSR2 #0044 ADD2 LDA2
 				ADD2
-				;build-sb JSR2 #001e ADD2 STA2
-				#00 ;build-sb JSR2 #003a ADD2 STA
+				;build-sb JSR2 #0046 ADD2 STA2
+				#00 ;build-sb JSR2 #0042 ADD2 STA
 				!&loop
 	&afull
 		POP
 		!k-freeze
 	&resend
 		( the parked send: slot at +0x3a, port at +0x3b )
-		;build-sb JSR2 #003a ADD2 LDA
+		;build-sb JSR2 #0042 ADD2 LDA
 		;build-sb JSR2 #003b ADD2 LDA
 		.k-jt-send LDZ2 JSR2
 		DUP ?&resend-ok
@@ -1554,21 +1564,21 @@
 		&resend-ok
 			POP
 			( advance: the pending len at sb+0x3e )
-			;build-sb JSR2 #001e ADD2 LDA2
-			;build-sb JSR2 #003e ADD2 LDA2
+			;build-sb JSR2 #0046 ADD2 LDA2
+			;build-sb JSR2 #0044 ADD2 LDA2
 			ADD2
-			;build-sb JSR2 #001e ADD2 STA2
-			#00 ;build-sb JSR2 #003a ADD2 STA
+			;build-sb JSR2 #0046 ADD2 STA2
+			#00 ;build-sb JSR2 #0042 ADD2 STA
 			( id 5: more chunks to stream; id 6: the stream is done )
-			;build-sb JSR2 #0038 ADD2 LDA
+			;build-sb JSR2 #0041 ADD2 LDA
 			#06 EQU ?&resend-done
 			!&loop
 			&resend-done
-				#00 ;build-sb JSR2 #003a ADD2 STA
-				#00 ;build-sb JSR2 #0038 ADD2 STA
+				#00 ;build-sb JSR2 #0042 ADD2 STA
+				#00 ;build-sb JSR2 #0041 ADD2 STA
 				#00 ;build-sb JSR2 #0040 ADD2 STA
 				#0000 ;build-sb JSR2 #001c ADD2 STA2
-				#0000 ;build-sb JSR2 #001e ADD2 STA2
+				#0000 ;build-sb JSR2 #0046 ADD2 STA2
 				JMP2r
 
 ( off* -- ; append a pool string's bytes to the fmt buffer )
