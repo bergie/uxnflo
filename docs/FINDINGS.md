@@ -2444,3 +2444,7 @@ Draw-ops accounting confirms the vocabulary end-to-end: 1 (CLR fill) + 1 (SPR) +
 ## Session 29 continued — the stock success-port quirk resolved by re-verification
 
 The deferred ms-load/ms-write robustness item closes WITHOUT a code change: a fresh probe on the local stock uxncli (built from the current sources) shows `File/success DEI2` returns the byte count for reads — the 2026-11-28 build's success-stays-zero behavior is gone. The manstrip's success-port reads are therefore correct on current stock; the FINDINGS note stands as historical. The SPEC §6 verify item can be updated when the stock build provenance is next pinned. The wd6 steps-1-4 update is staged at tmp/wd6-steps-done.md; the rngit node is unreachable right now, retry when it announces.
+
+## Session 29 continued — the subgraph dummy-fragment workaround removed
+
+The library manifest's subgraph entry carried a dummy `#arith` fragment (a graphc path#fragment workaround from before the strip manifests existed). The strip manifests contain only leaves, so graphc never sees subgraph entries; the flattener's fl-load NUL-terminates at `#` regardless. The dummy is removed: the manifest is now honest (`"path":"components/arith.fbp","kind":"subgraph"`), and the build-graph's subgraph phase strips `#...` itself (`${p%%#*}`) as it always did. All smokes re-run green: flatten, arith (fbpc-e2e values + stock), console-demo, plus the full make test/check/lint pass.
