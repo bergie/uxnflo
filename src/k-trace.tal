@@ -12,9 +12,10 @@
   (0x01 DATA 0x02 BEGIN_BRACKET 0x03 END_BRACKET, pill/invalid ->
   0x30, uxnflo-specific). Other bases pass through:
   0x0d/0x0e ACTIVATION_BEGIN/END, 0x31 send-block 0x32 recv-block
-  (uxnflo-specific), 0x06 LIFECYCLE, 0x7f freeze (always recorded).
-  The config mask byte gates classes: bit0 sends, bit1 activations,
-  bit2 blocks, bit3 lifecycle; 0 means all.
+  (uxnflo-specific), 0x33 ingress-drop (the console boundary's
+  drop-newest, uxnflo-specific), 0x06 LIFECYCLE, 0x7f freeze (always
+  recorded). The config mask byte gates classes: bit0 sends, bit1
+  activations, bit2 blocks, bit3 lifecycle, bit4 drops; 0 means all.
   Record: tick* event^ proc^ port^ conn^ slot^ len^ pad — 8 bytes,
   768 records, drop-oldest-when-full (ring order is time order). )
 @k-trace ( base^ -- )
@@ -30,12 +31,14 @@
 	DUP #0e EQU ?&b-act
 	DUP #31 EQU ?&b-blk
 	DUP #32 EQU ?&b-blk
+	DUP #33 EQU ?&b-drop
 	DUP #06 EQU ?&b-life
 	POP
 	JMP2r
 	&b-send #01 !&gate
 	&b-act #02 !&gate
 	&b-blk #04 !&gate
+	&b-drop #10 !&gate
 	&b-life #08
 	&gate
 	( [base, bit] — mask 0 means record everything )
