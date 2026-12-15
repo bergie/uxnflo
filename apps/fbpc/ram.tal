@@ -7,12 +7,13 @@
   region starts at or above |5800; reservations only, no data. The
   trace ring must stay below |ffff: with tr-mask enabled the kernel
   writes wrap 16-bit addresses, and an overflowing ring corrupts the
-  zero page and the loaded ROM image (session 9). The JSON output
-  buffer c-wbuf is $1000 for the same reason.
+  zero page and the loaded ROM image (session 9). The ring sits at
+  |dd00 so its $1800 span ends at |f500, well clear of the wrap.
 
   c-buf holds the .fbp source (cap 0x0fff bytes in comp-scan);
   n-pool holds interned names, components, ports and init data;
-  c-wbuf holds the JSON document under construction. )
+  b-json holds the rendered JSON document (comp-build renders it in
+  segments and streams it to the writer in slot-sized chunks). )
 
 |5800
 @k-pcbs $1840
@@ -51,15 +52,15 @@
 @g-anon $40
 
 |bc60
-@b-line $100
-
-|bd60
 @b-scratch $80
 
-|bde0
+|bce0
 @f-err-line $1
 @f-err-msg $2
 @f-err-path $2
 
-|c000
+|bd00
+@b-json $2000
+
+|dd00
 @k-trace-ring $1800

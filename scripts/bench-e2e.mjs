@@ -14,6 +14,7 @@
 // Usage: node scripts/bench-e2e.mjs
 import { assemble } from '../vendor/pi-uxn/src/assembler.js';
 import { createMachine } from '../vendor/pi-uxn/src/devices.js';
+import { runCliRom } from '../vendor/pi-uxn/src/clitool.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,6 +26,8 @@ fs.mkdirSync(path.join(root, 'tmp/fbpc-bench'), { recursive: true });
 // step checks verify existence, so the outputs must start absent
 fs.rmSync(path.join(root, 'build/fbpc/bench.json'), { force: true });
 fs.rmSync(path.join(root, 'build/fbpc/bench.tal'), { force: true });
+fs.rmSync(path.join(root, 'build/fbpc/bench-strip.json'), { force: true });
+fs.rmSync(path.join(root, 'build/fbpc/bench-includes.tal'), { force: true });
 
 let fail = 0;
 const step = (name, ok, extra) => {
@@ -32,16 +35,31 @@ const step = (name, ok, extra) => {
   if (!ok) fail = 1;
 };
 
-// one-pair worklist variants of a tool's own graph block
-const variant = (tool, mainRel, graphRel, inPath, outPath) => {
+// one-pair worklist variants of a tool's own graph block; the optional
+// manifest path retargets graphc's hardcoded @scan-m1/@scan-m2 strings
+// (comp-scan.tal — inlined over its include line, same as fbpc-e2e)
+const variant = (tool, mainRel, graphRel, inPath, outPath, manifest) => {
   const main = fs.readFileSync(path.join(root, mainRel), 'utf8');
   const graph = fs.readFileSync(path.join(root, graphRel), 'utf8');
   const wl = `${inPath}, ${outPath}`;
-  const patched = graph
+  let patched = graph
     .replace(/@gt-iips [\s\S]*?(?=@gt-names)/, `@gt-iips 01\n\t00 00 01 03 ${wl.length.toString(16).padStart(2, '0')} 0000\n`)
     .replace(/@gt-data .+$/m, `@gt-data "${inPath}, "${outPath}`);
+  let mainPatched = main.replace(`~${graphRel}`, patched);
+  if (mainPatched === main) throw new Error(`${tool}: the ${graphRel} inline patch did not apply`);
+  if (manifest) {
+    const scanRel = 'apps/graphc/comp-scan.tal';
+    const scan = fs.readFileSync(path.join(root, scanRel), 'utf8');
+    const scanPatched = scan
+      .replace(/@scan-m1 "[^"]* 00/, `@scan-m1 "${manifest} 00`)
+      .replace(/@scan-m2 "[^"]* 00/, `@scan-m2 "${manifest} 00`);
+    if (scanPatched === scan) throw new Error(`${tool}: the ${scanRel} scan-m1/m2 patch did not apply`);
+    const withScan = mainPatched.replace(`~${scanRel}`, scanPatched);
+    if (withScan === mainPatched) throw new Error(`${tool}: the ${scanRel} inline patch did not apply`);
+    mainPatched = withScan;
+  }
   const tal = path.join(root, `tmp/fbpc-bench/${tool}.tal`);
-  fs.writeFileSync(tal, main.replace(`~${graphRel}`, patched));
+  fs.writeFileSync(tal, mainPatched);
   return tal;
 };
 
@@ -67,10 +85,28 @@ const runRom = async (tal, workDir, maxCycles) => {
   if (fail) process.exit(1);
 }
 
+// ---- phase 1.5: manstrip — the per-graph manifest + the include list
+{
+  const stripPath = path.join(root, 'build/fbpc/bench-strip.json');
+  const incPath = path.join(root, 'build/fbpc/bench-includes.tal');
+  const a = await assemble('apps/manstrip.tal', { engine: 'js' });
+  if (!a.ok) { for (const e of a.errors) console.error(`${e.file}:${e.line}: ${e.message}`); process.exit(1); }
+  const m = createMachine({ workDir: root, strict: true });
+  const r = runCliRom(m, new Uint8Array(fs.readFileSync(a.romPath)), [
+    'build/fbpc/bench.json',
+    'manifests/uxnflo.json,manifests/uxnflo-test.json',
+    path.relative(root, stripPath),
+    path.relative(root, incPath),
+  ]);
+  step('manstrip', r.ok && r.exitCode === 0 && fs.existsSync(stripPath) && fs.existsSync(incPath),
+    `cycles=${r.cycles}${r.exitCode !== 0 ? ' exit=' + r.exitCode : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);
+  if (fail) process.exit(1);
+}
+
 // ---- phase 2: graphc compiles the JSON into gt tables ----------------
 {
   const tal = variant('graphc-bench', 'apps/graphc/main.tal', 'apps/graphc/graph.tal',
-    'build/fbpc/bench.json', 'build/fbpc/bench.tal');
+    'build/fbpc/bench.json', 'build/fbpc/bench.tal', 'build/fbpc/bench-strip.json');
   const r = await runRom(tal, root, 20000000);
   step('graphc', r.res?.ok && fs.existsSync(path.join(root, 'build/fbpc/bench.tal')),
     `wall=${r.wallMs}ms cycles=${r.res?.cycleCount ?? '-'}${r.res?.fault ? ' fault=' + r.res.fault : ''}${r.stderr ? ' stderr=' + r.stderr.slice(0, 60) : ''}`);

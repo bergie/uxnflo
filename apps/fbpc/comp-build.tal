@@ -30,7 +30,15 @@
       +1a n-nodes(2) +1c n-edges(2) +1e n-inits(2) +20 cur-kind
       +21 c-left(2) +23 c-node(2) +25 c-right(2) +27 c-dtype
       +28 c-dval(2) +2c pool-top(2) +2e anon-n +2f expect-ring
-      +30 elem-toks +31 exp0..+34 exp3 +35 expn )
+      +30 elem-toks +31 exp0..+34 exp3 +35 expn
+      +36 nodes emit idx +37 edges emit idx +39 inits emit idx
+      +38 resume id (0 fresh, 5 stream chunk pending, 6 stream close
+        pending — the token recv parks via pk-recv-park-id at sb+0x3fa
+        and never dispatches: the wake guarantees its recv succeeds)
+      +3a pending send slot +3b pending send port +3e pending len
+      +3c emit phase (1 nodes 2 edges 3 inits 4 exports 5 end)
+      +3d walk-done +3f exports sub-phase (0 inports 1 outports)
+      +40 render cursor(2) +42 stream offset(2) )
 
 @b-e-nodes "too-many-nodes 00
 @b-e-edges "too-many-edges 00
@@ -43,6 +51,7 @@
 @b-e-dang "dangling-iip 00
 @b-e-form "unexpected-token 00
 @b-e-big "init-too-large 00
+@b-e-emit "emit-buffer-full 00
 
 @b-k-in "IN 00
 @b-k-out "OUT 00
@@ -85,8 +94,14 @@
 
 ( -- ; the component loop )
 @comp-build ( -- )
-	( resume: sb+0x38 id 1 = the token recv (the parser state is in the sb) )
-	#0038 ;pk-ld JSR2 #01 EQU ?&resume
+	( resume dispatch on sb+0x38: 5 stream chunk pending, 6 stream
+	  close pending — both re-enter build-stream, which retries the
+	  parked send first. The token recv parks via pk-recv-park-id and
+	  never dispatches: its wake guarantees the recv succeeds )
+	#0038 ;pk-ld JSR2
+	DUP #05 EQU ?&emit-resume
+	DUP #06 EQU ?&emit-resume
+	POP
 	&loop
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
@@ -100,8 +115,6 @@
 	&park
 			POP ( the flag=0: the conn follows )
 	#01 ;pk-recv-park-id JSR2
-	&resume
-		!&loop
 	&eos
 		POP ( the flag=2: the token stream closed; close our JSON stream
 		  (the poison pill for the writer) and return )
@@ -124,6 +137,17 @@
 		.c-j STZ
 		.c-i LDZ .k-jt-drop LDZ2 JSR2
 		.c-j LDZ ;build-close JSR2
+		( build-close returns the emit-pending flag: the file close
+		  brackets the graph — render and stream it at entry depth so
+		  the stream's parks unwind straight to the scheduler )
+		?&emit-go
+		!&loop
+	&emit-go
+		;build-stream JSR2
+		!&loop
+	&emit-resume
+		POP
+		;build-stream JSR2
 		!&loop
 	&data
 		POP ( the kind=1 )
@@ -484,10 +508,12 @@
 	&dir
 		POP
 		#00 ;build-sb JSR2 #0004 ADD2 STA
+		#00
 		JMP2r
 	&elem
 		POP
 		;build-elem-close JSR2
+		#00
 		JMP2r
 	&iip
 		POP
@@ -507,6 +533,7 @@
 			STA2
 			#02 ;build-sb JSR2 #0004 ADD2 STA
 			#02 ;build-sb JSR2 #0020 ADD2 STA
+			#00
 			JMP2r
 	&conn
 		POP
@@ -522,11 +549,24 @@
 			;build-derive-dest JSR2
 			#00 ;build-sb JSR2 #0004 ADD2 STA
 			#00 ;build-sb JSR2 #0020 ADD2 STA
+			#00
 			JMP2r
 	&file
 		;build-sb JSR2 #0004 ADD2 LDA ?&bad
 		;build-validate JSR2
-		;build-emit JSR2
+		( seed the emit state: phase 1 = nodes, fresh indices and
+		  cursors; the render and stream run after this returns — at
+		  entry depth, so the stream's parks unwind to the scheduler )
+		#01 ;build-sb JSR2 #003c ADD2 STA
+		#00 ;build-sb JSR2 #0036 ADD2 STA
+		#00 ;build-sb JSR2 #0037 ADD2 STA
+		#00 ;build-sb JSR2 #0039 ADD2 STA
+		#00 ;build-sb JSR2 #003a ADD2 STA
+		#00 ;build-sb JSR2 #003d ADD2 STA
+		#00 ;build-sb JSR2 #003f ADD2 STA
+		#0000 ;build-sb JSR2 #0040 ADD2 STA2
+		#0000 ;build-sb JSR2 #0042 ADD2 STA2
+		#01
 		JMP2r
 	&bad
 		;b-e-form ;build-fail JSR2
@@ -1352,19 +1392,58 @@
 	#0a #19 DEO
 	!k-freeze
 
-@build-emit ( -- )
-	;b-c-l1 ;b-lit JSR2
-	( nodes — the emit index lives in the build's own sb: the shared
-	  c-i is clobbered by other processes during blocking chunk sends )
-	;build-sb JSR2 #001a ADD2 LDA2 #0000 EQU2 ?&no-emp
-	;b-c-no ;b-lit JSR2
-	#00 ;build-sb JSR2 #0036 ADD2 STA
+( -- done^ ; render the JSON document into b-json up to the segment
+  boundary. Returns 1 when the walk is complete, 0 when the segment
+  buffer reached the boundary — the phase steps and the section
+  indices live in the build's sb and survive the stream parks. The
+  render never parks: it is pure computation over the graph pools.
+  Phase steps (sb+0x3c): each header and record loop is its own
+  resumable step, so a park-resume re-enters exactly where the walk
+  stopped and no header ever renders twice )
+@build-render ( -- done^ )
+	&dispatch
+		;build-sb JSR2 #003c ADD2 LDA
+		DUP #01 EQU ?&nodes-h
+		DUP #02 EQU ?&nodes
+		DUP #03 EQU ?&edges-h
+		DUP #04 EQU ?&edges
+		DUP #05 EQU ?&inits-h
+		DUP #06 EQU ?&inits
+		DUP #07 EQU ?&exps
+		POP
+		( phase 8: the document's closing brace — the walk is done )
+		;b-c-end ;b-lit JSR2
+		#01
+		JMP2r
+	&nodes-h
+		( the segment boundary: yield before this step )
+		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&nodes-h1
+		#00
+		JMP2r
+		&nodes-h1
+		( the document's opening brace renders exactly once: phase 1
+		  never re-enters after the loop advances the phase )
+		;b-c-l1 ;b-lit JSR2
+		;build-sb JSR2 #001a ADD2 LDA2 #0000 EQU2 ?&no-emp
+		;b-c-no ;b-lit JSR2
+		#02 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	&no-emp
+		;b-c-noe ;b-lit JSR2
+		#03 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	&nodes
 	&nloop
 		;build-sb JSR2 #0036 ADD2 LDA #00 SWP ( idx* )
 		;build-sb JSR2 #001a ADD2 LDA2 ( n* )
 		LTH2 ?&n1
 		!&nend
 		&n1
+			( the segment boundary: yield before this record )
+			;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&nrec
+			#00
+			JMP2r
+			&nrec
 			;build-sb JSR2 #0036 ADD2 LDA ?&nsep
 			!&nbody
 			&nsep
@@ -1385,20 +1464,36 @@
 	&nend
 		#0a ;b-put JSR2
 		;b-c-clc ;b-lit JSR2
-		!&nodes-d
-	&no-emp
-		;b-c-noe ;b-lit JSR2
-	&nodes-d
-	( edges — sb index, same clobber discipline )
-	;build-sb JSR2 #001c ADD2 LDA2 #0000 EQU2 ?&ed-emp
-	;b-c-ed ;b-lit JSR2
-	#00 ;build-sb JSR2 #0037 ADD2 STA
+		( the section is complete: the next step renders in this
+		  activation unless the segment boundary stops it first )
+		#03 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	( the edges section )
+	&edges-h
+		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&edges-h1
+		#00
+		JMP2r
+		&edges-h1
+		;build-sb JSR2 #001c ADD2 LDA2 #0000 EQU2 ?&ed-emp
+		;b-c-ed ;b-lit JSR2
+		#04 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	&ed-emp
+		;b-c-ede ;b-lit JSR2
+		#05 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	&edges
 	&eloop
 		;build-sb JSR2 #0037 ADD2 LDA #00 SWP ( idx* )
 		;build-sb JSR2 #001c ADD2 LDA2 ( n* )
 		LTH2 ?&e1
 		!&eend
 		&e1
+			( the segment boundary: yield before this record )
+			;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&erec
+			#00
+			JMP2r
+			&erec
 			;build-sb JSR2 #0037 ADD2 LDA ?&esep
 			!&ebody
 			&esep
@@ -1437,26 +1532,40 @@
 	&eend
 		#0a ;b-put JSR2
 		;b-c-clc ;b-lit JSR2
-		!&edges-d
-	&ed-emp
-		;b-c-ede ;b-lit JSR2
-	&edges-d
-	( inits — the final group; sb index )
-	;build-sb JSR2 #001e ADD2 LDA2 #0000 EQU2 ?&in-emp
-	;b-c-in ;b-lit JSR2
-	#00 ;build-sb JSR2 #0038 ADD2 STA
+		#05 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	( the inits section )
+	&inits-h
+		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&inits-h1
+		#00
+		JMP2r
+		&inits-h1
+		;build-sb JSR2 #001e ADD2 LDA2 #0000 EQU2 ?&in-emp
+		;b-c-in ;b-lit JSR2
+		#06 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	&in-emp
+		;b-c-ine ;b-lit JSR2
+		#07 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
+	&inits
 	&iloop
-		;build-sb JSR2 #0038 ADD2 LDA #00 SWP ( idx* )
+		;build-sb JSR2 #0039 ADD2 LDA #00 SWP ( idx* )
 		;build-sb JSR2 #001e ADD2 LDA2 ( n* )
 		LTH2 ?&i1
 		!&iend
 		&i1
-			;build-sb JSR2 #0038 ADD2 LDA ?&isep
+			( the segment boundary: yield before this record )
+			;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&irec
+			#00
+			JMP2r
+			&irec
+			;build-sb JSR2 #0039 ADD2 LDA ?&isep
 			!&ibody
 			&isep
 				;b-c-sep ;b-lit JSR2
 			&ibody
-				;build-sb JSR2 #0038 ADD2 LDA #00 SWP #0008 MUL2 ;g-inits ADD2
+				;build-sb JSR2 #0039 ADD2 LDA #00 SWP #0008 MUL2 ;g-inits ADD2
 				.b-off4 STZ2
 				;b-c-dat ;b-lit JSR2
 				( the value: a string in quotes or a number )
@@ -1475,84 +1584,100 @@
 				;b-c-sport ;b-lit JSR2
 				.b-off4 LDZ2 #0006 ADD2 LDA2 ;b-str JSR2
 				;b-c-e3 ;b-lit JSR2
-				;build-sb JSR2 #0038 ADD2 LDA INC
-				;build-sb JSR2 #0038 ADD2
+				;build-sb JSR2 #0039 ADD2 LDA INC
+				;build-sb JSR2 #0039 ADD2
 				STA
 				!&iloop
 	&iend
 		#0a ;b-put JSR2
 		;b-c-clf ;b-lit JSR2
-		!&inits-d
-	&in-emp
-		;b-c-ine ;b-lit JSR2
-	&inits-d
+		#07 ;build-sb JSR2 #003c ADD2 STA
+		!&dispatch
 	( the exports: the inports/outports objects, only when present;
 	  the record index at sb+005d, the emitted-member flag at +5c,
-	  build-exp-one's dot counter at +5e )
-	;build-sb JSR2 #007e ADD2 LDA #00 EQU ?&noexp
-	#2c ;b-put JSR2 #0a ;b-put JSR2
-	;b-c-inp ;b-lit JSR2
-	#00 ;build-sb JSR2 #005c ADD2 STA
-	#00 ;build-sb JSR2 #005d ADD2 STA
-	&exp-i
-		;build-sb JSR2 #005d ADD2 LDA ;build-sb JSR2 #007e ADD2 LDA LTH ?&exp-i1
-		!&exp-i2
-		&exp-i1
-			( the kind at record+4 )
-			;build-sb JSR2 #005d ADD2 LDA
-			;build-exp-rec JSR2 #0004 ADD2 LDA
-			#01 NEQ ?&exp-is
-			( the member separator when this isn't the first )
-			;build-sb JSR2 #005c ADD2 LDA ?&exp-ic
-			!&exp-ib
-			&exp-ic
-				#2c ;b-put JSR2
-			&exp-ib
-			;build-exp-one JSR2
-			#01 ;build-sb JSR2 #005c ADD2 STA
-			&exp-is
-			;build-sb JSR2 #005d ADD2 LDA INC
-			;build-sb JSR2 #005d ADD2 STA
-			!&exp-i
-		&exp-i2
-		;b-c-obr ;b-lit JSR2
+	  build-exp-one's dot counter at +5e. The sub-phase at sb+0x3f
+	  (0 inports, 1 outports) keeps the pass headers one-shot across
+	  park-resumes: a mid-pass yield re-enters the loop at its own
+	  sb index, never before its header )
+	&exps
+		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&exps1
+		#00
+		JMP2r
+		&exps1
+		;build-sb JSR2 #007e ADD2 LDA #00 EQU ?&exp-done
+		;build-sb JSR2 #003f ADD2 LDA ?&exp-out
+		( sub-phase 0: the inports header renders exactly once )
 		#2c ;b-put JSR2 #0a ;b-put JSR2
-		;b-c-outp ;b-lit JSR2
+		;b-c-inp ;b-lit JSR2
 		#00 ;build-sb JSR2 #005c ADD2 STA
 		#00 ;build-sb JSR2 #005d ADD2 STA
-	&exp-o
-		;build-sb JSR2 #005d ADD2 LDA ;build-sb JSR2 #007e ADD2 LDA LTH ?&exp-o1
-		!&exp-o2
-		&exp-o1
-			( the kind at record+4 )
-			;build-sb JSR2 #005d ADD2 LDA
-			;build-exp-rec JSR2 #0004 ADD2 LDA
-			#02 NEQ ?&exp-os
-			( the member separator when this isn't the first )
-			;build-sb JSR2 #005c ADD2 LDA ?&exp-oc
-			!&exp-ob
-			&exp-oc
-				#2c ;b-put JSR2
-			&exp-ob
-			;build-exp-one JSR2
-			#01 ;build-sb JSR2 #005c ADD2 STA
-			&exp-os
-			;build-sb JSR2 #005d ADD2 LDA INC
-			;build-sb JSR2 #005d ADD2 STA
-			!&exp-o
-		&exp-o2
-		;b-c-obr ;b-lit JSR2
-		#0a ;b-put JSR2
-	&noexp
-	;b-c-end ;b-lit JSR2
-	;b-flush JSR2
-	( the text stream close bracket on port 0: build.0 carries the
-	  JSON out to the writer, matching the edge table )
-	;c-payload #00
-	#03 #03
-	#00
-	;ip-emit JSR2
-	JMP2r
+		#01 ;build-sb JSR2 #003f ADD2 STA
+		&exp-i
+			( the segment boundary: yield before this record )
+			;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&exp-i1
+			#00
+			JMP2r
+			&exp-i1
+			;build-sb JSR2 #005d ADD2 LDA ;build-sb JSR2 #007e ADD2 LDA LTH ?&exp-i2
+			!&exp-i3
+			&exp-i2
+				( the kind at record+4 )
+				;build-sb JSR2 #005d ADD2 LDA
+				;build-exp-rec JSR2 #0004 ADD2 LDA
+				#01 NEQ ?&exp-is
+				( the member separator when this isn't the first )
+				;build-sb JSR2 #005c ADD2 LDA ?&exp-ic
+				!&exp-ib
+				&exp-ic
+					#2c ;b-put JSR2
+				&exp-ib
+				;build-exp-one JSR2
+				#01 ;build-sb JSR2 #005c ADD2 STA
+				&exp-is
+				;build-sb JSR2 #005d ADD2 LDA INC
+				;build-sb JSR2 #005d ADD2 STA
+				!&exp-i
+			&exp-i3
+			( the inports pass is complete: the outports header —
+			  one-shot, rendered here before the sub-phase flips )
+			;b-c-obr ;b-lit JSR2
+			#2c ;b-put JSR2 #0a ;b-put JSR2
+			;b-c-outp ;b-lit JSR2
+			#00 ;build-sb JSR2 #005c ADD2 STA
+			#00 ;build-sb JSR2 #005d ADD2 STA
+			#02 ;build-sb JSR2 #003f ADD2 STA
+		&exp-out
+		&exp-o
+			( the segment boundary: yield before this record )
+			;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&exp-o1
+			#00
+			JMP2r
+			&exp-o1
+			;build-sb JSR2 #005d ADD2 LDA ;build-sb JSR2 #007e ADD2 LDA LTH ?&exp-o2
+			!&exp-o3
+			&exp-o2
+				( the kind at record+4 )
+				;build-sb JSR2 #005d ADD2 LDA
+				;build-exp-rec JSR2 #0004 ADD2 LDA
+				#02 NEQ ?&exp-os
+				( the member separator when this isn't the first )
+				;build-sb JSR2 #005c ADD2 LDA ?&exp-oc
+				!&exp-ob
+				&exp-oc
+					#2c ;b-put JSR2
+				&exp-ob
+				;build-exp-one JSR2
+				#01 ;build-sb JSR2 #005c ADD2 STA
+				&exp-os
+				;build-sb JSR2 #005d ADD2 LDA INC
+				;build-sb JSR2 #005d ADD2 STA
+				!&exp-o
+			&exp-o3
+			;b-c-obr ;b-lit JSR2
+			#0a ;b-put JSR2
+		&exp-done
+			#08 ;build-sb JSR2 #003c ADD2 STA
+			!&dispatch
 
 ( msg* -- ; append literal bytes to the chunk buffer )
 @b-lit ( msg* -- )
@@ -1638,34 +1763,155 @@
 	POP2
 	JMP2r
 
-( c^ -- ; append one byte, flushing at the chunk cap. The chunk
-  cursor parks in the build's own sb (+0x40): the emit walks multiple
-  flushes across activations, and the shared zero-page cursor would
-  resume with another process's garbage )
+( c^ -- ; append one byte to the render buffer at the sb cursor.
+  The render never parks, so a zero-page cursor would do — the sb
+  keeps it anyway (+0x40, a short: the buffer is $2000) so a
+  park-resumed stream loop can inspect the drained length )
 @b-put ( c^ -- )
-	;build-sb JSR2 #0040 ADD2 LDA #f0 LTH ?&go
-	;b-flush JSR2
+	( the hard cap: the segment boundary checks run at record
+	  boundaries; this guard catches anything that slips past them )
+	;build-sb JSR2 #0040 ADD2 LDA2 #1e00 LTH2 ?&go
+	;b-e-emit ;build-fail JSR2
 	&go
-	;b-line
-	;build-sb JSR2 #0040 ADD2 LDA #00 SWP ADD2
-	STA
-	;build-sb JSR2 #0040 ADD2 LDA INC
-	;build-sb JSR2 #0040 ADD2
-	STA
-	JMP2r
-
-( -- ; emit the pending chunk on port 1 )
-@b-flush ( -- )
-	;build-sb JSR2 #0040 ADD2 LDA ?&have
-	JMP2r
-	&have
-		;b-line ( src )
-		;build-sb JSR2 #0040 ADD2 LDA ( len )
-		#01 #03 ( kind: data, type: string )
-		#00 ( the port )
-		;ip-emit JSR2
-		#00 ;build-sb JSR2 #0040 ADD2 STA
+		;build-sb JSR2 #0040 ADD2 LDA2 ;b-json ADD2 STA
+		;build-sb JSR2 #0040 ADD2 LDA2 INC2
+		;build-sb JSR2 #0040 ADD2
+		STA2
 		JMP2r
+
+( -- ; render the JSON and stream it to the writer in slot-sized
+  chunks, parking on a full ring. Entry-level: every park unwinds
+  straight to the scheduler (park code 2, wait conn at sb+0x3f0,
+  resume id 5 chunk / 6 close at sb+0x38). Re-entrant: all state
+  lives in the build's sb — the pending send's slot at +0x3a, its
+  port at +0x3b, its length at +0x3e )
+@build-stream ( -- )
+	( a parked send? retry it first )
+	;build-sb JSR2 #003a ADD2 LDA ?&resend
+	&loop
+		( stream first: bytes rendered but not yet sent )
+		;build-sb JSR2 #0040 ADD2 LDA2 ( cursor )
+		;build-sb JSR2 #0042 ADD2 LDA2 ( off )
+		GTH2 ?&send
+		( the buffer is drained: render more unless the walk is done )
+		;build-sb JSR2 #003d ADD2 LDA ?&finish
+		;build-render JSR2
+		?&set-done
+		!&loop
+	&set-done
+		#01 ;build-sb JSR2 #003d ADD2 STA
+		!&loop
+	&send
+		( the chunk: the remainder clamped to 240 — the slot payload cap )
+		;build-sb JSR2 #0040 ADD2 LDA2
+		;build-sb JSR2 #0042 ADD2 LDA2
+		SUB2
+		DUP2 #00f0 GTH2 ?&capped
+		!&have
+		&capped
+			POP2 #00f0
+		&have
+			( park the len, create the slot )
+			DUP2 ;build-sb JSR2 #003e ADD2 STA2
+			DUP2 #01 #03 .k-jt-create LDZ2 JSR2
+			( ff = arena full: with at most one chunk in flight this is
+			  a contract violation, not a recoverable wait )
+			DUP #ff EQU ?&afull
+			( park the slot at sb+0x3a — the send parks below )
+			;build-sb JSR2 #003a ADD2 STA
+			( the len lives at sb+0x3e now: the stack byte is dead )
+			POP
+			#00 ;build-sb JSR2 #003b ADD2 STA ( the port )
+			( the copy: src = b-json + off, dst = the slot payload )
+			;b-json ;build-sb JSR2 #0042 ADD2 LDA2 ADD2
+			;build-sb JSR2 #003a ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;build-sb JSR2 #003e ADD2 LDA2
+			;k-memcpy JSR2
+			POP2 POP2
+			( NUL-terminate: reused slots carry stale bytes past the len )
+			#00
+			;build-sb JSR2 #003a ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;build-sb JSR2 #003e ADD2 LDA2 ADD2
+			STA
+			( the send )
+			;build-sb JSR2 #003a ADD2 LDA
+			#00 ( port 0 )
+			.k-jt-send LDZ2 JSR2
+			DUP ?&sent
+			( would-block: the conn is on the stack beneath the flag —
+			  one byte each; pop the flag only and park the conn )
+			POP
+			#03f0 ;pk-st JSR2
+			#05 #0038 ;pk-st JSR2
+			#02 POP2r JMP2r
+		&sent
+			POP
+			( the chunk went out: advance the offset, clear the pending )
+			;build-sb JSR2 #0042 ADD2 LDA2
+			;build-sb JSR2 #003e ADD2 LDA2
+			ADD2
+			;build-sb JSR2 #0042 ADD2 STA2
+			#00 ;build-sb JSR2 #003a ADD2 STA
+			!&loop
+	&afull
+		POP
+		!k-freeze
+	&finish
+		( the buffer is drained and the walk is done: the stream close
+		  bracket — the writer's per-task poison pill — with the same
+		  park discipline, under resume id 6 )
+		;build-sb JSR2 #003a ADD2 LDA ?&resend
+		#0000 #03 #03 .k-jt-create LDZ2 JSR2
+		DUP #ff EQU ?&afull2
+		;build-sb JSR2 #003a ADD2 STA
+		#00 ;build-sb JSR2 #003b ADD2 STA ( the port )
+		#0000 ;build-sb JSR2 #003e ADD2 STA2 ( the len )
+		( no payload copy: the bracket rides the slot header )
+		;build-sb JSR2 #003a ADD2 LDA
+		#00
+		.k-jt-send LDZ2 JSR2
+		DUP ?&br-sent
+		POP
+		#03f0 ;pk-st JSR2
+		#06 #0038 ;pk-st JSR2
+		#02 POP2r JMP2r
+		&br-sent
+			POP
+			( the stream is complete: clear the pending and the id )
+			#00 ;build-sb JSR2 #003a ADD2 STA
+			#00 ;build-sb JSR2 #0038 ADD2 STA
+			#00 ;build-sb JSR2 #003d ADD2 STA
+			JMP2r
+	&afull2
+		POP
+		!k-freeze
+	&resend
+		( the parked send: slot at +0x3a, port at +0x3b )
+		;build-sb JSR2 #003a ADD2 LDA
+		;build-sb JSR2 #003b ADD2 LDA
+		.k-jt-send LDZ2 JSR2
+		DUP ?&resend-ok
+		( blocked again: re-park the conn under the id at sb+0x38 )
+		POP
+		#03f0 ;pk-st JSR2
+		#02 POP2r JMP2r
+		&resend-ok
+			POP
+			( advance past the pending chunk, clear the pending )
+			;build-sb JSR2 #0042 ADD2 LDA2
+			;build-sb JSR2 #003e ADD2 LDA2
+			ADD2
+			;build-sb JSR2 #0042 ADD2 STA2
+			#00 ;build-sb JSR2 #003a ADD2 STA
+			( id 5: more chunks to stream; id 6: the stream is done )
+			;build-sb JSR2 #0038 ADD2 LDA
+			#06 EQU ?&resend-done
+			!&loop
+			&resend-done
+				#00 ;build-sb JSR2 #003a ADD2 STA
+				#00 ;build-sb JSR2 #0038 ADD2 STA
+				#00 ;build-sb JSR2 #003d ADD2 STA
+				JMP2r
 
 ( n* -- ; unsigned decimal )
 @b-num ( n* -- )
