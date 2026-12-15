@@ -21,6 +21,16 @@
 	#00 .k-s1 LDZ2 INC2 INC2 INC2 STA
 	#ff .k-s1 LDZ2 #0004 ADD2 STA
 	#ff .k-s1 LDZ2 #0005 ADD2 STA
+	( the controller boundary conn: slot 20, same shape as the
+	  console's — SPEC 6: the KEY events as a 2-byte payload [button,
+	  key]; graph edges cap at 1e above, so the id is the controller's )
+	.k-p-conn LDZ2 #0200 ADD2 .k-s1 STZ2
+	#00 .k-s1 LDZ2 STA
+	#00 .k-s1 LDZ2 INC2 STA
+	#08 .k-s1 LDZ2 INC2 INC2 STA
+	#00 .k-s1 LDZ2 INC2 INC2 INC2 STA
+	#ff .k-s1 LDZ2 #0004 ADD2 STA
+	#ff .k-s1 LDZ2 #0005 ADD2 STA
 	;k-cfg LDA2 LDA .k-nc STZ
 	;k-cfg #0002 ADD2 LDA2 LDA .k-ec STZ
 	;k-cfg #0004 ADD2 LDA2 LDA .k-ic STZ

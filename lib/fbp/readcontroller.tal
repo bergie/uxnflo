@@ -1,0 +1,108 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/readcontroller.tal — the layer-0 controller boundary, read
+  half. SPEC 6: the boundary process owns the Controller device's read
+  half — the ROM arms .Controller/vector to the kernel's
+  k-on-controller, which delivers each event as one 2-byte buffer IP
+  (the button byte, then the key byte) on the kernel-owned boundary
+  conn (ABI port fe, conn slot 20); this process recvs it and forwards
+  it as a 2-byte buffer IP on out. One owner: the graph touches the
+  Controller only through this component. The process never reaches
+  DONE — controller input is unbounded — so a graph with this boundary
+  runs until the ROM's main halts it.
+  Port fe is the reserved ABI controller port; conn id 20 is the
+  kernel's boundary slot (graph edges cap at 1e). Overflow policy: the
+  boundary conn drops the newest event (SPEC 6: the Controller ingress
+  has no input backpressure; drops are 0x33 trace events).
+  State block: +00 the poll mask, +01..02 the pending payload (the
+  arena-full retry re-derives the forward from it). The sb tail from
+  +0x3ec is reserved for the kernel park cells. )
+
+@comp-readcontroller ( -- )
+	( retry a parked send first: it may complete the flow )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2
+	DUP ?&cont
+	POP
+	( dispatch on the resume id: 0 fresh, 1 recv wake, 7 arena retry )
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #01 EQU ?&wake
+	DUP #07 EQU ?&resend
+	POP
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&wake
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the payload is still at sb+1 )
+		!&send
+	&cont
+		POP
+		#00 #03fb ;pk-st JSR2
+		!&loop
+
+	&loop
+		( the controller boundary conn: ABI port fe, SPEC 6 )
+		#fe .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos
+		POP
+		SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		( an eos IP or an unknown kind on the boundary conn: corruption )
+		POP
+		POP
+		!k-freeze
+	&brk
+		POP
+		( open/close brackets cannot arrive either — corruption )
+		POP
+		!k-freeze
+	&park-recv
+		POP
+		pk-recv-park
+	&eos
+		( the boundary conn is never closed; an eos is corruption )
+		POP
+		!k-freeze
+	&data
+		( the kind copy from the dispatch test )
+		POP
+		DUP
+		.k-jt-ipdata LDZ2 JSR2
+		#02 EQU ?&len-ok
+		!k-freeze
+	&len-ok
+		( copy the [button, key] payload to sb+1 for the forward )
+		.k-jt-state LDZ2 JSR2 INC2
+		#02
+		;k-memcpy JSR2
+		POP2 POP2
+		.k-jt-drop LDZ2 JSR2
+		!&send
+	( the send flow: forward the payload on out-port 0 as a 2-byte
+	  buffer IP )
+	&send
+		.k-jt-state LDZ2 JSR2 INC2
+		#02
+		#00
+		;ip-data JSR2
+		DUP #03 EQU ?&apark
+		DUP ?&sent
+		POP
+		( blocked: ip-data parked the conn; end with park code 2 )
+		#02 JMP2r
+	&sent
+		POP
+		!&loop
+	&apark
+		POP #03 JMP2r

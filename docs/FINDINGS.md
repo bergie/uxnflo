@@ -2448,3 +2448,13 @@ The deferred ms-load/ms-write robustness item closes WITHOUT a code change: a fr
 ## Session 29 continued — the subgraph dummy-fragment workaround removed
 
 The library manifest's subgraph entry carried a dummy `#arith` fragment (a graphc path#fragment workaround from before the strip manifests existed). The strip manifests contain only leaves, so graphc never sees subgraph entries; the flattener's fl-load NUL-terminates at `#` regardless. The dummy is removed: the manifest is now honest (`"path":"components/arith.fbp","kind":"subgraph"`), and the build-graph's subgraph phase strips `#...` itself (`${p%%#*}`) as it always did. All smokes re-run green: flatten, arith (fbpc-e2e values + stock), console-demo, plus the full make test/check/lint pass.
+
+## Session 30 — the controller boundary built (2/5, one open path)
+
+Files: `src/k-controller.tal` (k-on-controller: the vector handler reads .Controller/button 0x82 + .Controller/key 0x83 together and pushes one 2-byte buffer IP [button, key] on the kernel-owned conn slot 0x20, ABI port 0xfe; wake; !k-sched), `lib/fbp/readcontroller.tal` (the boundary component: recv-loop on port 0xfe, forwards as a 2-byte buffer IP), the conn slot added (k-ram's k-conn grew to $210; k-build initializes slot 0x20; k-recv-try port 0xfe routes there — symmetric with the console's 0xff/0x1f), manifest + deps entries, `test/fx/controller-graph.tal` + `test/controller-svc-test.tal` (TAP: the reader parks, the conn registers; the final asserts count the payloads) + `scripts/controller-svc-test.mjs` (the harness's controller.pressKey API — note the vendored name is pressKey, not key).
+
+Verified working: the boot parking/registration asserts pass; the push delivers (the conn's count drains, the arena stays clean); the reader's recv/len-check/memcpy complete.
+
+OPEN ISSUE (next session's first trace): the reader's &data path loses its ip byte around the memcpy/drop — the trace shows the memcpy returning 4 bytes with the stack at w=4 (ip already gone), so the POP2 POP2 lands empty and the k-drop runs with no ip (silently swallowed: the pressKey eval ignores the fault). Suspects: the k-memcpy's arg discipline in the reader (the src push vs the ip underneath), or the ipdata's return order. The same missing-value-push class as before; one value-trace of comp-readcontroller &data closes it.
+
+Benchmark context recorded: slice 2 (the Screen keyboard UI) needs this controller boundary + the draw commands (done) + the benchmark arms. The controller = the console's twin; the uxnflo arm's graph skeleton can follow immediately once this is green.

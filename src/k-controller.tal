@@ -1,0 +1,76 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( uxnflo K0: the controller boundary (SPEC 6). Opt-in include: a ROM
+  that uses the controller boundary adds ~src/k-controller.tal and
+  arms .Controller/vector to k-on-controller in its main. Each event
+  delivers the button byte and the key byte read together in the same
+  vector as one 2-byte buffer IP on the kernel-owned controller
+  boundary conn (ABI port fe, conn slot 20) and the reader resumes.
+  Same between-evals frame discipline as the console boundary: the
+  vector is a fresh frame, and the handler ends by resuming the
+  scheduler, whose quiescence falls through to k-post and BRK.
+  Drops: 0x33 with proc 0xfe (the kernel), conn 0x20. )
+
+@k-on-controller ( -- )
+	( SPEC 6: the button byte + the key byte, read together in the
+	  same vector — the KEY IP carries both )
+	.Controller/button DEI
+	.Controller/key DEI
+	;k-controller-push JSR2
+	!k-sched
+
+( button key -- ; deliver a KEY IP on the controller boundary conn )
+@k-controller-push ( button key -- )
+	.k-t2 STZ
+	.k-t STZ
+	( the controller boundary conn: slot 20 )
+	.k-p-conn LDZ2 #0200 ADD2 .k-s1 STZ2
+	( full ring: count >= cap — drop the byte, recorded )
+	.k-s1 LDZ2 INC2 LDA
+	.k-s1 LDZ2 INC2 INC2 LDA LTH ?&push
+	!&drop
+	&push
+		( tail = ( head + count ) mod cap )
+		.k-s1 LDZ2 LDA .k-s1 LDZ2 INC2 LDA ADD
+		.k-s1 LDZ2 INC2 INC2 LDA ;k-mod JSR2 .k-t3 STZ
+		( allocate an arena slot: owner ff = free, fe = kernel-owned )
+		#00 .k-w STZ
+		&sc
+			.k-w LDZ #10 LTH ?&scb !&drop
+			&scb
+				.k-p-arena LDZ2 .k-w LDZ #00 SWP #0104 MUL2 ADD2
+				LDA #ff EQU ?&got
+				.k-w LDZ INC .k-w STZ
+				!&sc
+		&got
+			.k-w LDZ #00 SWP .k-s2 STZ2
+			( the arena slot address: arena + slot*0x104 )
+			.k-p-arena LDZ2 .k-s2 LDZ2 #0104 MUL2 ADD2 .k-s3 STZ2
+			( kind 01 data, type 04 buffer, len 2, owner fe kernel )
+			#fe .k-s3 LDZ2 STA
+			#01 .k-s3 LDZ2 INC2 STA
+			#04 .k-s3 LDZ2 INC2 INC2 STA
+			#02 .k-s3 LDZ2 INC2 INC2 INC2 STA
+			.k-t LDZ .k-s3 LDZ2 #0004 ADD2 STA
+			.k-t2 LDZ .k-s3 LDZ2 #0005 ADD2 STA
+			( ring[ tail ] = slot )
+			.k-w LDZ .k-s1 LDZ2 #0006 ADD2 .k-t3 LDZ #00 SWP ADD2 STA
+			( count++ )
+			.k-s1 LDZ2 INC2 LDA INC .k-s1 LDZ2 INC2 STA
+			( wake a blocked reader: status READY, waiter cleared )
+			.k-s1 LDZ2 #0004 ADD2 LDA
+			DUP #ff EQU ?&wkp
+			#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 INC2 INC2 STH2 #01 STH2r STA
+			#ff .k-s1 LDZ2 #0004 ADD2 STA
+			!&wkd
+			&wkp
+			POP
+		&wkd
+	JMP2r
+	&drop
+		( ring full or no free arena slot: drop-newest, recorded )
+		#fe .k-cur STZ
+		#82 .k-t STZ
+		#20 .k-c STZ
+		#00 .k-t3 STZ
+		#33 ;k-trace JSR2
+	JMP2r

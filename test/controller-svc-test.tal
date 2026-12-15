@@ -1,0 +1,75 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( controller-svc-test.tal — the controller boundary, SPEC 6.
+  The kernel's k-on-controller delivers each event's [button, key]
+  bytes as one IP on the boundary conn (ABI port fe, conn slot 20);
+  the readcontroller process recvs it and forwards it as a 2-byte
+  buffer IP; the collector appends. The TAP asserts run in the ROM
+  main, which the kernel re-runs after every quiescence: the boot
+  (no events yet) and once per pumped event. The main must NOT set
+  the halt state before the final assert (the boundary rule).
+  Drive: the harness fires two keypresses; the collector must hold
+  exactly those payloads in order. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+|80 @Controller &vector $2 &button $1 &key $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~src/k-controller.tal
+~lib/fbp/ip.tal
+~lib/fbp/readcontroller.tal
+~test/tap.tal
+~test/fx/controller-graph.tal
+
+@t-main ( -- )
+	( the quiescence counter: 1 = the boot, 2 = after the first event,
+	  3 = after the second; the final asserts run at count 3 )
+	.t-count LDZ INC .t-count STZ
+	.t-count LDZ #01 EQU ?&first
+	.t-count LDZ #03 EQU ?&final
+	JMP2r
+	&first
+		tap-init
+		#0005 tap-plan
+		;k-on-controller .Controller/vector DEO2
+		( 1: the reader parked recv on the boundary conn at the boot
+		  quiescence, before any input )
+		.k-p-pcbs LDZ2 INC2 INC2 LDA #03 EQU ;m-parked tap-ok
+		( 2: the controller conn registered pid 0 as its blocked reader )
+		.k-p-conn LDZ2 #0204 ADD2 LDA #00 EQU ;m-registered tap-ok
+		JMP2r
+	&final
+		( 3: the collector holds two events )
+		;t-c2-n LDA #02 EQU ;m-count tap-ok
+		( 4: the payloads are the driven ones, in order: the button 0,
+		  then the keys 0x61 and 0x62 )
+		;t-c2-buf LDA #00 EQU ;m-b0 tap-ok
+		( 5: the second event's key = 0x62 )
+		;t-c2-buf INC2 INC2 INC2 LDA #62 EQU ;m-b1 tap-ok
+		tap-done
+		( the clean run end: halt only after the asserts are in )
+		#80 .System/state DEO
+		JMP2r
+
+@m-parked "reader 20 "parked 00
+@m-registered "conn 20 "registered 00
+@m-count "collected 20 "two 00
+@m-b0 "button 20 "zero 00
+@m-b1 "second 20 "key 00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-ctrl 00
+	01
+	56 0050
+
+( the test's own zero page: above the kernel's 0x30-0x6f scratch )
+|0070 @t-count $1
+
+~src/k-ram.tal

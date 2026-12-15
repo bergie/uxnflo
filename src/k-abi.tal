@@ -103,7 +103,9 @@
 	( port ff = the console boundary conn, SPEC 6: the kernel-owned
 	  ingress ring at conn slot 1f — the boundary process recvs the
 	  device bytes there; graph in-ports keep their edge mapping )
+	( port fe = the controller boundary conn: slot 20 (SPEC 6) )
 	.k-t LDZ #ff EQU ?&console
+	.k-t LDZ #fe EQU ?&ctrl
 	( conn = inconn[ ibase[ cur ] + port ] )
 	.k-cur LDZ #00 SWP .k-p-arrays LDZ2 #0030 ADD2 ADD2 LDA
 	.k-t LDZ ADD
@@ -119,6 +121,10 @@
 		  so the park and wake paths stay uniform with every conn )
 		#1f .k-c STZ
 		.k-p-conn LDZ2 #01f0 ADD2 .k-s1 STZ2
+		!&have
+	&ctrl
+		#20 .k-c STZ
+		.k-p-conn LDZ2 #0200 ADD2 .k-s1 STZ2
 	&have
 		.k-s1 LDZ2 INC2 LDA ?&take
 		( empty: closed? )

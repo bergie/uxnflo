@@ -3,7 +3,7 @@
   kernel through the config block (see src/kernel.tal). )
 
 |6800 @k-pcbs $6100
-@k-conn $200
+@k-conn $210
 @k-arrays $a0
 @k-arena $1040
 
