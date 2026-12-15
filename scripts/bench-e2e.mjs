@@ -119,30 +119,20 @@ const clsLine = emitted.match(/@g-classes (.+)$/m);
 if (!clsLine) { console.log('graphc output missing @g-classes'); process.exit(1); }
 const labels = [...clsLine[1].matchAll(/=([a-z0-9-]+)/g)].map((m2) => m2[1]);
 
-// the component sources: read from the manifest's path fields so the
-// link can't drift from the manifest
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifests/uxnflo.json'), 'utf8'));
-const srcFor = {};
-for (const c of manifest.components) {
-  const label = c.path.split('#')[1];
-  srcFor[label] = c.path.split('#')[0];
-}
-const missing = labels.filter((l) => !srcFor[l]);
-if (missing.length) { console.log('no manifest source for:', missing.join(', ')); process.exit(1); }
-let files = [...new Set(labels.map((l) => srcFor[l]))];
-// drop files already pulled transitively by another included file's own
-// ~includes (file-svc.tal includes file-svc-ops.tal; emitting both
-// duplicates every label)
+// the component classes all ride manstrip's include fragment (phase
+// 1.5): the used components' requires closure plus the base triple,
+// deduped in first-seen order — the same list the hand-written slice1
+// ROM links. The old dynamic include list (manifest paths + a
+// transitive-pull dedup) double-included file-svc-reply.tal, which
+// two retained sources both pull. counter.tal stays an explicit push:
+// the bench checks use its cnt-*/qa-* helpers and no graph component
+// requires it
+const incLines = fs.readFileSync(path.join(root, 'build/fbpc/bench-includes.tal'), 'utf8').trim().split('\n');
 const pulls = (f) => {
   const s = fs.readFileSync(path.join(root, f), 'utf8');
   return [...s.matchAll(/~(\S+)/g)].map((m2) => m2[1]);
 };
-const pulled = new Set();
-for (const f of files) for (const p of pulls(f)) pulled.add(p);
-files = files.filter((f) => !pulled.has(f));
-// the slice-1 driver reuses counter.tal's helpers (cnt-*, qa-*) and
-// toggle's patch needs sb-util — the baseline's include set covers both
-files.push('src/k1/counter.tal', 'src/k1/sb-util.tal');
+const emittedFiles = [];
 
 const mainTal = path.join(root, 'tmp/fbpc-bench/main.tal');
 const lines = [
@@ -172,20 +162,36 @@ const lines = [
   '~src/kernel.tal',
   '~test/tap.tal',
   '',
-  '~lib/fbp/str.tal',
-  '~lib/fbp/filedev.tal',
-  '~lib/fbp/ip.tal',
-  '',
 ];
-for (const f of files) lines.push(`~${f}`);
+// the shared libs the deps closure doesn't list as requires (the old
+// hand-rolled list carried str/filedev explicitly): emit them up front
+// unless a fragment file pulls them itself, else the assembly duplicates
+const fragPulls = new Set();
+for (const l of incLines) for (const p of pulls(l.slice(1))) fragPulls.add(p);
+for (const l of ['~lib/fbp/str.tal', '~lib/fbp/filedev.tal']) {
+  if (fragPulls.has(l.slice(1))) continue;
+  lines.push(l);
+  emittedFiles.push(l.slice(1));
+}
+for (const l of incLines) {
+  if (l === '~src/kernel.tal') continue; // already emitted above
+  // skip files an already-emitted file pulls via its own ~includes —
+  // the deps closure lists components' parts explicitly, but the parts'
+  // parents (fswalk.tal → fswalk-walk.tal) pull them again
+  const f = l.slice(1);
+  if (emittedFiles.some((e) => pulls(e).includes(f))) continue;
+  lines.push(l);
+  emittedFiles.push(f);
+}
 lines.push(
+  '~src/k1/counter.tal',
   '',
   '~build/fbpc/bench.tal',
   '',
   '@k-cfg',
   '\t=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta',
   '\t=k-pcbs =k-conn =k-arrays =k-arena =t-snap',
-  '\t0000 0000 00',
+  '\t=k-trace-ring ff',
   '',
   '@meta 00',
   '\t"uxnflo-bench 00',
@@ -197,14 +203,16 @@ lines.push(
   '',
   '~src/k-ram.tal',
   '',
-  '( capture buffers in free RAM above the kernel arena, below the',
-  '  trace ring — the hand-written baseline reserves the same at |d400 )',
-  '|d400 @t-got $400',
-  '|d800 @t-cap0 $380',
-  '|db80 @t-cap1 $380',
-  '|df00 @t-cap2 $380',
-  '|e280 @t-cap3 $380',
-  '|e600 @t-capl 0000 0000 0000 0000',
+  '( capture buffers in the PCB array\'s unused tail: the graph runs 13',
+  '  processes (slots 0-12), slots 13-15 are clean scratch — the old',
+  '  |d400 placement predates the PCB array growing to 16 × 0x610,',
+  '  which moved the kernel arena up into those addresses )',
+  '|b6d0 @t-got $400',
+  '|bad0 @t-cap0 $380',
+  '|be50 @t-cap1 $380',
+  '|c1d0 @t-cap2 $380',
+  '|c550 @t-cap3 $380',
+  '|c8d0 @t-capl 0000 0000 0000 0000',
 );
 fs.writeFileSync(mainTal, lines.join('\n') + '\n');
 
