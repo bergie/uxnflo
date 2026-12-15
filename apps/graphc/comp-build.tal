@@ -28,8 +28,13 @@
       +0e pool-top(2) +0f ref-dir +10 ports-flag +11 cur-comp
       +12 iip-type +13 iip-len +14 iip-off(2)
       +16 n-nodes +17 n-edges +18 n-iips +19 n-regs
-      +1a cur-label(2) +1c fmt-cur(2) +1e (spare)
-      +20 ctx-stack $08 )
+      +1a cur-label(2) +1c fmt-cur(2) +1e stream-off(2)
+      +20 ctx-stack $08
+      +38 resume id (0 fresh, 5 stream chunk pending, 6 stream marker
+        pending — the token recv parks via pk-recv-park-id at sb+0x3fa
+        and never dispatches: the wake guarantees its recv succeeds)
+      +3a pending send slot +3b pending send port +3e pending len(2)
+      +40 emit-pending flag: the rendered tables await the stream )
 
 ( registry entry, 64 bytes each: +0 name-off(2) +2 label-off(2)
   +4 in-count +5 out-count +6 in-port name-offs(8x2) +0x16 out-port
@@ -277,7 +282,17 @@
 
 ( -- ; the component loop )
 @comp-build ( -- )
+	( resume dispatch on sb+0x38: 5 stream chunk pending, 6 stream
+	  marker pending — both re-enter build-stream, which retries the
+	  parked send first. The token recv parks via pk-recv-park-id and
+	  never dispatches: its wake guarantees the recv succeeds )
+	#0038 ;pk-ld JSR2
+	DUP #05 EQU ?&emit-resume
+	DUP #06 EQU ?&emit-resume
+	POP
 	&loop
+		( the rendered tables await the stream: drain before more tokens )
+		;build-sb JSR2 #0040 ADD2 LDA ?&emit-go
 		#00 .k-jt-recv LDZ2 JSR2
 		DUP #00 EQU ?&park
 		DUP #02 EQU ?&build-done
@@ -287,6 +302,13 @@
 		DUP #01 EQU ?&data
 		DUP #03 EQU ?&close
 		POP POP !k-freeze
+	&emit-go
+		;build-stream JSR2
+		!&loop
+	&emit-resume
+		POP
+		;build-stream JSR2
+		!&loop
 	&park
 			POP ( the flag=0: the conn follows )
 	#01 ;pk-recv-park-id JSR2
@@ -379,7 +401,11 @@
 		  can finish this file — the conn must NOT be closed, else
 		  every subsequent graph hits the eos immediately )
 		#02 ;build-sb JSR2 #0001 ADD2 STA
-		;o-buf #00 #03 #03 #00 ;ip-emit JSR2
+		( the tables are rendered: the entry's token loop routes to the
+		  stream, which sends the chunks and the end-of-graph marker —
+		  the marker must NOT be inline here: a mid-walk send on a full
+		  ring would freeze, the session-31 fbpc class )
+		#01 ;build-sb JSR2 #0040 ADD2 STA
 		JMP2r
 	&pop
 		#01 SUB ( idx )
@@ -404,10 +430,10 @@
 			.c-k LDZ ?&rdone2
 			;build-emit JSR2
 			( the graph section continues with the next file: the phase
-			  stays 2; send an end-of-graph marker (kind=3) so the writer
-			  can finish this file — the conn must NOT be closed, else
-			  every subsequent graph hits the eos immediately )
-			;o-buf #00 #03 #03 #00 ;ip-emit JSR2
+			  stays 2. The end-of-graph marker rides the stream flow —
+			  the emit-pending flag routes the entry to build-stream )
+			#02 ;build-sb JSR2 #0001 ADD2 STA
+			#01 ;build-sb JSR2 #0040 ADD2 STA
 			JMP2r
 			&rdone2
 				JMP2r
@@ -1404,69 +1430,152 @@
 
 ( c^ -- ; one raw char )
 @build-ch ( c -- )
-	( the flush guard: every appender passes here, so the cursor is
-	  bounded — the table bodies append hundreds of bytes and the
-	  per-string guards never covered them )
-	;build-sb JSR2 #001c ADD2 LDA2 #00fa GTH2 ?&over
+	( the render buffer: the appends never flush — build-emit renders
+	  the whole graph's tables in one activation and build-stream, at
+	  entry depth, drains them in slot-sized chunks with park/resume )
+	;build-sb JSR2 #001c ADD2 LDA2 #1700 LTH2 ?&norm
+	POP
+	;b-e-emit ;build-fail JSR2
 	&norm
 		( the byte value is already deeper; the addr on top )
 		;build-sb JSR2 #001c ADD2 LDA2 ( cur* )
-		;o-buf ADD2
+		;b-emit ADD2
 		STA
 		( the cursor++: the val first, then the addr on top )
 		;build-sb JSR2 #001c ADD2 LDA2 INC2
 		;build-sb JSR2 #001c ADD2
 		STA2
 		JMP2r
-	&over
-		;build-flush JSR2
-		!&norm
 
-( n^ -- ; flush when n more bytes would overflow the IP payload )
-@build-guard ( n -- )
-	( the fmt cursor + n > 250 → flush )
-	.c-j STZ
-	;build-sb JSR2 #001c ADD2 LDA2 ( cur* )
-	.c-j LDZ #00 SWP ADD2 ( cur+n* )
-	#00fa GTH2 ?&over
-	POP
-	JMP2r
-	&over
-		;build-flush JSR2
-		JMP2r
-
-( -- ; push the fmt buffer as one IP and reset the cursor )
-@build-flush ( -- )
-	;build-sb JSR2 #001c ADD2 LDA2 ( len* )
-	DUP2 #0000 EQU2 ?&none
-	( park the len in the build's own sb — the shared c-s1 is
-	  clobbered by other processes during the blocking emit, and
-	  STZ2 stores the HIGH byte first so a plain LDZ would read 0 )
-	;build-sb JSR2 #0308 ADD2 STA2
-	;o-buf ( src* )
-	;build-sb JSR2 #0309 ADD2 LDA ( len byte on top )
-	( the emit: src len kind type port )
-	#01
-	#03
-	#00
-	;ip-emit JSR2
-	( the cursor = 0: the val first, then the addr on top )
-	#0000
-	;build-sb JSR2 #001c ADD2
-	STA2
-	JMP2r
-	&none
-		POP2
-		JMP2r
+( -- ; stream the rendered tables to the writer in slot-sized chunks,
+  parking on a full ring. Entry-level: every park unwinds straight to
+  the scheduler (park code 2, wait conn at sb+0x3f0, resume id 5
+  chunk / 6 marker at sb+0x38). Re-entrant: the pending send's slot
+  at sb+0x3a, its port at sb+0x3b, its length at sb+0x3e; the render
+  cursor at sb+0x1c doubles as the stream end, the offset lives at
+  sb+0x1e. The emit-pending flag at sb+0x40 gates the token loop )
+@build-stream ( -- )
+	( a parked send? retry it first )
+	;build-sb JSR2 #003a ADD2 LDA ?&resend
+	&loop
+		( stream first: bytes rendered but not yet sent )
+		;build-sb JSR2 #001c ADD2 LDA2 ( cursor )
+		;build-sb JSR2 #001e ADD2 LDA2 ( off )
+		GTH2 ?&send
+		( drained: the end-of-graph marker for the writer )
+		#0000 #03 #03 .k-jt-create LDZ2 JSR2
+		DUP #ff EQU ?&afull
+		;build-sb JSR2 #003a ADD2 STA
+		#00 ;build-sb JSR2 #003b ADD2 STA ( the port )
+		#0000 ;build-sb JSR2 #003e ADD2 STA2 ( the len )
+		( the send )
+		;build-sb JSR2 #003a ADD2 LDA
+		#00
+		.k-jt-send LDZ2 JSR2
+		DUP ?&br-sent
+		POP
+		#03f0 ;pk-st JSR2
+		#06 #0038 ;pk-st JSR2
+		#02 POP2r JMP2r
+		&br-sent
+			POP
+			( the graph is fully delivered: clear the pending state )
+			#00 ;build-sb JSR2 #003a ADD2 STA
+			#00 ;build-sb JSR2 #0038 ADD2 STA
+			#00 ;build-sb JSR2 #0040 ADD2 STA
+			#0000 ;build-sb JSR2 #001c ADD2 STA2
+			#0000 ;build-sb JSR2 #001e ADD2 STA2
+			JMP2r
+	&send
+		( the chunk: the remainder clamped to 240 — the slot payload cap )
+		;build-sb JSR2 #001c ADD2 LDA2
+		;build-sb JSR2 #001e ADD2 LDA2
+		SUB2
+		DUP2 #00f0 GTH2 ?&capped
+		!&have
+		&capped
+			POP2 #00f0
+		&have
+			( park the len, create the slot )
+			DUP2 ;build-sb JSR2 #003e ADD2 STA2
+			DUP2 #01 #03 .k-jt-create LDZ2 JSR2
+			( ff = arena full: with at most one chunk in flight this is
+			  a contract violation, not a recoverable wait )
+			DUP #ff EQU ?&afull
+			( park the slot at sb+0x3a — the send parks below )
+			;build-sb JSR2 #003a ADD2 STA
+			( the len lives at sb+0x3e now: the stack byte is dead )
+			POP
+			#00 ;build-sb JSR2 #003b ADD2 STA ( the port )
+			( the copy: src = b-emit + off, dst = the slot payload )
+			;b-emit ;build-sb JSR2 #001e ADD2 LDA2 ADD2
+			;build-sb JSR2 #003a ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;build-sb JSR2 #003e ADD2 LDA2
+			;k-memcpy JSR2
+			POP2 POP2
+			( NUL-terminate: reused slots carry stale bytes past the len )
+			#00
+			;build-sb JSR2 #003a ADD2 LDA #00 SWP #0104 MUL2 .k-p-arena LDZ2 ADD2 INC2 INC2 INC2 INC2
+			;build-sb JSR2 #003e ADD2 LDA2 ADD2
+			STA
+			( the send )
+			;build-sb JSR2 #003a ADD2 LDA
+			#00
+			.k-jt-send LDZ2 JSR2
+			DUP ?&sent
+			( would-block: the conn is on the stack beneath the flag —
+			  one byte each; pop the flag only and park the conn )
+			POP
+			#03f0 ;pk-st JSR2
+			#05 #0038 ;pk-st JSR2
+			#02 POP2r JMP2r
+			&sent
+				POP
+				( advance the offset, clear the pending slot )
+				;build-sb JSR2 #001e ADD2 LDA2
+				;build-sb JSR2 #003e ADD2 LDA2
+				ADD2
+				;build-sb JSR2 #001e ADD2 STA2
+				#00 ;build-sb JSR2 #003a ADD2 STA
+				!&loop
+	&afull
+		POP
+		!k-freeze
+	&resend
+		( the parked send: slot at +0x3a, port at +0x3b )
+		;build-sb JSR2 #003a ADD2 LDA
+		;build-sb JSR2 #003b ADD2 LDA
+		.k-jt-send LDZ2 JSR2
+		DUP ?&resend-ok
+		( blocked again: re-park the conn under the id at sb+0x38 )
+		POP
+		#03f0 ;pk-st JSR2
+		#02 POP2r JMP2r
+		&resend-ok
+			POP
+			( advance: the pending len at sb+0x3e )
+			;build-sb JSR2 #001e ADD2 LDA2
+			;build-sb JSR2 #003e ADD2 LDA2
+			ADD2
+			;build-sb JSR2 #001e ADD2 STA2
+			#00 ;build-sb JSR2 #003a ADD2 STA
+			( id 5: more chunks to stream; id 6: the stream is done )
+			;build-sb JSR2 #0038 ADD2 LDA
+			#06 EQU ?&resend-done
+			!&loop
+			&resend-done
+				#00 ;build-sb JSR2 #003a ADD2 STA
+				#00 ;build-sb JSR2 #0038 ADD2 STA
+				#00 ;build-sb JSR2 #0040 ADD2 STA
+				#0000 ;build-sb JSR2 #001c ADD2 STA2
+				#0000 ;build-sb JSR2 #001e ADD2 STA2
+				JMP2r
 
 ( off* -- ; append a pool string's bytes to the fmt buffer )
 @build-str-from ( off -- )
 	( park the off in the build's own sb: the shared c-s1 is
 	  clobbered by the guard's flush during the blocking emit )
 	;build-sb JSR2 #0310 ADD2 STA2
-	( the guard: the string's length )
-	;build-sb JSR2 #0310 ADD2 LDA2 ;n-pool ADD2 ;s-len JSR2
-	;build-guard JSR2
 	;build-sb JSR2 #0310 ADD2 LDA2 ;n-pool ADD2
 	&pr
 		LDAk ?&p2 !&pe
@@ -1495,6 +1604,7 @@
 @b-e-class "too-many-classes 00
 @b-e-nolabel "manifest-missing-label 00
 @b-e-unsup "unsupported-init-value 00
+@b-e-emit "emit-buffer-full 00
 
 ( b^ -- ; one hex byte: two chars )
 ( b^ -- ; one hex byte: two chars )
@@ -1556,7 +1666,6 @@
 		( generated by graphc — do not edit )
 		;b-c-gen ;build-lit JSR2
 		#0a ;build-ch JSR2
-		;build-flush JSR2
 		( the class table: @g-classes =<label> per node )
 		;b-c-cls ;build-lit JSR2
 		#00 .c-i STZ
@@ -1577,7 +1686,6 @@
 				!&cls
 		&clend
 		#0a ;build-ch JSR2
-		;build-flush JSR2
 		( the nodes table )
 		;b-c-nod ;build-lit JSR2
 		;build-sb JSR2 #0016 ADD2 LDA ;build-hexb JSR2
@@ -1613,7 +1721,6 @@
 				.c-i LDZ INC .c-i STZ
 				!&nod
 		&nend
-		;build-flush JSR2
 		( the edges table )
 		;b-c-edg ;build-lit JSR2
 		;build-sb JSR2 #0017 ADD2 LDA ;build-hexb JSR2
@@ -1636,7 +1743,6 @@
 				.c-i LDZ INC .c-i STZ
 				!&edg
 		&eend
-		;build-flush JSR2
 		( the iips table )
 		;b-c-iip ;build-lit JSR2
 		;build-sb JSR2 #0018 ADD2 LDA ;build-hexb JSR2
@@ -1661,7 +1767,6 @@
 				.c-i LDZ INC .c-i STZ
 				!&iip
 		&iend
-		;build-flush JSR2
 		( the names blob: one quoted token per node id )
 		;b-c-nam ;build-lit JSR2
 		#00 .c-i STZ
@@ -1678,14 +1783,12 @@
 				!&nam
 		&amend
 		#0a ;build-ch JSR2
-		;build-flush JSR2
 		( the data blob: the IIP payloads; quoted when all printable )
 		;b-c-dat ;build-lit JSR2
 		;build-data-blob JSR2
 		( the final flush: the blob's chars must reach the stream and
 		  the cursor must reset for the next graph, else o-buf overflows
 		  into the model tables )
-		;build-flush JSR2
 		JMP2r
 
 ( -- ; the data blob: one quoted token when every byte is printable
@@ -1736,11 +1839,9 @@
 				!&hx
 		&hend
 			#0a ;build-ch JSR2
-			;build-flush JSR2
 			JMP2r
 		&none
 			#0a ;build-ch JSR2
-			;build-flush JSR2
 			JMP2r
 		&quoted
 			#22 ;build-ch JSR2
@@ -1755,5 +1856,4 @@
 					!&qt
 			&qend
 			#0a ;build-ch JSR2
-			;build-flush JSR2
 			JMP2r

@@ -207,7 +207,7 @@
 		JMP2r
 	&pa ( the path echo: a data token; then load the graph file )
 		POP
-		;scan-sb JSR2 #0005 ADD2 DUP2 ;s-len JSR2 SWP2 ;scan-push-str JSR2
+		;scan-sb JSR2 #0005 ADD2 DUP2 ;s-len JSR2 NIP ;scan-push-str JSR2
 		;scan-sb JSR2 #0005 ADD2 ;scan-load-file JSR2
 		#0b #004d ;pk-st JSR2
 		#04
@@ -333,7 +333,7 @@
 		JMP2r
 		&have
 			( cap: keep one byte for the NUL )
-			.c-s2 LDZ2 ;c-buf SUB2 #27ff LTH2 ?&ok
+			.c-s2 LDZ2 ;c-buf SUB2 #0fff LTH2 ?&ok
 			;scan-e-big ;scan-err JSR2
 			&ok
 			;g-ch LDA

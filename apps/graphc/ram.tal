@@ -12,9 +12,11 @@
   writes wrap over the zero page and the loaded ROM image (the
   session-9 wrap-corruption class; session 15 caught the shifted
   layout ringing straight over the process stacks). The n-pool is
-  sized $2800 — the interned strings of both manifests once plus the
-  per-graph growth; the intern's cap check turns an overflow into a
-  clean error instead of silent corruption. )
+  sized $1000 — the JSON document of one graph (the bench arm-B
+  graph is 2922 bytes; the cap check turns an overflow into a clean
+  error); the freed span holds b-emit, the rendered-tables buffer
+  the build streams to the writer. The intern's cap check turns an
+  overflow into a clean error instead of silent corruption. )
 
 |4b00
 @k-pcbs $1840
@@ -29,7 +31,10 @@
 @k-arena $1040
 
 |7620
-@c-buf $2800
+@c-buf $1000
+
+|8620
+@b-emit $1800
 
 |9e20
 @c-str $100
