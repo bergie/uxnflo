@@ -11,7 +11,7 @@
   op(1) + fields:
     01 SPR  x*2 y*2 addr*2 blend^1            8
     02 PX   x*2 y*2 px^1                      6
-    03 RECT x*2 y*2 w^1 h^1 color^1 layer^1   8
+    03 RECT x*2 y*2 w^1 h^1 color^1 layer^1   9
     04 TEXT x*2 y*2 blend^1 n^1 chars(n)      7+n  (stub: dropped
        pending the font asset)
     05 CLR  color^1                           2
@@ -19,13 +19,13 @@
 
   Owner: the boundary component's entry registers its pid into
   k-scr-pid on every activation; the handler reads the owner's state
-  block through its PCB. State-block layout (the owner's sb):
+  block through its PCB. The owner's sb = pcb+9; its layout:
     +00 poll mask (k-poll's standard)
-    +01 batch-active flag (the open bracket set it, the close cleared)
+    +01 batch-active flag
     +0c..0d cached width, +0e..0f cached height (read-back compare)
     +10..11 write cursor (sb offset, the boundary advances)
-    +14..3eb command buffer (linear, ~982 bytes; the executor resets
-       the write cursor to 0x14 after each drain)
+    +14..3eb command buffer (linear; the executor resets the write
+       cursor to 0x14 after each drain)
   Ingress: a command that does not fit the buffer is dropped-newest
   (SPEC 6: rendering faults must not halt a live GUI). The executor
   runs only when k-scr-ready: the close bracket or any unbracketed
@@ -41,79 +41,86 @@
 	.k-scr-pid LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2 .k-cpcb STZ2
 	.k-scr-pid LDZ .k-cur STZ
 	;k-screen-run JSR2
-	( resume the scheduler: the TICK/SIZE wakes and the owners' own
-	  process state need the network to run — same pattern as the
-	  console handler; quiescence falls through to k-post and BRK )
+	( resume the scheduler: the TICK/SIZE wakes need the network to run )
 	!k-sched
 
+( off* -- val^ ; the command byte at buf[read+off], sb-relative )
+@k-scr-field ( off* -- val^ )
+	.k-cpcb LDZ2 #0009 ADD2 .k-s2 LDZ2 ADD2 ADD2 LDA
+	JMP2r
+
+( off* -- val* ; the command short at buf[read+off] )
+@k-scr-field2 ( off* -- val* )
+	.k-cpcb LDZ2 #0009 ADD2 .k-s2 LDZ2 ADD2 ADD2 LDA2
+	JMP2r
+
 @k-screen-run ( -- )
-	( the buffer drain: from 0x14 to the write cursor )
+	( the write cursor: the sb+0x10 = the pcb+0x19 )
+	.k-cpcb LDZ2 #0019 ADD2 LDA2 .k-t STZ
+	( the read cursor: from the buffer base )
 	#0014 .k-s2 STZ2
-	.k-cpcb LDZ2 #0010 ADD2 LDA2 .k-t STZ
 	&sweep
 		.k-s2 LDZ2 .k-t LDZ EQU2 ?&done
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 LDA .k-t2 STZ
+		#0000 ;k-scr-field JSR2 .k-t2 STZ
 		.k-t2 LDZ #01 EQU ?&c-spr
 		.k-t2 LDZ #02 EQU ?&c-px
 		.k-t2 LDZ #03 EQU ?&c-rect
 		.k-t2 LDZ #05 EQU ?&c-clr
 		( unknown op (incl. the deferred TEXT): drop the rest of the
-		  buffer, v0 policy — the rendering must not halt )
-		POP
+		  buffer, v0 policy — the rendering must not halt. The EQU/JCI
+		  chain above leaves nothing on the stack, so no POP here )
 		!&done
 	&c-spr
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA2 .Screen/x DEO2
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0003 ADD2 LDA2 .Screen/y DEO2
+		#0001 ;k-scr-field2 JSR2 .Screen/x DEO2
+		#0003 ;k-scr-field2 JSR2 .Screen/y DEO2
 		#00 .Screen/auto DEO
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0005 ADD2 LDA2 .Screen/addr DEO2
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0007 ADD2 LDA .Screen/sprite DEO
+		#0005 ;k-scr-field2 JSR2 .Screen/addr DEO2
+		#0007 ;k-scr-field JSR2 .Screen/sprite DEO
 		#0008 .k-c STZ !&adv
 	&c-px
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA2 .Screen/x DEO2
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0003 ADD2 LDA2 .Screen/y DEO2
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0005 ADD2 LDA .Screen/pixel DEO
+		#0001 ;k-scr-field2 JSR2 .Screen/x DEO2
+		#0003 ;k-scr-field2 JSR2 .Screen/y DEO2
+		#0005 ;k-scr-field JSR2 .Screen/pixel DEO
 		#0006 .k-c STZ !&adv
 	&c-rect
-		( per row: the chunks of up to 16 pixels via the auto count )
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0003 ADD2 LDA2 .k-s3 STZ2
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0005 ADD2 LDA .k-w STZ
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0006 ADD2 LDA .k-i STZ
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 #0007 ADD2 LDA .k-c STZ
+		#0003 ;k-scr-field2 JSR2 .k-s3 STZ2
+		#0005 ;k-scr-field JSR2 .k-w STZ
+		#0006 ;k-scr-field JSR2 .k-i STZ
+		( the pixel byte: layer<<6 | color — computed once )
+		#0008 ;k-scr-field JSR2 #40 MUL
+		#0007 ;k-scr-field JSR2 ORA .k-c STZ
 		&row
 			.k-w LDZ #00 EQU ?&rdone
 			.k-s3 LDZ2 .Screen/y DEO2
-			( x per row = the rect's x )
-			.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA2 .Screen/x DEO2
-			( the chunk loop: the remaining width in k-i )
+			#0001 ;k-scr-field2 JSR2 .k-s1 STZ2
+			#0006 ;k-scr-field JSR2 .k-i STZ
 			&chunk
 				.k-i LDZ #00 EQU ?&rowend
-				.k-i LDZ #10 LTH ?&small
-				#0f #02 ORA .Screen/auto DEO
-				.k-i LDZ #10 SUB .k-i STZ
-				!&poke
-				&small
-					.k-i LDZ #01 SUB #02 ORA .Screen/auto DEO
-					#00 .k-i STZ
-				&poke
+				( explicit x per pixel: pixel-auto bit assignments
+				  differ between implementations — no auto here )
+				.k-s1 LDZ2 .Screen/x DEO2
 				.k-c LDZ .Screen/pixel DEO
+				.k-s1 LDZ2 INC2 .k-s1 STZ2
+				.k-i LDZ #01 SUB .k-i STZ
 				!&chunk
 			&rowend
 			.k-s3 LDZ2 INC2 .k-s3 STZ2
-			.k-w LDZ INC .k-w STZ
+			.k-w LDZ #01 SUB .k-w STZ
 			!&row
 		&rdone
-		#0008 .k-c STZ !&adv
+		#0009 .k-c STZ !&adv
 	&c-clr
 		#0000 .Screen/x DEO2
 		#0000 .Screen/y DEO2
 		( the fill bit + the color: the bg layer, to the edges )
-		.k-s2 LDZ2 .k-cpcb LDZ2 ADD2 INC2 LDA #80 ORA .Screen/pixel DEO
+		#0001 ;k-scr-field JSR2 #80 ORA .Screen/pixel DEO
 		#0002 .k-c STZ !&adv
 	&adv
 		.k-s2 LDZ2 .k-c LDZ #00 SWP ADD2 .k-s2 STZ2
 		!&sweep
 	&done
-		#0014 .k-cpcb LDZ2 #0010 ADD2 STA2
+		( the write cursor reset to the buffer base: the sb+0x10 )
+		#0014 .k-cpcb LDZ2 #0019 ADD2 STA2
 		#00 .k-scr-dirty STZ
 		#00 .k-scr-ready STZ
 		( TICK to the out-port 0 subscribers; a full conn drops the tick —
@@ -130,13 +137,13 @@
 		!&t-done
 		&t-sent
 		POP
-		&t-done
+	&t-done
 		( SIZE: the read-back vs the cached; a change reports w*2 h*2 )
-		.Screen/width DEI2 .k-cpcb LDZ2 #000c ADD2 LDA2 EQU2
-		.Screen/height DEI2 .k-cpcb LDZ2 #000e ADD2 LDA2 EQU2
+		.Screen/width DEI2 .k-cpcb LDZ2 #0015 ADD2 LDA2 EQU2
+		.Screen/height DEI2 .k-cpcb LDZ2 #0017 ADD2 LDA2 EQU2
 		AND ?&s-done
-		.Screen/width DEI2 .k-cpcb LDZ2 #000c ADD2 STA2
-		.Screen/height DEI2 .k-cpcb LDZ2 #000e ADD2 STA2
+		.Screen/width DEI2 .k-cpcb LDZ2 #0015 ADD2 STA2
+		.Screen/height DEI2 .k-cpcb LDZ2 #0017 ADD2 STA2
 		#04 #01 #04 .k-jt-create LDZ2 JSR2
 		DUP #ff EQU ?&s-done
 		.k-t3 STZ

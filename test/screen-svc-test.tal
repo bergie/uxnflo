@@ -9,7 +9,7 @@
   final assert (the same console rule). )
 
 |00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
-|20 @Screen &vector $2 &width $2 &height $2 &auto $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
+|20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
 |d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
 
 ~src/kernel.tal
@@ -36,12 +36,12 @@
 		.k-scr-ready LDZ #01 EQU ;m-ready tap-ok
 		( 2: the write cursor advanced past the buffer base )
 		.k-scr-pid LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2
-		#0010 ADD2 LDA2 #0014 GTH2 ;m-buffered tap-ok
+		#0019 ADD2 LDA2 #0014 GTH2 ;m-buffered tap-ok
 		JMP2r
 	&final
 		( 3: the write cursor reset to the buffer base by the drain )
 		.k-scr-pid LDZ #00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2 .k-p-pcbs LDZ2 ADD2
-		#0010 ADD2 LDA2 #0014 EQU2 ;m-drained tap-ok
+		#0019 ADD2 LDA2 #0014 EQU2 ;m-drained tap-ok
 		( 4: the tick collector holds one payload, the first byte 01 )
 		;t-c1-n LDA #01 EQU ;m-ticked tap-ok
 		( 5: the tick payload = 01 )
