@@ -81,6 +81,7 @@ test:
 	@out=`$(UXNCLI) build/arith-demo.rom`; \
 	[ "$$out" = "#" ] && echo "graph flatten smoke: OK" || { echo "graph flatten smoke: FAIL: [$$out]"; exit 1; }
 	node scripts/console-svc-test.mjs
+	node scripts/screen-svc-test.mjs
 
 # Compile a .fbp graph into a runnable ROM with the POSIX build chain
 # (the toolchain ROMs under uxncli, assembled by the vendored Drifblim;

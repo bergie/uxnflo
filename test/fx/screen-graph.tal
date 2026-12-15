@@ -63,7 +63,7 @@
 		.k-t3 LDZ #04 LTH ?&len1
 		#04 .k-t3 STZ
 		&len1
-		.k-t2 STZ
+		.k-t3 LDZ .k-t2 STZ
 		( the memcpy: push the src, the dst, the len )
 		.k-s1 LDZ2
 		;t-c1-buf
