@@ -1,0 +1,11 @@
+%rec: Contact
+
+Type: contact
+Uid: e5e5e5e5-5555-4e8b-9d21-0c8e5a112233
+Fn: Eve Email
+Email: eve@example.net
+Tel: +358-40-555-0123
+Route: email eve@example.net
+RnsIdentity: 4b7a1c9d0e2f4a6b8c0d2e4f6a8b0c2d
+Categories: sailing,friends
+Rev: 2026-12-06T13:15:00Z

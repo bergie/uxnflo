@@ -1,0 +1,18 @@
+%rec: Contact
+
+Type: contact
+Uid: 7f3b9c12-4a10-4e8b-9d21-0c8e5a112233
+Fn: Mark Qvist
+N: Qvist;Mark
+Org: Reticulum Network
+Email: mark@unsigned.io
+Tel: +64-21-555-0199
+Route: lxmf 8a4f9c2b1e0d7a6c5b4a3f2e1d0c9b8a handheld
+Route: meshtastic !9e8d7c6b boat-node
+Route: matrix @mark:matrix.org fediverse
+Route: winlink W1AW
+RnsIdentity: 3b7a1c9d0e2f4a6b8c0d2e4f6a8b0c2d
+Tz: Pacific/Auckland
+Categories: reticulum,dev
+Note: Creator of Reticulum. Prefer LXMF or email when offshore.
+Rev: 2026-12-01T08:00:00Z

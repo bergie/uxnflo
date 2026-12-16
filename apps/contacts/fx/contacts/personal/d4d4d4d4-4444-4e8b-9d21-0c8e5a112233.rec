@@ -1,0 +1,9 @@
+%rec: Contact
+
+Type: contact
+Uid: d4d4d4d4-4444-4e8b-9d21-0c8e5a112233
+Fn: dana Test
+Route: meshtastic !9e8d7c6b boat-node
+Route: lxmf 9c4f9c2b1e0d7a6c5b4a3f2e1d0c9b8a handheld
+RnsIdentity: 3b7a1c9d0e2f4a6b8c0d2e4f6a8b0c2d
+Rev: 2026-12-05T12:00:00Z
