@@ -24,6 +24,9 @@
   sb: +00 path-len +01 line +02 cur(2) +04 in-path $40
       +44 stmt-open +45 arrows +46 sp +47 n-words
       +48 have-comp +49 comp-anon +4a comp-at +4b e-type
+      +4c arrow-pends (sync: set at arrow lex, cleared by the arrow's
+        flow post — the arrows count is flow-paced and reads stale at
+        an EOF that lands in the same activation as the arrow)
       +4f f-left-len +50 f-node-len +51 f-right-len +52 f-comp-len
       +54 f-left $40 +94 f-node $40 +d4 f-right $40 +114 f-comp $40 )
 
@@ -324,18 +327,22 @@
 		?&tok
 		JMP2r
 	&eof
-		( close any open element and statement: an unfinished
-		  statement at EOF ends there )
 		POP ( the peeked NUL byte: without this the EOF path leaks
 		  one byte per file and scan-run rides it out the door )
-		#00 ;scan-sb JSR2 #0046 ADD2 STA
-		;scan-end-stmt JSR2
-		( the file boundary is the drive's delimiter close token
-		  (the &close handler below) — the EOF must clear the flow:
-		  leaving the lex step set would re-run the lex at EOF forever,
-		  and it must not emit a second file-close bracket either )
+		( with no statement open, a leftover lex-continuation step
+		  would re-run the lex at EOF forever — clear it. The eol
+		  shape checks must NOT run here: a statement already closed
+		  by its line break leaves stale arrows/word cells behind )
+		;scan-sb JSR2 #0044 ADD2 LDA ?&eofopen
 		#00 ;scan-sb JSR2 #0158 ADD2 STA
 		JMP2r
+		&eofopen
+			( an unfinished statement at EOF ends there — the same
+			  shape as a line break: the arrow-without-target check,
+			  the statement close, and the close chain the end-stmt
+			  armed must DRAIN through the flow, not be wiped )
+			;scan-eol JSR2
+			JMP2r
 
 ( -- f^ ; run ONE step of the emit flow machine. The flow cell at
   sb+0x158 names the step; every step emits at most one IP, parks the
@@ -485,6 +492,7 @@
 		;scan-emit JSR2
 		;scan-sb JSR2 #0045 ADD2 LDA INC
 		;scan-sb JSR2 #0045 ADD2 STA
+		#00 ;scan-sb JSR2 #004c ADD2 STA ( the sync flag: posted )
 		#13 #0158 ;pk-st JSR2
 		#04
 		JMP2r
@@ -505,6 +513,7 @@
 		;scan-emit JSR2
 		;scan-sb JSR2 #0045 ADD2 LDA INC
 		;scan-sb JSR2 #0045 ADD2 STA
+		#00 ;scan-sb JSR2 #004c ADD2 STA ( the sync flag: posted )
 		#13 #0158 ;pk-st JSR2
 		#04
 		JMP2r
@@ -797,6 +806,9 @@
 	  rejects a statement that ends on an arrow — connections
 	  continue across lines only after a comma )
 	;scan-sb JSR2 #0045 ADD2 LDA ?&arrchk
+	( the arrows count is flow-paced: an arrow lexed in this same
+	  activation still pends — the sync flag catches it at EOF )
+	;scan-sb JSR2 #004c ADD2 LDA ?&arrchk
 	!&eold
 	&arrchk
 		;scan-sb JSR2 #0047 ADD2 LDA ?&eold
@@ -828,7 +840,14 @@
 	  open emit paces with the iip-number accumulation as the post )
 	POP
 	#11 ;scan-elem-beg JSR2
+	?&derr
+	#00
 	JMP2r
+	&derr
+		( the statement was already open: the post was discarded
+		  and the digit would never be consumed — the lex re-peeks
+		  it forever. An IIP cannot begin mid-statement )
+		;scan-e-char ;scan-err JSR2
 	&minus
 		POP
 		#01 ;scan-peekn JSR2
@@ -837,7 +856,15 @@
 		POP
 		( -digit: a negative IIP number begins a fresh element )
 		#11 ;scan-elem-beg JSR2
+		?&merr
+		#00
 		JMP2r
+		&merr
+			( the statement was already open: the elem-beg post was
+			  discarded and the '-' would never be consumed — the lex
+			  re-peeks it forever. An IIP cannot begin mid-statement:
+			  the comma is the separator )
+			;scan-e-char ;scan-err JSR2
 	&arrow
 		POP
 		;scan-arrow JSR2
@@ -1107,6 +1134,10 @@
 	;scan-adv JSR2 ( past '-' )
 	;scan-adv JSR2 ( past '>' )
 	#03 ;scan-sb JSR2 #0156 ADD2 STA
+	( the sync arrow-pends flag: the arrows count only moves at
+	  the flow post, and an EOF in this same activation must
+	  still see the pending arrow in scan-eol's check )
+	#01 ;scan-sb JSR2 #004c ADD2 STA
 	#01 ;scan-assemble JSR2
 	JMP2r
 
@@ -1115,6 +1146,9 @@
 @scan-meta ( -- f^ )
 	;scan-adv JSR2 ( past '-' )
 	;scan-adv JSR2 ( past '(' )
+	( the meta arrow also pends sync — its f5 post moves the
+	  flow-paced arrows count, same rationale as scan-arrow's )
+	#01 ;scan-sb JSR2 #004c ADD2 STA
 	#0000 .s-i STZ2
 	&key
 		;scan-peek JSR2
