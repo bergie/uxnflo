@@ -32,6 +32,7 @@
 @e-parse "malformed-json 0a 00
 @e-sub "subgraph-load-failed 0a 00
 @e-submiss "subgraph-missing-path: 0a 00
+@e-dang "dangling-connection: 0a 00
 @e-port "unmatched-subgraph-port: 0a 00
 @e-nodecap "node-overflow 0a 00
 @e-edgecap "edge-overflow 0a 00
@@ -136,6 +137,36 @@
 			.c-h3 LDZ2 #0001 SUB2 .c-h3 STZ2
 			!&s
 	&yes #01 JMP2r
+
+( off* -- idx* ; the LIVE node whose pool id matches, or ffff.
+  Emit-time closure: every connection must land on a node that
+  survived expansion — a deleted instance or an unknown id is a
+  remap that missed its chain and fails loudly instead of emitting
+  a dangling connection far from its cause )
+@fl-node-live ( off* -- idx* )
+	.c-s5 STZ2
+	#0000 .c-s4 STZ2
+	&l
+		.c-s4 LDZ2 .c-n LDZ2 LTH2 ?&lt
+		#ffff
+		JMP2r
+	&lt
+		.c-s5 LDZ2 ;p-pool ADD2
+		.c-s4 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 LDA2
+		;p-pool ADD2
+		;fl-streq JSR2
+		?&hit
+		.c-s4 LDZ2 INC2 .c-s4 STZ2
+		!&l
+	&hit
+		( the deleted flag: an expanded instance is not a live target )
+		.c-s4 LDZ2 #0003 MUL2 #0002 MUL2 ;n-buf ADD2 #0004 ADD2
+		LDA #ff EQU ?&miss
+		.c-s4 LDZ2
+		JMP2r
+	&miss
+		#ffff
+		JMP2r
 
 ( str* -- len* — the h4 cell )
 @fl-slen ( str* -- len* )

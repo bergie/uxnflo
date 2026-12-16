@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    { "id": "Y", "component": "uxnflo/add" },
+    { "id": "Z", "component": "uxnflo-test/consume" }
+  ],
+  "edges": [
+    { "source": { "id": "Y", "port": "res" }, "target": { "id": "Z", "port": "value" } }
+  ],
+  "inits": [],
+  "inports": { "in": { "process": "Y", "port": "in" } },
+  "outports": { "res": { "process": "Y", "port": "out" } }
+}

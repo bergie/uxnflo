@@ -70,6 +70,15 @@
 			.c-s2 LDZ2 .c-e LDZ2 LTH2 ?&n3
 			!&n3d
 			&n3
+				( the closure: both ends must name a live node — a
+				  remap miss on an expanded instance would otherwise
+				  emit a dangling connection far from its cause )
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 LDA2
+				;fl-node-live JSR2
+				#ffff EQU2 ?&dangs
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2 LDA2
+				;fl-node-live JSR2
+				#ffff EQU2 ?&dangt
 				;p-esrc ;fl-elit JSR2
 				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 LDA2
 				;fl-pool-str JSR2
@@ -92,6 +101,14 @@
 				&enl
 				.c-s2 LDZ2 INC2 .c-s2 STZ2
 				!&w3
+			&dangs
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 LDA2
+				;p-pool ADD2
+				;e-dang ;fl-fail-name JSR2
+			&dangt
+				.c-s2 LDZ2 #0008 MUL2 ;e-buf ADD2 #0004 ADD2 LDA2
+				;p-pool ADD2
+				;e-dang ;fl-fail-name JSR2
 			&n3d
 			;p-acl ;fl-elit JSR2
 			!&edone
@@ -107,6 +124,10 @@
 			.c-s2 LDZ2 .c-in LDZ2 LTH2 ?&n4
 			!&n4d
 			&n4
+				( the closure: the init's target must be a live node )
+				.c-s2 LDZ2 #0008 MUL2 ;i-buf ADD2 INC2 INC2 LDA2
+				;fl-node-live JSR2
+				#ffff EQU2 ?&dangi
 				;p-ent ;fl-elit JSR2
 				;p-datak ;fl-elit JSR2
 				.c-s2 LDZ2 #0008 MUL2 ;i-buf ADD2 LDA2
@@ -126,6 +147,10 @@
 				&inl
 				.c-s2 LDZ2 INC2 .c-s2 STZ2
 				!&w4
+			&dangi
+				.c-s2 LDZ2 #0008 MUL2 ;i-buf ADD2 INC2 INC2 LDA2
+				;p-pool ADD2
+				;e-dang ;fl-fail-name JSR2
 			&n4d
 			;p-acln ;fl-elit JSR2
 			!&idone

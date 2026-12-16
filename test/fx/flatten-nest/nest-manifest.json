@@ -1,0 +1,14 @@
+{
+  "components": [
+    {
+      "name": "add2",
+      "kind": "subgraph",
+      "path": "test/fx/flatten-nest/sub2.json"
+    },
+    {
+      "name": "inner2",
+      "kind": "subgraph",
+      "path": "test/fx/flatten-nest/inner.json"
+    }
+  ]
+}

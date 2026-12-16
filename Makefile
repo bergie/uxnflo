@@ -77,6 +77,7 @@ test:
 	@out=`$(UXNCLI) build/say-first.rom`; \
 	case "$$out" in *"Hello, World!"*) echo "graph wake smoke: OK";; *) echo "graph wake smoke: FAIL: $$out"; exit 1;; esac
 	node scripts/flatten-smoke.mjs
+	node scripts/flatten-nest-smoke.mjs
 	sh scripts/build-graph.sh apps/hello/arith-demo.fbp
 	@out=`$(UXNCLI) build/arith-demo.rom`; \
 	[ "$$out" = "#" ] && echo "graph flatten smoke: OK" || { echo "graph flatten smoke: FAIL: [$$out]"; exit 1; }

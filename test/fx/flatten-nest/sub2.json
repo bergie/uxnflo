@@ -1,0 +1,22 @@
+{
+  "nodes": [
+    {
+      "id": "X",
+      "component": "inner2"
+    }
+  ],
+  "edges": [],
+  "inits": [],
+  "inports": {
+    "in": {
+      "process": "X",
+      "port": "in"
+    }
+  },
+  "outports": {
+    "res": {
+      "process": "X",
+      "port": "res"
+    }
+  }
+}
