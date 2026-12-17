@@ -55,6 +55,7 @@ const suites = [
   ['test/msg-getstr-test.tal', null],
   ['test/text-concat-test.tal', null],
   ['test/data-tee-test.tal', null],
+  ['test/data-lines-test.tal', null],
   ['test/data-delay-test.tal', null],
   ['test/logic-toggle-test.tal', null],
   ['test/logic-sticky-test.tal', null],

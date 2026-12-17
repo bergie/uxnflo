@@ -1,0 +1,172 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( data-lines-graph.tal — the graph fixture for data-lines-test: the
+  test driver, the string observer, and the gt tables.
+  Graph: the driver opens the substream f1, sends three data chunks
+  whose boundaries split words mid-line (alpha|be / ta|gam / ma),
+  with the last chunk carrying two complete lines, closes the file,
+  then ends the stream. The lines component (in 0, eorec 1, out 0)
+  reassembles and emits one IP per line; the eorec IIP "====" is
+  pre-filled on conn 1 by the build. The out conn runs at cap 1 so
+  every line send parks mid-flow until the observer drains — the
+  full park/resume machinery is exercised.
+  Expected out: alpha beta gamma d1 d2 then the in-band marker ==== )
+
+( test driver: out0 steps through open/data/data/data/close then
+  the stream close. Sends through ip-open/ip-data/ip-close. On a
+  block the created IP is parked with the kernel and the step
+  advances — the wake's retry delivers THAT IP (the text-concat
+  convention); the marker wake only clears the marker and loops.
+  State: +00 step )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&cont
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		( the arena freed: the same step re-runs )
+		!&loop
+	&cont
+		#00 #03fb ;pk-st JSR2
+		!&loop
+	&loop
+		#0000 ;pk-ld JSR2
+		#05 EQU ?&do-eos
+		#0000 ;pk-ld JSR2
+		#00 EQU ?&st-open
+		#0000 ;pk-ld JSR2
+		#01 EQU ?&st-d1
+		#0000 ;pk-ld JSR2
+		#02 EQU ?&st-d2
+		#0000 ;pk-ld JSR2
+		#03 EQU ?&st-d3
+		#0000 ;pk-ld JSR2
+		#04 EQU ?&st-close
+		!k-freeze
+	&st-open
+		;t-name #02 #00
+		;ip-open JSR2
+		!&s-done
+	&st-d1
+		;t-c1 #08 #00
+		;ip-data JSR2
+		!&s-done
+	&st-d2
+		;t-c2 #06 #00
+		;ip-data JSR2
+		!&s-done
+	&st-d3
+		;t-c3 #09 #00
+		;ip-data JSR2
+		!&s-done
+	&st-close
+		#00
+		;ip-close JSR2
+	&s-done
+		DUP ?&sent
+		( blocked: the IP rides the kernel park — advance the step,
+		  the wake's retry delivers THIS IP (text-concat convention) )
+		POP
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		#02 JMP2r
+	&sent
+		DUP #03 EQU ?&arena
+		POP
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&arena
+		JMP2r
+	&do-eos
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+
+( string observer: appends every data payload to the state block as
+  a len-prefixed record and terminates on EOS. State: +00 count,
+  +01 cursor* (first activation: 4), +03 record-len scratch,
+  +04.. records )
+@comp-sob ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&done
+		POP
+		SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&park
+		POP
+		pk-recv-park
+	&done
+		POP
+		#00 JMP2r
+	&data
+		POP
+		#003d ;pk-st JSR2
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		( [addr* len^] — the len moves to the scratch cell )
+		#0003 ;pk-st JSR2
+		( the first record: the cursor starts past the cells )
+		#0001 ;pk-ld2 JSR2
+		#0000 EQU2 ?&init
+		!&count
+		&init
+			#0004 #0001 ;pk-st2 JSR2
+		&count
+			#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+			( the len byte lands at sb+cursor )
+			#0003 ;pk-ld JSR2
+			.k-jt-state LDZ2 JSR2 INC2 LDA2
+			.k-jt-state LDZ2 JSR2 ADD2
+			STA
+			( the payload lands at sb+cursor+1 )
+			.k-jt-state LDZ2 JSR2 INC2 LDA2
+			.k-jt-state LDZ2 JSR2 ADD2
+			INC2
+			#0003 ;pk-ld JSR2
+			#00 SWP
+			;k-memcpy JSR2
+			POP2 POP2
+			( cursor += 1 + len )
+			.k-jt-state LDZ2 JSR2 INC2
+			DUP2 LDA2
+			#0003 ;pk-ld JSR2
+			#00 SWP
+			INC2
+			ADD2
+			SWP2
+			STA2
+			#003d ;pk-ld JSR2
+			.k-jt-drop LDZ2 JSR2
+			!&loop
+
+@g-classes =comp-driver =comp-lines =comp-sob
+
+@gt-nodes 03
+	0000 0000 00 00 01
+	0007 0000 01 02 01
+	000d 0000 02 01 00
+@gt-edges 02
+	00 00 01 00 04
+	01 00 02 00 01
+@gt-iips 01
+	01 01 01 03 04 0000
+@gt-names "driver 00 "lines 00 "sob 00
+@gt-data 3d 3d 3d 3d
+@t-name "f1 00
+@t-c1 "alpha 0a "be
+@t-c2 "ta 0a "gam
+@t-c3 "ma 0a "d1 0a "d2 0a

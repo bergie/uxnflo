@@ -1,0 +1,210 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/lines.tal — the layer-0 line splitter, doc 3 str/lines.
+  in (port 0): a bracketed text substream (open/data/close per file, the
+  fswalk shape); eorec (port 1): an IIP — the end-of-record marker line;
+  out (port 0): complete LF-terminated lines, one data IP per line,
+  brackets dropped, the marker emitted in-band at each close. Partial
+  lines carry across the 255-byte IP chunks in the sb carry buffer; a
+  line (and the carry) is capped at 255 bytes — the IP payload cap — and
+  overruns freeze with line-cap-exceeded. Runs until the in stream's EOS,
+  then closes the out and terminates. The eorec IIP is drained eagerly at
+  first activation (k-poll prefers the lowest ready conn and would starve
+  the marker port); the IIP conn is pre-filled and pre-closed at build, so
+  the drain is idempotent. Park discipline (SPEC 3.9): a send block parks
+  the created slot (id 2) and the state advances past the consumed line,
+  so the completed-retry wake (marker sb+0x3fb) continues at the NEXT
+  line; an arena-full park (id 7) leaves the state untouched and the wake
+  re-runs the same emit. Phase: 0 idle, 1 scanning, 2 close-tail, 3
+  marker. State: +00 phase^ +01 has-marker^ +02 marker-len^ +03..82 marker
+  bytes (128 cap) +83 mask^ +84 carry-len* +86 base* +88 pending-line-len*
+  +90..18f carry (256). sb tail +0x3ec+ = park cells. )
+
+@comp-lines ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&flow
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&id-init
+	DUP #01 EQU ?&id-ok
+	DUP #05 EQU ?&id-init
+	DUP #07 EQU ?&id-ok
+	POP !k-freeze
+&id-init POP !&init-drain
+&id-ok POP
+&flow
+	#00 #03fb ;pk-st JSR2 ( consume the retry-completion marker )
+	#0000 ;pk-ld JSR2 #01 EQU ?&scan
+	#0000 ;pk-ld JSR2 #02 EQU ?&c-tail
+	#0000 ;pk-ld JSR2 #03 EQU ?&c-mark
+	#0000 ;pk-ld JSR2 #00 EQU ?&loop
+	!k-freeze
+
+( the eorec drain: the marker IIP is pre-filled at build and the conn
+  pre-closed, so draining at first activation is idempotent and safe —
+  poll prefers the lowest ready conn and would starve the marker port )
+&init-drain
+	#01 .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&init-block
+	DUP #02 EQU ?&init-eos
+	POP SWP
+	DUP #01 EQU ?&eorec-data
+	DUP #02 EQU ?&eorec-brk ( brackets on eorec: drop them )
+	DUP #03 EQU ?&eorec-brk
+	!k-freeze
+&init-block POP #01 #05 pk-recv-park-id
+&init-eos POP #0083 ;pk-ld JSR2 #02 ORA #0083 ;pk-st JSR2 !&loop
+&eorec-brk POP .k-jt-drop LDZ2 JSR2 !&init-drain
+
+( the recv loop: poll answers port^ ready^ and parks the process itself
+  when a live port has nothing ready; port^ 0^ = all dead. Mask bit set =
+  dead/skip: eorec is drained and masked, port 0 stays live. The port
+  byte IS the conn: 0 = the in stream )
+&loop
+	#0083 ;pk-ld JSR2
+	.k-jt-poll LDZ2 JSR2
+	DUP ?&l-ready
+	POP2 !&eos-in
+&l-ready
+	POP .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&p0-block
+	DUP #02 EQU ?&eos-in2
+	POP SWP
+	DUP #01 EQU ?&in-data
+	DUP #02 EQU ?&in-open
+	DUP #03 EQU ?&in-close
+	!k-freeze
+&p0-block POP #00 pk-recv-park
+&eos-in2 POP !&eos-in
+
+( the marker latch: cap 128 bytes, then has-marker <- 1 )
+&eorec-data
+	POP #003d ;pk-st JSR2 #003d ;pk-ld JSR2
+	.k-jt-ipdata LDZ2 JSR2 DUP #81 GTH ?&mcap
+	STH .k-jt-state LDZ2 JSR2 #0003 ADD2 STHr
+	DUP #0002 ;pk-st JSR2
+	#00 SWP ;k-memcpy JSR2
+	POP2 POP2
+	#01 #0001 ;pk-st JSR2
+	#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2 !&init-drain
+&mcap POP2 POP ;line-cap ;fline-freeze JSR2
+
+&in-open
+	( a fresh substream: the carry resets, the marker stays )
+	POP .k-jt-drop LDZ2 JSR2
+	#0000 #0084 ;pk-st2 JSR2 #0000 #0086 ;pk-st2 JSR2 !&loop
+&in-data
+	POP #003d ;pk-st JSR2 #003d ;pk-ld JSR2
+	.k-jt-ipdata LDZ2 JSR2
+	#00 SWP
+	( [addr* len*] — compact the consumed lines first )
+	#0086 ;pk-ld2 JSR2 #0000 EQU2 ?&ind-cap
+	#0084 ;pk-ld2 JSR2 #0086 ;pk-ld2 JSR2 SUB2 NIP
+	#0089 ;pk-st JSR2 #0086 ;pk-ld2 JSR2
+	( the move size, a byte: carry <= 0xff ) .k-jt-state LDZ2 JSR2 #0090
+	ADD2 ADD2
+	.k-jt-state LDZ2 JSR2 #0090 ADD2
+	#0089 ;pk-ld JSR2 #00 SWP ;k-memcpy JSR2 POP2 POP2
+	#0089 ;pk-ld JSR2 #00 SWP #0084 ;pk-st2 JSR2
+	#0000 #0086 ;pk-st2 JSR2
+&ind-cap
+	( the chunk must fit under the 255-byte carry cap — the IP payload cap )
+	#0084 ;pk-ld2 JSR2 ADD2
+	DUP2 #0100 LTH2 ?&ind-room
+	POP2 ;line-cap ;fline-freeze JSR2
+&ind-room
+	( [addr* total*] — total parked in sb+0x88: dst = carry + old
+	  carrylen, copy length = total - old carrylen, then carrylen <- total )
+	#0088 ;pk-st2 JSR2
+	#0084 ;pk-ld2 JSR2
+	.k-jt-state LDZ2 JSR2 #0090 ADD2 ADD2
+	#0088 ;pk-ld2 JSR2 #0084 ;pk-ld2 JSR2 SUB2
+	;k-memcpy JSR2 POP2 POP2
+	#0088 ;pk-ld2 JSR2 #0084 ;pk-st2 JSR2
+	#01 #0000 ;pk-st JSR2
+	#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2
+	!&scan
+&in-close POP .k-jt-drop LDZ2 JSR2 #02 #0000 ;pk-st JSR2 !&c-tail
+&eos-in
+	( the stream ended: close the out, done ) #00 .k-jt-close LDZ2 JSR2
+	#00 JMP2r
+
+( the scan: hunt the next LF from base, emit the line — one IP per pass;
+  the wake re-enters here through the phase dispatch )
+&scan
+	#0086 ;pk-ld2 JSR2
+	&sc-hunt
+		DUP2 #0084 ;pk-ld2 JSR2 LTH2 ?&sc-byte
+		POP2 ( no LF under the carry len: the tail waits )
+		#00 #0000 ;pk-st JSR2 !&loop
+	&sc-byte
+		.k-jt-state LDZ2 JSR2 #0090 ADD2
+		OVR2 ADD2 LDA
+		#0a EQU ?&sc-emit
+		INC2 !&sc-hunt
+	&sc-emit
+		( line = [base..q): the len lands in sb+0x88 so the blocked path
+		  can advance base after the send )
+		#0086 ;pk-ld2 JSR2 SUB2 #0088 ;pk-st2 JSR2
+		#0086 ;pk-ld2 JSR2
+		.k-jt-state LDZ2 JSR2 #0090 ADD2 ADD2
+		#0088 ;pk-ld2 JSR2 NIP
+		#00 ;ip-str JSR2
+		DUP ?&sc-sent
+		POP !&sc-adv ( blocked: the line rides the parked slot )
+	&sc-sent
+		DUP #03 EQU ?&sc-arena
+		POP
+		( sent: advance base, keep scanning in-activation )
+		#0086 ;pk-ld2 JSR2 #0088 ;pk-ld2 JSR2 INC2 ADD2
+		#0086 ;pk-st2 JSR2 !&scan
+	&sc-arena JMP2r ( arena-full: base intact — the wake re-emits )
+	&sc-adv
+		#0086 ;pk-ld2 JSR2 #0088 ;pk-ld2 JSR2 INC2 ADD2
+		#0086 ;pk-st2 JSR2
+		#02 JMP2r
+
+( the close sequence: emit the unterminated tail, then the marker, then
+  reset for the next substream )
+&c-tail
+	#0084 ;pk-ld2 JSR2 #0086 ;pk-ld2 JSR2 EQU2 ?&c-mark
+	#0086 ;pk-ld2 JSR2 .k-jt-state LDZ2 JSR2 #0090 ADD2 ADD2
+	#0084 ;pk-ld2 JSR2 #0086 ;pk-ld2 JSR2 SUB2 NIP
+	#00 ;ip-str JSR2
+	DUP ?&ct-sent
+	POP
+	( blocked: the tail rides the parked slot — consume it )
+	#0086 ;pk-ld2 JSR2 #0084 ;pk-st2 JSR2
+	#03 #0000 ;pk-st JSR2 #02 JMP2r
+&ct-sent
+	DUP #03 EQU ?&ct-arena
+	POP #03 #0000 ;pk-st JSR2 !&c-mark
+&ct-arena JMP2r
+
+&c-mark
+	#0001 ;pk-ld JSR2 ?&cm-go
+	!&c-reset
+	&cm-go
+		.k-jt-state LDZ2 JSR2 #0003 ADD2
+		#0002 ;pk-ld JSR2 #00 ;ip-str JSR2
+		DUP ?&cm-sent
+		POP
+		( blocked: the marker rides the parked slot — reset the carry and
+		  park; the wake resumes at phase 0 )
+		#0000 #0084 ;pk-st2 JSR2 #0000 #0086 ;pk-st2 JSR2
+		#00 #0000 ;pk-st JSR2
+		#02 JMP2r
+	&cm-sent
+		DUP #03 EQU ?&cm-arena
+		POP !&c-reset
+	&cm-arena JMP2r
+&c-reset
+	#0000 #0084 ;pk-st2 JSR2 #0000 #0086 ;pk-st2 JSR2
+	#00 #0000 ;pk-st JSR2 !&loop
+
+( msg* -- ; the diagnostic freeze )
+@fline-freeze ( msg* -- )
+	&pr LDAk ?&p2 !&pe
+	&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe POP2 #0a #19 DEO
+	!k-freeze
+
+@line-cap "line-cap-exceeded 0a 00
