@@ -1,0 +1,80 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/contacts-checks.tal — the contacts POC's acceptance
+  checks: quiescence, arena, and the written index.tsv byte-exact
+  against the committed golden. The TAP rides the AgentTest device
+  through test/tap.tal; the k-cfg's t-main hook fires after the
+  scheduler quiesces. )
+
+@t-main ( -- )
+	tap-init
+	#0004 tap-plan
+	( the VM must not have frozen )
+	.System/state DEI #00 EQU ;m-state tap-ok
+	( every process reached DONE — the headless graph runs 7 )
+	#01 .t-ok STZ
+	#00 .t-i STZ
+	&st
+		.t-i LDZ #07 LTH ?&stb
+		!&std
+	&stb
+		;k-pcbs .t-i LDZ #00 SWP #0610 MUL2 ADD2
+		INC2 INC2 LDA #05 EQU ?&stok
+		#00 .t-ok STZ
+	&stok
+		.t-i LDZ INC .t-i STZ
+		!&st
+	&std
+	.t-ok LDZ ;m-done tap-ok
+	( every IP slot is free )
+	#01 .t-ok STZ
+	#00 .t-i STZ
+	&sl
+		.t-i LDZ #10 LTH ?&slb
+		!&sld
+	&slb
+		;k-arena .t-i LDZ #00 SWP #0104 MUL2 ADD2 LDA #ff EQU ?&sf
+		#00 .t-ok STZ
+	&sf
+		.t-i LDZ INC .t-i STZ
+		!&sl
+	&sld
+	.t-ok LDZ ;m-free tap-ok
+	( the written index.tsv matches the committed golden byte-exact )
+	#00a0 ;c-name-gold ;fd-open JSR2
+	#00a0 ;t-got #0308 ;fd-read JSR2
+	.t-len STZ2
+	;t-got ;t-cap0 .t-len LDZ2 ;k-memcpy JSR2
+	POP2 POP2
+	.t-len LDZ2 .t-glen STZ2
+	#00a0 ;c-name-idx ;fd-open JSR2
+	#00a0 ;t-got #0308 ;fd-read JSR2
+	.t-len STZ2
+	#01 .t-ok STZ
+	.t-len LDZ2 .t-glen LDZ2 EQU2 ?&lenok
+	#00 .t-ok STZ
+	&lenok
+	( the bytes )
+	#00 .t-i STZ
+	&cmp
+		.t-i LDZ #00 SWP .t-glen LDZ2 LTH2 ?&cmpb
+		!&cmpd
+	&cmpb
+		;t-got .t-i LDZ2 ADD2 LDA
+		;t-cap0 .t-i LDZ2 ADD2 LDA
+		EQU ?&cmpn
+		#00 .t-ok STZ
+		!&cmpd
+	&cmpn
+		.t-i LDZ INC .t-i STZ
+		!&cmp
+	&cmpd
+	.t-ok LDZ ;m-gold tap-ok
+	tap-done
+	JMP2r
+
+@m-state "vm 20 "state 20 3d 20 30 00
+@m-done "all 20 "done 00
+@m-free "arena 20 "all 20 "free 00
+@m-gold "index 20 "golden 00
+@c-name-gold "golden/index.tsv 00
+@c-name-idx "index.tsv 00

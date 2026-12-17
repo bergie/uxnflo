@@ -1,0 +1,334 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/rec-sortcmp.tal — the contacts sort machinery (~included
+  after rec-sort.tal). The &eos body continues comp-recsort's label
+  scope. The ordering: fn ascending case-insensitive (pim.md §3.3),
+  the ascending-uid tiebreak. The bound sets hold the compared rows'
+  field bounds: set A at sb+35c..363 = [uid-s uid-e fn-s fn-e], set B
+  at sb+364..36b; the compared row pointers park at sb+37c/+37e; the
+  index array at sb+370..377. )
+
+	&eos
+		( identity index: idx[i] = i )
+		.k-jt-state LDZ2 JSR2 LDA #00 SWP
+		.k-jt-state LDZ2 JSR2 #0370 ADD2
+		;recsort-ident SWP2 ROT2
+		;k-memcpy JSR2
+		POP2 POP2
+		( insertion sort )
+		#01
+		&outer
+			( [i^] ; RS [i^] from &ibody )
+			DUP .k-jt-state LDZ2 JSR2 LDA LTH ?&ibody
+			POP !&sorted
+		&ibody
+			STH
+			STHkr
+			.k-jt-state LDZ2 JSR2 #036c ADD2 STA
+			!&inner
+		&inner
+			.k-jt-state LDZ2 JSR2 #036c ADD2 LDA
+			DUP ?&jbody
+			POP
+			STHr INC
+			!&outer
+		&jbody
+			( the compared rows' bound sets load from j, then the cmp )
+			;recsort-sets JSR2
+			;recsort-cmp JSR2
+			.k-jt-state LDZ2 JSR2 #036e ADD2 STA
+			.k-jt-state LDZ2 JSR2 #036e ADD2 LDA
+			?&swap
+			( no swap: j-- and continue )
+			.k-jt-state LDZ2 JSR2 #036c ADD2 LDA
+			#01 SUB
+			.k-jt-state LDZ2 JSR2 #036c ADD2 STA
+			!&inner
+		&swap
+			( tmp = idx[j] )
+			.k-jt-state LDZ2 JSR2 #036c ADD2 LDA
+			#00 SWP                    ( W [j as a short] )
+			.k-jt-state LDZ2 JSR2 #0370 ADD2
+			ADD2 LDA
+			.k-jt-state LDZ2 JSR2 #036d ADD2 STA
+			( idx[j] = idx[j-1] )
+			.k-jt-state LDZ2 JSR2 #036c ADD2 LDA
+			#00 SWP                    ( W [j as a short] )
+			.k-jt-state LDZ2 JSR2 #0370 ADD2
+			ADD2
+			STH2
+			.k-jt-state LDZ2 JSR2 #036c ADD2 LDA
+			#01 SUB #00 SWP            ( W [j-1 as a short] )
+			.k-jt-state LDZ2 JSR2 #0370 ADD2
+			ADD2 LDA
+			STH2r
+			STA
+			( idx[j-1] = tmp )
+			.k-jt-state LDZ2 JSR2 #036c ADD2 LDA
+			#01 SUB #00 SWP            ( W [j-1 as a short] )
+			.k-jt-state LDZ2 JSR2 #0370 ADD2
+			ADD2
+			STH2
+			.k-jt-state LDZ2 JSR2 #036d ADD2 LDA
+			STH2r
+			STA
+			( j-- and continue )
+			.k-jt-state LDZ2 JSR2 #036c ADD2 LDA
+			#01 SUB
+			.k-jt-state LDZ2 JSR2 #036c ADD2 STA
+			!&inner
+		&sorted
+			( emit idx[n] for n = 0..count-1 in sorted order; the emit
+			  counter lives in the cell sb+0x3f4 so a send park survives
+			  the activation boundary )
+			#00 #03f4 ;pk-st JSR2
+			&emit
+				#03f4 ;pk-ld JSR2
+				DUP .k-jt-state LDZ2 JSR2 LDA LTH ?&emitb
+				POP !&edone
+			&emit-cont
+				#03f4 ;pk-ld JSR2 INC #03f4 ;pk-st JSR2
+				!&emit
+			&emitb
+				( idx[n] as a short; get row ptr )
+				#03f4 ;pk-ld JSR2 #00 SWP
+				.k-jt-state LDZ2 JSR2 #0370 ADD2
+				ADD2 LDA
+				( row idx as a short; get row ptr )
+				#00 SWP
+				;recsort-row JSR2
+				( copy the row to a data IP: [ptr, len*] -> [data, len*] ->
+				  [src, len^, port]; the len's high byte doubles as port 0 )
+				DUP2 LDA2 STH2
+				INC2 INC2
+				STH2r
+				SWP
+				#01 #03fe ;pk-st JSR2
+				;ip-data JSR2
+				DUP #03 EQU ?&apark
+				#00 EQU ?&ab
+				!&emit-cont
+			&edone
+				( reset for the next rebuild batch: the first row re-inits
+				  the tail, so only the count needs zeroing )
+				#00
+				.k-jt-state LDZ2 JSR2
+				STA
+				( batch marker: close bracket on the index stream,
+				  same port the data rows go out )
+				#02 #03fe ;pk-st JSR2
+				#00 ;ip-close JSR2
+				DUP #03 EQU ?&apark
+				#00 EQU ?&ab
+				!&close-cont
+			&close-cont
+				!&loop
+		&ab
+			#02 JMP2r
+
+	&apark
+		POP #03 JMP2r
+
+@recsort-ident 00 01 02 03 04 05 06 07
+
+( idx* -- ptr* ; pointer to row idx, a [len* bytes..] record )
+@recsort-row ( idx* -- ptr* )
+	.k-jt-state LDZ2 JSR2 INC2
+	SWP2
+	&walk
+		( [ptr*, n*] — ptr on top, n below; loop nets zero )
+		DUP2 #0000 EQU2 ?&done
+		SWP2 DUP2 LDA2 #0002 ADD2 ADD2 SWP2 #0001 SUB2
+		!&walk
+	&done
+	POP2
+	JMP2r
+
+( p* bend* -- p-end* ; scan forward to the next TAB or bend )
+@recsort-scan ( p* bend* -- p-end* )
+	STH2
+	&fs
+		DUP2 LDA #09 EQU ?&fe
+		( continue while p < bend )
+		DUP2 STH2kr LTH2 ?&adv
+		!&fe
+		&adv
+			INC2
+			!&fs
+	&fe
+		POP2r
+	POP2
+	JMP2r
+
+( row* set* -- ; scan the row's uid (f0) and fn (f1) bounds into the
+  4-short set: [s0 e0 s1 e1]. row* and set* are absolute; no kernel
+  calls inside — the k-s scratch stays live )
+@recsort-bounds ( row* set* -- )
+	.k-s3 STZ2
+	DUP2 LDA2 .k-s1 STZ2 ( the len )
+	INC2 INC2 .k-s2 STZ2 ( data )
+	( bend = data + len )
+	.k-s2 LDZ2 .k-s1 LDZ2 ADD2 .k-s2 STZ2
+	( f0: s0 = data @set+0, e0 = scan @set+2 )
+	.k-s1 LDZ2 .k-s3 LDZ2 STA2
+	.k-s1 LDZ2 .k-s2 LDZ2 ;recsort-scan JSR2
+	.k-s3 LDZ2 #0002 ADD2 STA2
+	( f1: s1 = e0+1 @set+4, e1 = scan @set+6 )
+	.k-s3 LDZ2 #0002 ADD2 LDA2 INC2
+	.k-s3 LDZ2 #0004 ADD2 STA2
+	.k-s3 LDZ2 #0004 ADD2 LDA2
+	.k-s2 LDZ2 ;recsort-scan JSR2
+	.k-s3 LDZ2 #0006 ADD2 STA2
+	JMP2r
+
+( j^ -- ; load the compared rows' bound sets: A = idx[j-1] → set A
+  (state+35c), B = idx[j] → set B (state+364); the row pointers park
+  at sb+37c/+37e for the emit )
+@recsort-sets ( j^ -- )
+	.rec/zj STZ
+	( A: idx[j-1] )
+	.rec/zj LDZ #01 SUB #00 SWP
+	.k-jt-state LDZ2 JSR2 #0370 ADD2 ADD2 LDA
+	;recsort-row JSR2
+	DUP2 .k-jt-state LDZ2 JSR2 #037c ADD2 STA2
+	.k-jt-state LDZ2 JSR2 #035c ADD2
+	;recsort-bounds JSR2
+	( B: idx[j] )
+	.rec/zj LDZ #00 SWP
+	.k-jt-state LDZ2 JSR2 #0370 ADD2 ADD2 LDA
+	;recsort-row JSR2
+	DUP2 .k-jt-state LDZ2 JSR2 #037e ADD2 STA2
+	.k-jt-state LDZ2 JSR2 #0364 ADD2
+	;recsort-bounds JSR2
+	JMP2r
+
+( c^ -- c^ ; fold ASCII A-Z to lower case )
+@recsort-fold ( c^ -- c^ )
+	DUP #41 LTH ?&r
+	DUP #5a GTH ?&r
+	#20 ADD
+	&r
+		JMP2r
+
+( -- r^ ; compare the fn fields from the bound sets: 0 A<B, 1 A>B,
+  2 equal. A's fn bounds at sb+360/362, B's at sb+368/36a )
+@recsort-fcmp-fn ( -- r^ )
+	#00 .k-i STZ
+	&l
+		( a exhausted? i >= a-len )
+		.k-i LDZ #00 SWP
+		.k-jt-state LDZ2 JSR2 #0362 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0360 ADD2 LDA2
+		SUB2
+		LTH ?&ahave
+		!&adone
+	&ahave
+		( ca = fold(A fn[i]) )
+		.k-jt-state LDZ2 JSR2 #0360 ADD2 LDA2
+		.k-i LDZ #00 SWP ADD2 LDA
+		;recsort-fold JSR2
+		.rec/zj STZ
+		( b exhausted? )
+		.k-i LDZ #00 SWP
+		.k-jt-state LDZ2 JSR2 #036a ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0368 ADD2 LDA2
+		SUB2
+		LTH ?&bhave
+		( b done, a has more: A > B )
+		#01
+		JMP2r
+	&bhave
+		.k-jt-state LDZ2 JSR2 #0368 ADD2 LDA2
+		.k-i LDZ #00 SWP ADD2 LDA
+		;recsort-fold JSR2
+		( ca vs cb )
+		DUP .rec/zj LDZ EQU ?&eqb
+		.rec/zj LDZ LTH ?&lt0
+		POP
+		#01
+		JMP2r
+	&lt0
+		POP
+		#00
+		JMP2r
+	&eqb
+		POP
+		.k-i LDZ INC .k-i STZ
+		!&l
+	&adone
+		( a exhausted: b has more ? A < B : equal )
+		.k-i LDZ #00 SWP
+		.k-jt-state LDZ2 JSR2 #036a ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0368 ADD2 LDA2
+		SUB2
+		LTH2 ?&bmore
+		#02
+		JMP2r
+	&bmore
+		#00
+		JMP2r
+
+( -- r^ ; compare the uid fields: A's bounds at sb+35c/35e, B's at
+  sb+364/366 — the fcmp-fn walker with the other cells )
+@recsort-fcmp-uid ( -- r^ )
+	#00 .k-i STZ
+	&l
+		.k-i LDZ #00 SWP
+		.k-jt-state LDZ2 JSR2 #035e ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #035c ADD2 LDA2
+		SUB2
+		LTH ?&ahave
+		!&adone
+	&ahave
+		.k-jt-state LDZ2 JSR2 #035c ADD2 LDA2
+		.k-i LDZ #00 SWP ADD2 LDA
+		.rec/zj STZ
+		.k-i LDZ #00 SWP
+		.k-jt-state LDZ2 JSR2 #0366 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0364 ADD2 LDA2
+		SUB2
+		LTH ?&bhave
+		#01
+		JMP2r
+	&bhave
+		.k-jt-state LDZ2 JSR2 #0364 ADD2 LDA2
+		.k-i LDZ #00 SWP ADD2 LDA
+		DUP .rec/zj LDZ EQU ?&eqb
+		.rec/zj LDZ LTH ?&lt0
+		POP
+		#01
+		JMP2r
+	&lt0
+		POP
+		#00
+		JMP2r
+	&eqb
+		POP
+		.k-i LDZ INC .k-i STZ
+		!&l
+	&adone
+		.k-i LDZ #00 SWP
+		.k-jt-state LDZ2 JSR2 #0366 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0364 ADD2 LDA2
+		SUB2
+		LTH2 ?&bmore
+		#02
+		JMP2r
+	&bmore
+		#00
+		JMP2r
+
+( -- lt^ ; the ordering verdict for idx[j-1] vs idx[j]: the fn compare
+  first, the ascending-uid tiebreak on a tie. 1 = swap )
+@recsort-cmp ( -- lt^ )
+	;recsort-fcmp-fn JSR2
+	DUP #02 EQU ?&tie
+	JMP2r
+	&tie
+		POP
+		;recsort-fcmp-uid JSR2
+		DUP #02 EQU ?&tie2
+		JMP2r
+	&tie2
+		POP
+		#00
+		JMP2r

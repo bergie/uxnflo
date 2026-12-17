@@ -1,0 +1,13 @@
+# apps/contacts/contacts.fbp — the contacts POC headless slice: walk the
+# scope's recfiles, parse, build the §3.3 index rows, sort by fn
+# case-insensitive, write index.tsv. The rebuild trigger is the scope
+# IIP straight into the walker (no action ring in the headless slice).
+'contacts/personal' -> rebuild Fswalk(uxnflo/fswalk)
+Fswalk path -> req File1(uxnflo/file1)
+File1 data -> listing Fswalk
+Fswalk tasks -> file Recparse(contacts/recparse)
+Recparse fields -> fields Recrow(contacts/recrow)
+Recrow row -> rows Recsort(contacts/recsort)
+Recsort index -> index Recixwrite(contacts/recixwrite)
+Recixwrite write -(ring=8)> req File2(uxnflo/file2)
+File2 reply -> reply Recixwrite

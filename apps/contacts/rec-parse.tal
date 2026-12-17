@@ -1,0 +1,236 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/rec-parse.tal — recfile parser component (pim.md §3).
+  in0: per-file substreams from the walker: open(label = name) data* close,
+       then a final close (end-of-stream). Files arrive chunked at the
+       IP payload cap (255), so the parser carries partial lines across
+       chunks — a per-line machine, not a per-chunk prefix check.
+  out0: per valid contact: data(uid) data(fn) data(rproto) data(raddr)
+        data(rns) data(categories) close; invalid files emit nothing.
+  A file is skipped (warning counted) when the %rec: header is missing,
+  Type is not `contact`, or Uid / Fn are absent (pim.md §3.2 required
+  fields). The first Route wins: proto = the value up to the first
+  space, address = the rest with the optional trailing label (the last
+  space-separated token) dropped.
+  State (uniform 0x40 stride so the emit site maps linearly):
+  +000 uid +040 fn +080 rproto +0c0 raddr +100 rns +140 categories
+  +180 type +190 line buffer (0x60) +1f0 line-len(2) +1f2 found-mask(2)
+  +1f4 warnings(2) +1f6 task-open +1f7 first-line +1f8 route-seen
+  +1f9 skip +1fa key scratch (0x20)
+  Mask bits: 1 uid 2 fn 4 route 8 rns 16 categories 32 type. )
+( Stack discipline: byte values (ip^, len^) go to the return stack or
+  the kernel zero-page scratch immediately; the working stack stays
+  short-aligned. )
+
+( -- done^ ; emit one field data IP from the site's slot: the slot is
+  (site-1) * 0x40 into the state block )
+@rec-emit-field ( site^ -- done^ )
+	#01 SUB #40 MUL #00 SWP
+	.k-jt-state LDZ2 JSR2 ADD2
+	DUP2 ;s-len JSR2
+	NIP ( s-len yields a short; ip-data takes the low byte )
+	#00
+	;ip-data JSR2
+	JMP2r
+
+@comp-recparse ( -- )
+	;pk-send-resume JSR2
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c: 1-6 the next field, 7 the close, 8 the loop )
+	#03fb ;pk-ld JSR2 ?&send-cont
+	#03fa ;pk-ld JSR2 #01 EQU ?&resume
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #02 EQU ?&open
+		DUP #01 EQU ?&data
+		DUP #03 EQU ?&close
+		POP POP !k-freeze
+	&eos
+		POP ( the flag=2: the command stream closed )
+		#00
+		.k-jt-close LDZ2 JSR2
+		#00 JMP2r ( park 0: done )
+	&park
+			POP ( the flag=0: the conn follows )
+		;pk-recv-park JSR2
+	&resume
+		!&loop
+	&send-cont
+		#00 #03fb ;pk-st JSR2 ( consume the completion marker )
+		#003c ;pk-ld JSR2
+		( the completed site: 1-6 a field, 7 the close, 8 the loop )
+		DUP #08 GTH ?&f-loop
+		#003c ;pk-st JSR2
+		!&f-emit
+	&open
+		POP .k-jt-drop LDZ2 JSR2
+		( clear the field slots and the per-file state: contacts may
+		  omit fields, and a stale value from the previous file would
+		  otherwise be emitted )
+		#00 .k-i STZ
+		&clr
+			.k-i LDZ #90 LTH ?&clrb !&clrd
+			&clrb
+				#00
+				.k-jt-state LDZ2 JSR2
+				.k-i LDZ #00 SWP
+				ADD2
+				STA
+				.k-i LDZ INC .k-i STZ
+				!&clr
+		&clrd
+		( the mask, the skip and the line length: the value rides
+		  under the computed address for STA2 — a leading byte value
+		  here would leak one stack byte per store )
+		#0000 .k-jt-state LDZ2 JSR2 #01f0 ADD2 STA2
+		#0000 .k-jt-state LDZ2 JSR2 #01f2 ADD2 STA2
+		#00 .k-jt-state LDZ2 JSR2 #01f9 ADD2 STA
+		( the per-file flags )
+		#01 .k-jt-state LDZ2 JSR2 #01f6 ADD2 STA ( a file is open )
+		#01 .k-jt-state LDZ2 JSR2 #01f7 ADD2 STA ( the next line is first )
+		#00 .k-jt-state LDZ2 JSR2 #01f8 ADD2 STA ( no Route seen )
+		!&loop
+	&data
+		POP
+		#003d ;pk-st JSR2 ( the ip stash: the stack stays short-aligned )
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		( bound all scans: payload end = addr + len, kept in k-s4 )
+		#00 SWP OVR2 ADD2 .k-s4 STZ2
+	&dloop
+		( feed bytes into the line buffer until LF or chunk end )
+		DUP2 .k-s4 LDZ2 LTH2 ?&dhave
+		POP2 !&data-done
+	&dhave
+		LDAk #0a EQU ?&dline
+		( a regular byte: append to the line buffer with a cap —
+		  the corpus's longest line is the Note at 58; a line over
+		  94 bytes truncates )
+		.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2
+		( the cap compares a short: LTH in byte mode would leave the
+		  length's high byte on the stack )
+		#005e LTH2 ?&dput
+		!&dskip
+		&dput
+			( buf[line-len] = c — the LTH compare consumed the LDAk copy,
+			  so re-load the byte and widen it to a short: the STA pops the
+			  address short on top and the value byte below it, so the char
+			  must ride the stack as a short between the cursor and the
+			  computed address )
+			DUP2 LDA #00 SWP
+			.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2
+			.k-jt-state LDZ2 JSR2 #0190 ADD2
+			ADD2
+			STA
+			POP
+			( line-len++ )
+			.k-jt-state LDZ2 JSR2 #01f0 ADD2
+			DUP2 LDA2 INC2 SWP2 STA2
+		&dskip
+			INC2
+			!&dloop
+	&dline
+		( the LF was consumed by the EQU — process the complete line,
+		  then reset the buffer )
+		;rec-line JSR2
+		#0000 .k-jt-state LDZ2 JSR2 #01f0 ADD2 STA2
+		INC2
+		!&dloop
+	&data-done
+		#003d ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&close
+		POP .k-jt-drop LDZ2 JSR2
+		( batch marker vs per-file close: the walker sends one close
+		  bracket per file after the contact data, then one final
+		  close bracket with no open since the last file's close =
+		  batch end )
+		.k-jt-state LDZ2 JSR2 #01f6 ADD2 LDA
+		?&file-close
+		( batch end: forward the close bracket )
+		#00 ;ip-close JSR2
+		DUP #03 EQU ?&apark
+		#00 EQU ?&ab
+		!&loop
+		&file-close
+		( clear the task-open flag )
+		#00
+		.k-jt-state LDZ2 JSR2 #01f6 ADD2
+		STA
+		( a trailing line without LF still needs processing — the
+		  recfile spec ends every field line with LF, so an
+		  unterminated tail means a malformed file; process it so
+		  the validation sees whatever arrived )
+		.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2
+		#0000 NEQ2 ?&tail
+		!&validate
+		&tail
+			;rec-line JSR2
+			#0000 .k-jt-state LDZ2 JSR2 #01f0 ADD2 STA2
+		&validate
+		( valid when uid and fn are present, the type is `contact`,
+		  and the file was not condemned by its header )
+		.k-jt-state LDZ2 JSR2 #01f9 ADD2 LDA ?&warn
+		.k-jt-state LDZ2 JSR2 #01f2 ADD2 LDA2
+		DUP2 #0003 AND2 #0003 EQU2 ?&ty-check
+		POP2 !&warn
+		&ty-check
+			POP2
+			.k-jt-state LDZ2 JSR2 #0180 ADD2
+			;rec-s-contact ;s-eq JSR2 ?&ok
+			( bad or missing type: fall through to the warning )
+		&warn
+				.k-jt-state LDZ2 JSR2 #01f4 ADD2
+			DUP2 LDA2 INC2 SWP2 STA2
+			!&loop
+		&ok
+			( emit the six fields in index order, then a close. sb+0x3c =
+			  the site of the NEXT send: 1-6 the fields, 7 the close,
+			  8 all sent; &f-emit advances it after each send goes
+			  through, so a blocked send resumes with its site intact )
+			#01 #003c ;pk-st JSR2
+			!&f-emit
+		&f-emit
+			#003c ;pk-ld JSR2
+			DUP #07 LTH ?&emit-body
+			DUP #07 EQU ?&f-close
+			( site 8+: everything sent — back to the main loop )
+			POP !&f-loop
+		&emit-body
+			( site 1-6: the field's slot = (site-1) * 0x40; the site
+			  stays on the stack as a byte for the INC that follows )
+			;rec-emit-field JSR2
+			DUP #03 EQU ?&apark
+			#00 EQU ?&ab-sited
+			( sent: advance to the next site )
+			INC #003c ;pk-st JSR2
+			!&f-emit
+		&ab-sited
+			( the blocked return must leave only the park code: the site
+			  is re-read from sb+0x3c on resume )
+			POP
+			#02 JMP2r
+		&f-close
+			POP
+			#00 ;ip-close JSR2
+			DUP #03 EQU ?&apark
+			#00 EQU ?&ab
+			( the close went through: the contact is fully emitted )
+			#08 #003c ;pk-st JSR2
+			!&f-loop
+		&f-loop
+			#00 #03fb ;pk-st JSR2
+			!&loop
+		&ab
+			#02 JMP2r
+
+	&apark
+		POP #03 JMP2r
+
+@rec-s-contact "contact 00
+
+~apps/contacts/rec-fields.tal

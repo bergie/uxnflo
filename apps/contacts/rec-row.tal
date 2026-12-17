@@ -1,0 +1,167 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/rec-row.tal — contacts index row renderer component.
+  in0: from rec-parse: six data IPs (uid, fn, rproto, raddr, rns,
+       categories) then a close per contact; one final close at the end
+       of the stream.
+  out0: one data IP per contact carrying the TAB-separated index row
+       (LF-terminated), then a final close. The primary_handle column
+       is `<proto>:<address>` from the first Route, empty when either
+       part is absent.
+  State: +000..17f six field slots (0x40 stride — the recparse layout),
+  +180 row buffer (0x120: the worst-case row is ~270 bytes), +2a0 row
+  write-ptr* +2a2 field counter. A row over the IP payload cap cannot
+  ship in one data IP — the POC's corpus rows are 55..105 bytes and the
+  cap finding goes to the gap list. )
+( Stack discipline: byte values (ip^, len^) go to the return stack or
+  the kernel zero-page scratch immediately; the working stack stays
+  short-aligned. )
+
+( off* sepsrc* -- ; append the field at sb+off, then the separator byte
+  at sepsrc, to the row at sb+0x180, advancing the row pointer at
+  sb+0x2a0 — the tsv-append shape verbatim )
+@recr-append ( off* sepsrc* -- )
+	STH2
+	( wp = sb+0x2a0 LDA2 ; field = sb + off )
+	.k-jt-state LDZ2 JSR2 #02a0 ADD2 LDA2
+	SWP2 .k-jt-state LDZ2 JSR2 ADD2
+	DUP2 ;s-len JSR2
+	ROT2 SWP2
+	;k-memcpy JSR2
+	POP2
+	STH2r
+	SWP2 #0001
+	;k-memcpy JSR2
+	POP2
+	( store the new row pointer )
+	.k-jt-state LDZ2 JSR2 #02a0 ADD2 STA2
+	JMP2r
+
+( src* -- ; append a NUL-terminated string straight to the row — used
+  for the handle column's colon join )
+@recr-append-str ( src* -- )
+	.k-jt-state LDZ2 JSR2 #02a0 ADD2 LDA2
+	SWP2
+	DUP2 ;s-len JSR2
+	SWP2
+	;k-memcpy JSR2
+	( wp = dst-end )
+	.k-jt-state LDZ2 JSR2 #02a0 ADD2
+	STA2
+	JMP2r
+
+@comp-recrow ( -- )
+	;pk-send-resume JSR2
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c holds the send site: 1 the row send )
+	#03fb ;pk-ld JSR2 ?&send-cont
+	#03fa ;pk-ld JSR2 #01 EQU ?&resume
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&eos
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #03 EQU ?&close
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&eos
+		POP ( the flag=2 )
+		#00
+		.k-jt-close LDZ2 JSR2
+		#00 JMP2r ( park 0: done )
+	&park
+			POP ( the flag=0: the conn follows )
+		;pk-recv-park JSR2
+	&resume
+		!&loop
+	&send-cont
+		#003c ;pk-ld JSR2
+		POP
+		!&row-cont
+	&data
+		POP
+		#003d ;pk-st JSR2
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		( dst = sb + counter * 0x40 )
+		.k-jt-state LDZ2 JSR2 #02a2 ADD2 LDA
+		#00 SWP
+		#0040 MUL2
+		.k-jt-state LDZ2 JSR2 ADD2
+		SWP2
+		;k-memcpy JSR2
+		POP2
+		( NUL-terminate the slot: payloads carry no NUL, and s-len
+		  would otherwise read stale bytes from the previous contact )
+		#0000 SWP2 STA2
+		( field counter++, capped at six — extras drop )
+		.k-jt-state LDZ2 JSR2 #02a2 ADD2 LDA
+		DUP #06 LTH ?&dinc
+		POP
+		!&ddone
+		&dinc
+			INC
+			.k-jt-state LDZ2 JSR2 #02a2 ADD2
+			STA
+		&ddone
+		#003d ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		( the packet payload address outlived the copy: the drop freed
+		  the slot, the pointer is dead — leaving it would leak two
+		  stack bytes per field )
+		POP2
+		!&loop
+	&close
+		POP ( the flag=2 ) .k-jt-drop LDZ2 JSR2
+		( batch marker: no fields pending since the last row — forward it )
+		.k-jt-state LDZ2 JSR2 #02a2 ADD2 LDA
+		?&row
+		#00 ;ip-close JSR2
+		DUP #03 EQU ?&apark
+		#00 EQU ?&ab
+		!&loop
+		&row
+		( row pointer = sb+0x180 )
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		.k-jt-state LDZ2 JSR2 #02a0 ADD2
+		STA2
+		( uid \t fn \t [rproto : raddr] \t rns \t categories \n )
+		#0000 ;recr-tab ;recr-append JSR2
+		#0040 ;recr-tab ;recr-append JSR2
+		( the handle: rproto non-empty ? rproto : raddr : empty )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 ;s-len JSR2
+		#0000 EQU2 ?&nohandle
+		#0080 ;recr-colon ;recr-append JSR2
+		#00c0 ;recr-tab ;recr-append JSR2
+		!&handle-done
+		&nohandle
+			;recr-tab ;recr-append-str JSR2
+		&handle-done
+		#0100 ;recr-tab ;recr-append JSR2
+		#0140 ;recr-lf ;recr-append JSR2
+		( emit the row: len = wp - sb+0x180 )
+		.k-jt-state LDZ2 JSR2 #02a0 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		SUB2
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		SWP2 NIP #00
+		#01 #003c ;pk-st JSR2
+		;ip-data JSR2
+		DUP #03 EQU ?&apark
+		#00 EQU ?&ab
+	&row-cont
+		( reset the field counter for the next contact )
+		.k-jt-state LDZ2 JSR2 #02a2 ADD2 STH2
+		#00 STH2r STA
+		!&loop
+	&ab
+		#02 JMP2r
+
+
+	&apark
+		POP #03 JMP2r
+
+@recr-tab 09 00
+@recr-lf 0a 00
+@recr-colon 3a 00

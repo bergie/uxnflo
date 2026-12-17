@@ -1,0 +1,18 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/contacts-main.tal — the contacts POC ROM main: zero-page
+  test state above the kernel's block, the kernel, tap, the component
+  sources are linked by the e2e's include fragment. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+( test state: zero page, above the kernel's block )
+@t-i $1
+@t-ok $1
+@t-len $2
+@t-glen $2
+
+~apps/contacts/contacts-zp.tal
+~src/kernel.tal
+~test/tap.tal

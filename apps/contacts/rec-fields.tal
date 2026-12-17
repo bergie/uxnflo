@@ -1,0 +1,237 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/rec-fields.tal — the recfile line machine for rec-parse
+  (~included after rec-parse.tal). The line buffer at sb+0x190 holds one
+  complete LF-stripped NUL-terminated line; the state layout and the
+  mask bits are documented in rec-parse.tal's header. Offsets into the
+  buffer fit a byte (the cap is 94), so the walk cursors are the byte
+  cells .k-i/.rec/zj; shorts on the working stack stay aligned. )
+
+( src* dst* stop^ -- src-end* ; copy until the stop byte (exclusive),
+  NUL-terminate dst; the stop byte is not consumed )
+@rec-copy-until ( src* dst* stop^ -- src-end* )
+	.k-s1 STZ
+	.k-s2 STZ2
+	.k-s3 STZ2
+	&cp
+		.k-s3 LDZ2 LDA
+		DUP #00 EQU ?&ed
+		DUP .k-s1 LDZ EQU ?&ed
+		( [c] )
+		.k-s2 LDZ2 STA
+		.k-s2 LDZ2 INC2 .k-s2 STZ2
+		.k-s3 LDZ2 INC2 .k-s3 STZ2
+		!&cp
+	&ed
+		POP
+		#00 .k-s2 LDZ2 STA
+		.k-s3 LDZ2
+		JMP2r
+
+( off* dst* -- ; copy the line buffer from off to dst, NUL-terminated.
+  The dst parks on the return stack across the kernel call — the same
+  discipline md-parse uses for byte values )
+@rec-copy-val ( off* dst* -- )
+	STH2
+	.k-jt-state LDZ2 JSR2 #0190 ADD2 ( buf* )
+	ADD2 ( src = buf + off )
+	DUP2 ;s-len JSR2 ( len )
+	STH2r SWP2 ( src dst len )
+	;k-memcpy JSR2
+	POP2 POP2
+	JMP2r
+
+( -- ; drop the trailing label from the raddr slot: NUL-terminate at
+  the last space, when one exists — pim.md §3.2's Route value is
+  `<proto> <address> [<label>]` and none of the canonical address
+  forms contain spaces )
+@rec-drop-label ( -- )
+	#00 .k-i STZ ( i )
+	#00 .rec/zj STZ ( the last space's index; 0 = none — an address never
+	  starts with a space )
+	&wl
+		( i >= len ? finish )
+		.k-i LDZ #00 SWP
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		;s-len JSR2
+		LTH ?&wb
+		!&wf
+	&wb
+		( c = addr[i] )
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		.k-i LDZ #00 SWP ADD2 LDA
+		DUP #00 EQU ?&wf
+		#20 EQU ?&wsp
+		POP
+		!&wi
+	&wsp
+		.k-i LDZ INC .rec/zj STZ
+	&wi
+		.k-i LDZ INC .k-i STZ
+		!&wl
+	&wf
+		( a space was seen ? NUL-terminate at that index )
+		.rec/zj LDZ #00 EQU ?&rd
+		#00
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		.rec/zj LDZ #00 SWP ADD2
+		STA
+	&rd
+		JMP2r
+
+( -- off^ ; the colon's offset in the line buffer, or 0xff )
+@rec-find-colon ( -- off^ )
+	#00 .k-i STZ
+	&fc
+		.k-jt-state LDZ2 JSR2 #0190 ADD2
+		.k-i LDZ #00 SWP ADD2 LDA
+		DUP #00 EQU ?&fcm
+		#3a EQU ?&fchit
+		( the compare consumed the char — the loop re-derives from the sb )
+		.k-i LDZ INC .k-i STZ
+		!&fc
+	&fchit
+		( the branch arrives with the compare's leftovers dropped )
+		.k-i LDZ
+		JMP2r
+	&fcm
+		POP
+		#ff
+		JMP2r
+
+( -- ; process the complete line in the buffer )
+@rec-line ( -- )
+	( the first line: the %rec: header — a mismatch condemns the file )
+	.k-jt-state LDZ2 JSR2 #01f7 ADD2 LDA ?&hdr
+	( already condemned: stop scanning )
+	.k-jt-state LDZ2 JSR2 #01f9 ADD2 LDA ?&rl-done
+	( the colon )
+	;rec-find-colon
+	DUP #ff EQU ?&rl-d
+	.rec/zj STZ ( the colon offset — a byte, no widening: a `#00 SWP`
+	  here would leak the padding byte on every line )
+	( the key: [buf, buf+colon) into the key scratch at sb+0x1fa )
+	.k-jt-state LDZ2 JSR2 #0190 ADD2
+	.k-jt-state LDZ2 JSR2 #01fa ADD2
+	#3a
+	;rec-copy-until JSR2
+	POP2
+	( the value offset: colon+1, +1 more when a space follows )
+	.rec/zj LDZ INC .rec/zj STZ
+	.k-jt-state LDZ2 JSR2 #0190 ADD2
+	.rec/zj LDZ #00 SWP ADD2 LDA
+	#20 EQU ?&vsp
+	!&vgo
+	&vsp
+		.rec/zj LDZ INC .rec/zj STZ
+	&vgo
+	( the key match chain — re-fetch the key before each s-eq, since
+	  s-eq consumes both operands )
+	.k-jt-state LDZ2 JSR2 #01fa ADD2
+	;rec-k-uid ;s-eq JSR2 ?&f-uid
+	.k-jt-state LDZ2 JSR2 #01fa ADD2
+	;rec-k-fn ;s-eq JSR2 ?&f-fn
+	.k-jt-state LDZ2 JSR2 #01fa ADD2
+	;rec-k-route ;s-eq JSR2 ?&f-route
+	.k-jt-state LDZ2 JSR2 #01fa ADD2
+	;rec-k-rns ;s-eq JSR2 ?&f-rns
+	.k-jt-state LDZ2 JSR2 #01fa ADD2
+	;rec-k-cat ;s-eq JSR2 ?&f-cat
+	.k-jt-state LDZ2 JSR2 #01fa ADD2
+	;rec-k-type ;s-eq JSR2 ?&f-type
+	( unknown key: ignored )
+	!&rl-done
+	&f-uid
+		#00 .rec/zj LDZ
+		.k-jt-state LDZ2 JSR2
+		;rec-copy-val JSR2
+		.k-jt-state LDZ2 JSR2 #01f2 ADD2
+		DUP2 LDA2 #01 ORA SWP2 STA2
+		!&rl-done
+	&f-fn
+		#00 .rec/zj LDZ
+		.k-jt-state LDZ2 JSR2 #0040 ADD2
+		;rec-copy-val JSR2
+		.k-jt-state LDZ2 JSR2 #01f2 ADD2
+		DUP2 LDA2 #02 ORA SWP2 STA2
+		!&rl-done
+	&f-route
+		( first Route wins: a seen Route skips the line )
+		.k-jt-state LDZ2 JSR2 #01f8 ADD2 LDA ?&rl-done
+		( the proto: the value up to the first space )
+		.k-jt-state LDZ2 JSR2 #0190 ADD2
+		.rec/zj LDZ #00 SWP ADD2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2
+		#20
+		;rec-copy-until JSR2
+		POP2
+		( the address offset: the value offset + the proto's length,
+		  then past one space when one is there )
+		#00 .rec/zj LDZ
+		.k-jt-state LDZ2 JSR2 #0080 ADD2
+		;s-len JSR2
+		ADD2
+		#00 SWP .k-i STZ
+		.k-jt-state LDZ2 JSR2 #0190 ADD2
+		.k-i LDZ #00 SWP ADD2 LDA
+		#20 EQU ?&rsp
+		!&raddr-go
+	&rsp
+		.k-i LDZ INC .k-i STZ
+	&raddr-go
+		#00 .k-i LDZ
+		.k-jt-state LDZ2 JSR2 #00c0 ADD2
+		;rec-copy-val JSR2
+		;rec-drop-label JSR2
+		( route-seen + the mask bit )
+		#01 .k-jt-state LDZ2 JSR2 #01f8 ADD2 STA
+		.k-jt-state LDZ2 JSR2 #01f2 ADD2
+		DUP2 LDA2 #04 ORA SWP2 STA2
+		!&rl-done
+	&f-rns
+		#00 .rec/zj LDZ
+		.k-jt-state LDZ2 JSR2 #0100 ADD2
+		;rec-copy-val JSR2
+		.k-jt-state LDZ2 JSR2 #01f2 ADD2
+		DUP2 LDA2 #08 ORA SWP2 STA2
+		!&rl-done
+	&f-cat
+		#00 .rec/zj LDZ
+		.k-jt-state LDZ2 JSR2 #0140 ADD2
+		;rec-copy-val JSR2
+		.k-jt-state LDZ2 JSR2 #01f2 ADD2
+		DUP2 LDA2 #10 ORA SWP2 STA2
+		!&rl-done
+	&f-type
+		#00 .rec/zj LDZ
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		;rec-copy-val JSR2
+		.k-jt-state LDZ2 JSR2 #01f2 ADD2
+		DUP2 LDA2 #20 ORA SWP2 STA2
+		!&rl-done
+	&hdr
+		( the first line must be the %rec: header — check the buffer's
+		  first five bytes; first-line clears either way )
+		#00 .k-jt-state LDZ2 JSR2 #01f7 ADD2 STA
+		.k-jt-state LDZ2 JSR2 #0190 ADD2
+		DUP2 LDA #25 NEQ ?&hdr-bad
+		DUP2 INC2 LDA #72 NEQ ?&hdr-bad
+		DUP2 #0002 ADD2 LDA #65 NEQ ?&hdr-bad
+		DUP2 #0003 ADD2 LDA #63 NEQ ?&hdr-bad
+		DUP2 #0004 ADD2 LDA #3a NEQ ?&hdr-bad
+		POP2
+		!&rl-done
+	&hdr-bad
+		POP2
+		#01 .k-jt-state LDZ2 JSR2 #01f9 ADD2 STA ( condemned )
+		!&rl-done
+	&rl-d
+		POP ( the colon miss: a blank or stray line )
+	&rl-done
+		JMP2r
+
+@rec-k-uid "Uid 00
+@rec-k-fn "Fn 00
+@rec-k-route "Route 00
+@rec-k-rns "RnsIdentity 00
+@rec-k-cat "Categories 00
+@rec-k-type "Type 00

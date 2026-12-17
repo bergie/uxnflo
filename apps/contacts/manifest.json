@@ -1,0 +1,46 @@
+{
+  "format": "noflo-manifest",
+  "version": 1,
+  "id": "contacts-poc",
+  "description": "The contacts POC's app-local components (the recfile parse/row/sort/write chain). The recfile format is pim.md §3 / file_formats.md §4.2; the components are app-scoped, not library infrastructure — the POC's authoring effort counts them.",
+  "npm": null,
+  "loader": false,
+  "components": [
+    {
+      "name": "contacts/recparse",
+      "path": "apps/contacts/rec-parse.tal#comp-recparse",
+      "kind": "plain",
+      "signature": {
+        "inports": [ { "name": "file", "datatype": "any" } ],
+        "outports": [ { "name": "fields", "datatype": "any" } ]
+      }
+    },
+    {
+      "name": "contacts/recrow",
+      "path": "apps/contacts/rec-row.tal#comp-recrow",
+      "kind": "plain",
+      "signature": {
+        "inports": [ { "name": "fields", "datatype": "any" } ],
+        "outports": [ { "name": "row", "datatype": "string" } ]
+      }
+    },
+    {
+      "name": "contacts/recsort",
+      "path": "apps/contacts/rec-sort.tal#comp-recsort",
+      "kind": "plain",
+      "signature": {
+        "inports": [ { "name": "rows", "datatype": "any" } ],
+        "outports": [ { "name": "index", "datatype": "any" } ]
+      }
+    },
+    {
+      "name": "contacts/recixwrite",
+      "path": "apps/contacts/rec-write.tal#comp-recixwrite",
+      "kind": "plain",
+      "signature": {
+        "inports": [ { "name": "index", "datatype": "any" }, { "name": "reply", "datatype": "any" } ],
+        "outports": [ { "name": "write", "datatype": "any" } ]
+      }
+    }
+  ]
+}

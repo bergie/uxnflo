@@ -1,0 +1,13 @@
+# apps/contacts/contacts-probe.fbp — the parse probe: the walk/parse
+# chain with the parsed fields teed to the console printer.
+'contacts/personal' -> rebuild Fswalk(uxnflo/fswalk)
+Fswalk path -> req File1(uxnflo/file1)
+File1 data -> listing Fswalk
+Fswalk tasks -> file Recparse(contacts/recparse)
+Recparse fields -> in Tee(uxnflo/tee)
+Tee out -> fields Recrow(contacts/recrow)
+Tee clone -> in Print(uxnflo/print)
+Recrow row -> rows Recsort(contacts/recsort)
+Recsort index -> index Recixwrite(contacts/recixwrite)
+Recixwrite write -(ring=8)> req File2(uxnflo/file2)
+File2 reply -> reply Recixwrite

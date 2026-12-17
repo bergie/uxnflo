@@ -1,0 +1,119 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/rec-sort.tal — contacts index row sorter component.
+  in0: row data IPs (TAB-separated, LF-terminated) then end-of-stream.
+  out0: the rows in index order — fn ascending case-insensitive with
+  the ascending-uid tiebreak (pim.md §3.3) — then end-of-stream.
+  Rows are variable-length records [len* bytes..] in the state block;
+  insertion sort over a byte index array. HARD CAP: 8 rows — a ninth
+  row is a contract violation and k-freezes (the state block cannot
+  hold more; the tasks sorter has no such cap and would overflow).
+  State: +00 row count, +01..35b rows [len* bytes..], +35c..363 the A
+  bound set [s0 e0 s1 e1], +364..36b the B set, +36c j +36d tmp +36e lt,
+  +370..377 idx[8], +3f2 row-len stash +3f4 row-addr stash / the emit
+  counter +3f6 ip stash +3f8 tail*. The sets and the index live ABOVE
+  the row table so row appends can never overwrite them (the wst image
+  occupies sb+400..4ff, so nothing may live at or past sb+400). )
+( Stack discipline: byte values (ip^, len^, indices) are widened with
+  #00 SWP or stashed on the return stack immediately; the working stack
+  stays short-aligned. )
+
+@comp-recsort ( -- )
+	;pk-send-resume JSR2
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c: 1 a row send, 2 the batch close )
+	#03fb ;pk-ld JSR2 ?&send-cont
+	#03fa ;pk-ld JSR2
+	DUP #01 EQU ?&resume
+	DUP #07 EQU ?&resume
+	POP
+	( tail = sb + 1 )
+	.k-jt-state LDZ2 JSR2
+	DUP2 INC2 SWP2  #03f8 ADD2 STA2
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&fin
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #03 EQU ?&close
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&fin
+		POP ( the flag=2 )
+		!&teardown
+	&park
+			POP ( the flag=0: the conn follows )
+		;pk-recv-park JSR2
+	&resume
+		POP ( the resume id — the DUP tests leave it )
+		!&loop
+	&send-cont
+		#03fe ;pk-ld JSR2
+		DUP #01 EQU ?&emit-cont
+		POP
+		!&close-cont
+	&close
+		( batch boundary: drop the close slot, rebuild + emit )
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		!&eos
+	&teardown
+		( forward the end of stream: close the index out-port )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r ( park 0: done )
+	&data
+		( [ip, kind] — append [len* data..] at the tail )
+		POP
+		( the hard cap: a ninth row cannot fit the state block )
+		.k-jt-state LDZ2 JSR2 LDA
+		DUP #08 EQU ?&cap
+		POP
+		#03f6 ;pk-st JSR2 ( stash the ip above the row table: 0x3d sits
+	                              inside it and row data clobbers the stash )
+		( on the first row, the tail starts at the row table: sb+1 )
+		.k-jt-state LDZ2 JSR2 LDA ?&notfirst
+		.k-jt-state LDZ2 JSR2 INC2
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2
+		STA2
+		&notfirst
+		#03f6 ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2       ( W [addr*, len^] )
+		#03f2 ;pk-st JSR2            ( stash the len at sb+0x3f2 — the val is a byte: no widening )
+		.k-jt-state LDZ2 JSR2 #03f4 ADD2 STA2   ( stash the addr at sb+0x3f4 )
+		( len at the tail; the row body follows at tail+2 )
+		( store = val first (deeper), addr last (top) )
+		#03f2 ;pk-ld JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
+		STA2
+		( dst = tail + 2; memcpy wants src, dst, len )
+		.k-jt-state LDZ2 JSR2 #03f4 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2 LDA2
+		#0002 ADD2
+		#03f2 ;pk-ld JSR2
+		#00 SWP
+		;k-memcpy JSR2
+		POP2                         ( the src-end )
+		( store the advanced tail )
+		.k-jt-state LDZ2 JSR2 #03f8 ADD2
+		STA2                         ( tail = dst-end )
+		( row count++ )
+		.k-jt-state LDZ2 JSR2 LDA INC
+		.k-jt-state LDZ2 JSR2 STA
+		#03f6 ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&cap
+			POP2 ( the ip )
+		;rec-e-cap ;rec-freeze-msg JSR2
+
+~apps/contacts/rec-sortcmp.tal
+
+( msg* -- ; print the message to stderr and freeze — a component-side
+  diagnostic for the contract-violation halt )
+@rec-freeze-msg ( msg* -- )
+	&pr LDAk ?&p2 !&pe
+	&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe POP2 #0a #19 DEO
+	!k-freeze
+
+@rec-e-cap "row-cap-exceeded 0a 00

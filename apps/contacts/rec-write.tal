@@ -1,0 +1,185 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( apps/contacts/rec-write.tal — index writer component.
+  in0: row data IPs from the sorter, then end-of-stream.
+  out0: REQ requests to the File 2 boundary; in1: RES replies.
+  Prepends the header row, accumulates the whole index in state, and
+  writes it to index.tsv with one request once the stream ends. )
+( State: +00.. index buffer +380 header flag +382 write-ptr*
+  +384 chunk offset* +386 chunk remaining* +388 chunk length*
+  +390 request label )
+( Stack discipline: byte values (ip^, len^) are stashed on the return
+  stack immediately; the working stack stays short-aligned. )
+
+@comp-recixwrite ( -- )
+	;pk-send-resume JSR2
+	( the send-retry continuation: id39=1 after a completed retry;
+	  sb+0x3c holds the send site: 1 the REQ open, 2 a data chunk,
+	  3 the REQ close )
+	#03fb ;pk-ld JSR2 ?&send-cont
+	#03fa ;pk-ld JSR2
+	DUP #03 EQU ?&resume-ropen
+	DUP #07 EQU ?&resume
+	DUP #04 EQU ?&resume-rd
+	#01 EQU ?&resume
+&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&fin
+		POP ( the flag=1: [kind, ip] )
+		SWP
+		DUP #03 EQU ?&rebuild
+		DUP #01 EQU ?&data
+		POP POP !k-freeze
+	&rebuild
+		POP ( the kind=3 ) .k-jt-drop LDZ2 JSR2
+		!&fin-req
+	&fin
+		POP ( the flag=2 )
+		( poison pill: end the REQ stream and the done signal )
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#00 JMP2r ( park 0: done )
+	&park
+			POP ( the flag=0: the conn follows )
+	#01 ;pk-recv-park-id JSR2
+	&resume
+		POP ( the resume id )
+		!&loop
+&send-cont
+	#00 #03fb ;pk-st JSR2 ( consume the completion marker )
+	#03fe ;pk-ld JSR2
+	DUP #01 EQU ?&open-done
+	DUP #02 EQU ?&chunk-cont
+	( completed site 3: the REQ close went out — await the RES data )
+	POP
+	!rec-ixwrite-reply/rdata
+	&resume-ropen
+		POP ( the resume id )
+		#01 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&entry-rpark
+		DUP #02 EQU ?&reply-eos
+		POP ( the flag=1 )
+		SWP
+		DUP #02 EQU ?rec-ixwrite-reply/ropen
+		POP POP !k-freeze
+	&reply-eos
+		POP ( the flag=2 )
+		!k-freeze
+	&entry-rpark
+			POP ( the flag=0: the conn follows )
+	#03 ;pk-recv-park-id JSR2
+	&resume-rd
+		POP ( the resume id )
+		!rec-ixwrite-reply/rdata
+	&data
+		POP
+		#03ec ;pk-st JSR2
+		( header on the first row; wp starts absolute at sb )
+		.k-jt-state LDZ2 JSR2 #0380 ADD2 LDA
+		?&nohdr
+		.k-jt-state LDZ2 JSR2
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
+		( append the header at the write pointer; s-len already yields
+		  a short length, so no widening )
+		;ix-header DUP2 ;s-len JSR2
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		SWP2
+		;k-memcpy JSR2
+		POP2
+		( store the advanced write pointer )
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
+		( set the header flag )
+		.k-jt-state LDZ2 JSR2 #0380 ADD2 STH2
+		#01 STH2r STA
+		&nohdr
+		( append the row: the stashed ip, fetched back for k-ipdata )
+		#03ec ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		#00 SWP
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		SWP2
+		;k-memcpy JSR2
+		POP2
+		( store the advanced write pointer )
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 STA2
+		#03ec ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2
+		!&loop
+	&eos
+		( drop the batch-close IP: kind then slot )
+		POP .k-jt-drop LDZ2 JSR2
+	&fin-req
+		( build the request label: 03 + index.tsv at sb+0x390 )
+		.k-jt-state LDZ2 JSR2 #0390 ADD2 STH2
+		#03 STH2r STA
+		.k-jt-state LDZ2 JSR2 #0390 ADD2 INC2
+		STH2
+		;ix-name
+		STH2r
+		;s-copy JSR2
+		POP2
+		( open the REQ on out0: label = 03 NUL index.tsv NUL, len = 12 )
+		#01 #03fe ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 #0390 ADD2
+		#0c
+		#00
+		;ip-open JSR2
+		DUP #03 EQU ?&apark
+		#00 EQU ?rec-ixwrite-reply/ab
+	&open-done
+		( chunk offsets: remaining = ptr - sb, offset = 0 )
+		.k-jt-state LDZ2 JSR2 #0382 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2
+		SUB2
+		.k-jt-state LDZ2 JSR2 #0386 ADD2 STA2
+		.k-jt-state LDZ2 JSR2 #0384 ADD2 STH2
+		#0000 STH2r STA2
+		&chunks
+			.k-jt-state LDZ2 JSR2 #0386 ADD2 LDA2
+			DUP2 #0000 GTH2 ?&chunkb
+			POP2 !&chunks-done
+		&chunkb
+			DUP2 #0100 LTH2 ?&small
+			POP2 #00ff
+			!&havenn
+		&small
+		&havenn
+			( [n*] )
+			#02 #03fe ;pk-st JSR2
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 STA2
+			( src = sb + off )
+			.k-jt-state LDZ2 JSR2 #0384 ADD2 LDA2
+			.k-jt-state LDZ2 JSR2 ADD2
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+			NIP #00
+			;ip-data JSR2
+			DUP #03 EQU ?&apark
+			#00 EQU ?rec-ixwrite-reply/ab
+		&chunk-cont
+			( off += n ; rem -= n )
+			.k-jt-state LDZ2 JSR2 #0384 ADD2 DUP2 LDA2
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+			ADD2 SWP2 STA2
+			.k-jt-state LDZ2 JSR2 #0386 ADD2 DUP2 LDA2
+			.k-jt-state LDZ2 JSR2 #0388 ADD2 LDA2
+			SUB2 SWP2 STA2
+			!&chunks
+		&chunks-done
+			#03 #03fe ;pk-st JSR2
+			#00 ;ip-close JSR2
+			DUP #03 EQU ?&apark
+			#00 EQU ?rec-ixwrite-reply/ab
+			( the REQ stream stays open across rebuilds; drain the reply )
+			#01 .k-jt-recv LDZ2 JSR2
+			DUP #00 EQU ?rec-ixwrite-reply
+			DUP #02 EQU ?&reply-eos
+			POP ( the flag=1 )
+			SWP
+			DUP #02 EQU ?rec-ixwrite-reply/ropen
+			POP POP !k-freeze
+
+	&apark
+		POP #03 JMP2r
+~apps/contacts/rec-ixwrite-reply.tal
+
+
