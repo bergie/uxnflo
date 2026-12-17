@@ -1,0 +1,147 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/keyval.tal — the layer-0 key/value line splitter, doc 3
+  data/keyval. in (port 0): text line packets (str/lines output). key
+  (out port 0): the text before the first ": " separator. value (out
+  port 1): the text after it. No ": " in the line: the whole line is
+  the key and the value is empty. Both outs are plain string IPs; the
+  key send completes before the value send, each parking between.
+  Runs until the in stream has ended (EOS), then closes both outs and
+  terminates. Park discipline (SPEC 3.9): a block parks the created
+  slot (resume id 2) and the phase byte advances past the consumed
+  packet (1 key pending, 2 value pending, 0 idle), so the
+  completed-retry wake continues with the next packet; an arena-full
+  park (id 7) leaves the phase untouched, so the wake re-runs the same
+  emit. The line buffer holds one packet at +0x100 (the 256-byte
+  payload cap; overruns freeze with line-cap-exceeded).
+  State block: +00 phase^ +02 key-len* +04 line-len* +06 value-off*
+  +08 value-len* +0x100.. line buffer (256). sb tail +0x3ec+ = park. )
+
+@comp-keyval ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&flow
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&id-loop
+	DUP #01 EQU ?&id-loop
+	DUP #07 EQU ?&flow
+	POP !k-freeze
+&id-loop POP !&loop
+&flow
+	( the wake dispatch: the phase byte picks the next packet )
+	#0000 ;pk-ld JSR2 #01 EQU ?&emit-key
+	#0000 ;pk-ld JSR2 #02 EQU ?&emit-value
+	#0000 ;pk-ld JSR2 #00 EQU ?&loop
+	!k-freeze
+
+( the recv loop: poll answers port^ ready^ and parks the process itself
+  when the in port has nothing ready; port^ 0^ = all dead )
+&loop
+	#0000 ;pk-ld JSR2
+	.k-jt-poll LDZ2 JSR2
+	DUP ?&l-ready
+	POP2
+	( the in stream is dead: close both outs, done )
+	#00 .k-jt-close LDZ2 JSR2 #01 .k-jt-close LDZ2 JSR2
+	#00 JMP2r
+&l-ready
+	POP .k-jt-recv LDZ2 JSR2
+	DUP #00 EQU ?&p0-block
+	DUP #02 EQU ?&eos-in
+	POP SWP
+	DUP #01 EQU ?&in-data
+	!k-freeze
+&p0-block POP #00 pk-recv-park
+&eos-in
+	( the stream ended: close both outs, done )
+	#00 .k-jt-close LDZ2 JSR2 #01 .k-jt-close LDZ2 JSR2
+	#00 JMP2r
+
+&in-data
+	POP #003d ;pk-st JSR2 #003d ;pk-ld JSR2
+	.k-jt-ipdata LDZ2 JSR2 #00 SWP
+	( [addr* len*] — cap at the 255-byte payload, stash the len, copy )
+	DUP2 #0100 LTH2 ?&id-room
+	POP2 POP
+	;kv-line-cap ;kv-freeze JSR2
+&id-room
+	#0004 ;pk-st2 JSR2
+	.k-jt-state LDZ2 JSR2 #0100 ADD2
+	#0004 ;pk-ld2 JSR2
+	;k-memcpy JSR2
+	POP2 POP2
+	#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2
+	( hunt the first ": " — q scans buf[0..len): buf[q] = 3a, buf[q+1] = 20 )
+	#0000
+	&kv-hunt
+		DUP2 #0004 ;pk-ld2 JSR2 SWP2 INC2 GTH2 ?&kv-byte
+		POP2
+		( no separator: the whole line is the key, the value empty )
+		#0004 ;pk-ld2 JSR2 #0002 ;pk-st2 JSR2
+		#0000 #0006 ;pk-st2 JSR2
+		#0000 #0008 ;pk-st2 JSR2
+		#01 #0000 ;pk-st JSR2
+		!&emit-key
+	&kv-byte
+		.k-jt-state LDZ2 JSR2 #0100 ADD2 OVR2 ADD2 LDA
+		#3a EQU ?&kv-space
+		INC2 !&kv-hunt
+	&kv-space
+		( buf[q] = 3a — the key ends before it; check buf[q+1] = 20 )
+		INC2 DUP2
+		.k-jt-state LDZ2 JSR2 #0100 ADD2 ADD2 LDA
+		#20 EQU ?&kv-hit
+		!&kv-hunt
+	&kv-hit
+		#0001 SUB2 ( back to q: the key ends before the colon )
+		( key-len = q, value-off = q+2, value-len = line-len - value-off )
+		DUP2 #0002 ;pk-st2 JSR2
+		#0002 ADD2 #0006 ;pk-st2 JSR2
+		#0004 ;pk-ld2 JSR2 #0006 ;pk-ld2 JSR2 SUB2
+		#0008 ;pk-st2 JSR2
+		#01 #0000 ;pk-st JSR2
+		!&emit-key
+
+( the key packet: buffer head, key-len bytes; block -> phase 2 )
+&emit-key
+	.k-jt-state LDZ2 JSR2 #0100 ADD2
+	#0002 ;pk-ld2 JSR2 NIP
+	#00
+	;ip-str JSR2
+	DUP ?&ek-sent
+	POP
+	( blocked: the key rides the parked slot — the value is next )
+	#02 #0000 ;pk-st JSR2
+	#02 JMP2r
+&ek-sent
+	DUP #03 EQU ?&ek-arena
+	POP
+	#02 #0000 ;pk-st JSR2
+	!&emit-value
+&ek-arena JMP2r
+
+( the value packet: buffer + value-off, value-len bytes; block -> idle )
+&emit-value
+	.k-jt-state LDZ2 JSR2 #0100 ADD2
+	#0006 ;pk-ld2 JSR2 ADD2
+	#0008 ;pk-ld2 JSR2 NIP
+	#01
+	;ip-str JSR2
+	DUP ?&ev-sent
+	POP
+	( blocked: the value rides the parked slot — done for this line )
+	#00 #0000 ;pk-st JSR2
+	#02 JMP2r
+&ev-sent
+	DUP #03 EQU ?&ev-arena
+	POP
+	#00 #0000 ;pk-st JSR2
+	!&loop
+&ev-arena JMP2r
+
+( msg* -- ; the diagnostic freeze )
+@kv-freeze ( msg* -- )
+	&pr LDAk ?&p2 !&pe
+	&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe POP2 #0a #19 DEO
+	!k-freeze
+
+@kv-line-cap "line-cap-exceeded 0a 00

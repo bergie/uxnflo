@@ -1,0 +1,122 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( data-keyval-test.tal — the layer-0 library component: data/keyval.
+  Graph: the driver streams three lines — "Uid: abc" (splits), "%rec:"
+  (a colon with no space: no separator — the whole line is the key),
+  "nocolon" (no separator) — then ends the stream. Keys flow to obs1,
+  values to obs2, both out conns at cap 1 so sends park mid-flow.
+  Expected keys: Uid %rec nocolon. Expected values: abc (empty) (empty).
+  The keyval phase is idle at the end; no leaked stack, pending sends
+  or arena slots. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~src/k1/sb-util.tal
+~lib/fbp/ip.tal
+~lib/fbp/keyval.tal
+~test/tap.tal
+~test/fx/data-keyval-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#000a tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all four processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #04 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP2
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP2
+	STHr
+	;t-msg-arena tap-ok
+	( 4: the keys observer got three records )
+	#02 ;t-sb JSR2 LDA #03 EQU
+	;t-msg-count tap-ok
+	( 5: the keys cursor = 4 + 18 )
+	#02 ;t-sb JSR2 INC2 LDA2 #0016 EQU2
+	;t-msg-kcursor tap-ok
+	( 6: the key bytes = Uid %rec nocolon )
+	#02 ;t-sb JSR2 #0004 ADD2 ;t-keys #12 ;sb-memlit JSR2
+	;t-msg-keys tap-ok
+	( 7: the values observer got three records )
+	#03 ;t-sb JSR2 LDA #03 EQU
+	;t-msg-vcount tap-ok
+	( 8: the values cursor = 4 + 6 )
+	#03 ;t-sb JSR2 INC2 LDA2 #000a EQU2
+	;t-msg-vcursor tap-ok
+	( 9: the value bytes = abc (empty) (empty) )
+	#03 ;t-sb JSR2 #0004 ADD2 ;t-vals #06 ;sb-memlit JSR2
+	;t-msg-vals tap-ok
+	( 10: the keyval phase idle at the end )
+	#01 ;t-sb JSR2 LDA #00 EQU
+	;t-msg-phase tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-count "three 20 "keys 00
+@t-msg-kcursor "keys 20 "cursor 00
+@t-msg-keys "key 20 "bytes 00
+@t-msg-vcount "three 20 "values 00
+@t-msg-vcursor "values 20 "cursor 00
+@t-msg-vals "value 20 "bytes 00
+@t-msg-phase "phase 20 "idle 00
+
+@t-keys
+	03 55 69 64
+	05 25 72 65 63 3a
+	07 6e 6f 63 6f 6c 6f 6e
+@t-vals
+	03 61 62 63
+	00
+	00
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-keyval 00
+	01
+	56 0050
+
+~src/k-ram.tal
