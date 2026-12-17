@@ -2520,3 +2520,64 @@ What the symptom actually exposed is a real defect: **a port-map miss silently e
 Probe lessons: (a) `runCliRom` drains the console internally — read `r.stderr` from the result, not `drainOutput()` afterwards, or the diagnostics look empty; (b) the smoke scripts trust `build/flatten.rom` from `make check` — a stale ROM made the new negative case pass through silently until the rebuild; the smoke's freshness contract is "make check first".
 
 Doc #9's committed-smoke item lands with this: `test/fx/flatten-nest/` (parent, the corrected add2 sub, the bad-alias variant, inner, the manifest pair, the expected output) and `scripts/flatten-nest-smoke.mjs` (byte-compare the good path, assert the `dangling-connection` rejection on the bad path), wired as `make test`'s `flatten nest smoke`. The fixture rule this pins: **a subgraph's exports may only alias its instances' declared exports** — the cross-level chain reads them like a path.
+
+## Session 32 — the contacts POC unblocks the walker: three latent fswalk defects, the tee's corruption-masked contract bugs
+
+The contacts POC (`apps/contacts/`) is the first graph to exercise the walker
+against fixture content the bench never generates, and the first to actually
+park (the tee's poll-block path). Four layers of latent defects surfaced, each
+masking the next:
+
+**fswalk (shared k1, fixed):**
+1. **The listing buffer overran its 256-byte region silently** (`sb+0x80..0x17f`,
+   no bounds check — the bench's 12-entry listing is 252 bytes, 4 under the cap).
+   Relocated to the free sb tail (`sb+0x200..0x3ee`, cap 0x1ee) with a bounds
+   check that freezes `listing-cap-exceeded` instead of clobbering the walk's
+   own state block.
+2. **The req-label buffer overflowed at `sb+0x40`** when path+name exceeded 55
+   bytes (contacts: 17+40+3 = 60) — the name copy overwrote `path-len`/the
+   listing write-ptr. Relocated to `sb+0x80` (256 bytes) with a
+   `req-label-cap-exceeded` freeze; the per-entry name scratch keeps its own
+   `name-cap-exceeded` freeze.
+3. **The `.md` extension filter was tasks-app policy inside the generic
+   walker** — every `.rec` file was silently dropped and the walk EOS'd with
+   zero files. Extension filtering now belongs to the consumer (recparse drops
+   non-`%rec:` files); the walker forwards every regular entry.
+4. The per-entry empty-reply path (`fswalk-forward`'s cleared open-flag) returned
+   an empty stack instead of `done=0` — "empty files are skipped" was claimed by
+   the header but underflowed the caller.
+
+**tee (shared lib, fixed — held out of the build, see the open item):**
+5. `&in-data`'s payload copy popped ipdata's length byte as a "stray" and fed
+   memcpy a 1-byte length — the 6-byte operand pop wrapped the stack pointer.
+   The copy now uses ipdata's own `( addr* len^ )` widened to a short.
+6. The entry dispatch handled resume ids 0/7 only — a recv park (id 1) froze on
+   wake. Added the `&woken` continuation.
+7. `&ready` popped only the poll's `ready` byte, leaking the poll's `port` byte
+   (+1 per recv, surviving parks). Both poll results are now consumed and the
+   in-port is passed explicitly.
+8. `&after`'s not-taken path POPed an empty stack (the EQU+JCI had consumed both
+   operands) — a latent underflow that the pre-fix corruption accidentally
+   balanced.
+
+**rec-fields/rec-parse/rec-row (the POC's own components):** the same
+consumed-char class as the fswalk's original bug (`rec-find-colon`'s compare
+ate the char, both POPs underflowed), a per-line stack leak (`#00 SWP` before a
+byte STZ), the cap compare in byte mode leaving the length's high byte
+(`LDA2` + `#5e LTH`), two short stores whose value rode above the computed
+address (`#00 ... STH2 #0000 STH2r STA2` leaves the value byte), and the row
+component leaking the packet payload pointer per field.
+
+**STA/STZ operand-order fact (pin for future reviews):** uxn stores pop the
+*address* on top and the *value* below it. Any `[addr*, val^]` layout is
+inverted; the value must be pushed first, or widened to a short when kernel
+calls intervene (`DUP2 LDA #00 SWP` before address arithmetic, `STA POP` after).
+Verified with a two-instruction probe ROM before rewriting the dput.
+
+**Open item (deliberate):** the tee fixes exposed `data-tee-test`'s next latent
+defect — the tee reaches DONE while still owning two created-unsent arena
+slots (the kernel's IP-leak check freezes). The old code passed the test only
+because the `&in-data` corruption wrapped the stack pointer and made the
+violation invisible. The tee fixes are held uncommitted until the EOS/park
+interplay that leaves the pair unsent is fixed; the contacts e2e runs with
+them from the working tree.

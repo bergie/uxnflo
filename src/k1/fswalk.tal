@@ -1,7 +1,7 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( k1/fswalk.tal — file-tree walker: in0 IIP path, in1 RES, out0 REQ,
   out1 per-file substreams (open/data/close), one final close; empty files are skipped.
-)( State: +00 dir path, +40 req-label buffer, +78 path-len*, +7c listing write-ptr*, +80..17f listing, +180 entry name, +1a0 path scratch, +1e0 open flag, +1e2 name-len*, +1e4 entry name*, +1e6 next entry* )
+)( State: +00 dir path, +78 path-len*, +7c listing write-ptr*, +80..17f req-label buffer (cap 0x100: op byte, path, /, name, NUL), +180 per-file substream label (the entry name), +1a0 name scratch (cap 0x40), +1e0 open flag, +1e2 name-len*, +1e4 entry name*, +1e6 next entry*, +200..3ee listing (cap 0x1ee; overflow freezes with a diagnostic) )
 ( Stack discipline: byte values (ip^, len^) go to the return stack
   immediately; the working stack stays short-aligned. )
 
@@ -102,10 +102,10 @@
 		STH2 #00 STH2r STA
 		STHr
 		.k-jt-drop LDZ2 JSR2
-		( build the REQ label: op byte 00 at sb+0x40, path copy at sb+0x41 )
-		.k-jt-state LDZ2 JSR2 #0040 ADD2 STH2
+		( build the REQ label: op byte 01 at sb+0x80, path copy at sb+0x81 )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 STH2
 		#01 STH2r STA
-		.k-jt-state LDZ2 JSR2 #0040 ADD2 INC2
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 INC2
 		.k-jt-state LDZ2 JSR2
 		SWP2
 		;s-copy JSR2
@@ -132,7 +132,7 @@
 	&lopen
 		POP ( the kind=2 ) .k-jt-drop LDZ2 JSR2
 		.k-jt-state LDZ2 JSR2
-		DUP2 #0080 ADD2 SWP2 #007c ADD2 STA2
+		DUP2 #0200 ADD2 SWP2 #007c ADD2 STA2
 		&ldata
 			#01 .k-jt-recv LDZ2 JSR2
 			DUP #00 EQU ?&ldata-park
@@ -153,8 +153,13 @@
 			DUP #003d ;pk-st JSR2 ( the ip saved in the SB for the tail drop )
 			.k-jt-ipdata LDZ2 JSR2
 			#00 SWP
-			( dst = the listing write pointer at sb+0x7c )
+			( bounds: write-ptr + len must stay within the listing buffer
+			  at sb+0x200..0x3ee — an overrun freezes with a diagnostic,
+			  never silently clobbers the state block )
 			.k-jt-state LDZ2 JSR2 #007c ADD2 LDA2
+			OVR2 OVR2 ADD2
+			.k-jt-state LDZ2 JSR2 #03ee ADD2
+			GTH2 ?&lcap
 			SWP2
 			;k-memcpy JSR2
 			POP2
@@ -163,16 +168,29 @@
 			#003d ;pk-ld JSR2
 			.k-jt-drop LDZ2 JSR2
 			!&ldata
+		&lcap
+				POP2 POP2 POP2
+			;fswalk-e-cap ;fswalk-freeze-msg JSR2
 		&lclose
 				POP ( the flag=3 ) .k-jt-drop LDZ2 JSR2
 			( NUL-terminate the listing )
 			.k-jt-state LDZ2 JSR2 #007c ADD2 LDA2
 			STH2 #00 STH2r STA
-	.k-jt-state LDZ2 JSR2 #0080 ADD2
+	.k-jt-state LDZ2 JSR2 #0200 ADD2
 	!fswalk-entries
 
 	&apark
 		POP #03 JMP2r
+
+( msg* -- ; print the message to stderr and freeze — a component-side
+  diagnostic for the contract-violation halt )
+@fswalk-freeze-msg ( msg* -- )
+	&pr LDAk ?&p2 !&pe
+	&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe POP2 #0a #19 DEO
+	!k-freeze
+
+@fswalk-e-cap "listing-cap-exceeded 0a 00
 ~src/k1/fswalk-entries.tal
 
 

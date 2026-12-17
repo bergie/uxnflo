@@ -32,13 +32,14 @@ Fixed in `benchmark/README.md` §5 and restated here as in force:
 
 ### 1.2 Planned number of FBP-in-ROM apps (H2 break-even denominator)
 
-**PROPOSED, GATED — needs human sign-off before the first authoring session.**
-
-Proposed value: **3** — the ROM contracts named in `pim.md` §8
-(`contacts.rom`, `cal.rom`, `tasks.rom`), the concrete candidates for
-FBP-in-ROM on the Volvelle platform. Rationale: these are the apps whose
-logic-in-ROM question the SPEC directly answers; utility and system ROMs are
-thin over host graphs by design (`system-apps.md`).
+**Committed 2026-12-16, before any authoring session.** Value in force: **1** —
+the benchmark's own subject (`tasks.rom`). Rationale: prove the model on one
+real app first; expanding the scope to the other `pim.md` §8 candidates is a
+*new* pre-registration with its own break-even commitment, not a revision of
+this one. Consequence, accepted deliberately: the Adopt row's
+component-effort-only shortcut is effectively off the table — adoption rides
+on B's median **total** effort ≤ A's, with the break-even fit reported as
+evidence for any later expansion.
 
 The value in force at the first authoring session is recorded here and never
 revised after results arrive.

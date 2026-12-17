@@ -32,13 +32,9 @@
 		.k-s1 LDZ2 SWP2 SUB2
 		( WST [diff*] )
 		( skip directories: the char before name-end == "/" )
+		( extension filtering belongs to the consumer — the walker
+		  forwards every regular entry; recparse drops non-%rec files )
 		.k-s1 LDZ2 #0001 SUB2 LDA #2f EQU ?&skip
-		( too short to carry an extension: skip )
-		DUP2 #0004 LTH2 ?&skip
-		( extension checks: name-end-3 = ".", -2 = m, -1 = d )
-		.k-s1 LDZ2 #0003 SUB2 LDA #2e NEQ ?&skip
-		.k-s1 LDZ2 #0002 SUB2 LDA #6d NEQ ?&skip
-		.k-s1 LDZ2 #0001 SUB2 LDA #64 NEQ ?&skip
 		!&kept
 	&skip
 		( next entry from sb+0x1e6 )
@@ -47,6 +43,8 @@
 		!&entry
 	&kept
 		( WST [diff*] )
+		( name cap: the scratch at sb+0x1a0 holds 64 bytes incl NUL )
+		DUP2 #0040 GTH2 ?&ncap
 		( store name-len* at sb+0x1e2 )
 		.k-jt-state LDZ2 JSR2 #01e2 ADD2
 		STA2
@@ -58,11 +56,18 @@
 		POP2
 		( NUL-terminate at the returned dst-end )
 		STH2 #00 STH2r STA
-		( REQ label: op byte 02 at sb+0x40, full path copy at sb+0x41 )
-		.k-jt-state LDZ2 JSR2 #0040 ADD2 STH2
+		( the per-file substream label = the entry name: copy it to
+		  sb+0x180 — fswalk-forward's ip-open reads it with the name-len )
+		.k-jt-state LDZ2 JSR2 #01e4 ADD2 LDA2
+		.k-jt-state LDZ2 JSR2 #0180 ADD2
+		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
+		;k-memcpy JSR2
+		POP2 POP2
+		( REQ label: op byte 02 at sb+0x80, full path copy at sb+0x81 )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 STH2
 		#02 STH2r STA
-		( copy the dir path: src = sb+0, dst = sb+0x41 )
-		.k-jt-state LDZ2 JSR2 #0040 ADD2 INC2
+		( copy the dir path: src = sb+0, dst = sb+0x81 )
+		.k-jt-state LDZ2 JSR2 #0080 ADD2 INC2
 		.k-jt-state LDZ2 JSR2
 		SWP2
 		;s-copy JSR2
@@ -82,7 +87,11 @@
 		( req len = pathlen + namelen + 3 )
 		.k-jt-state LDZ2 JSR2 #0078 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #01e2 ADD2 LDA2
-		ADD2 #0003 ADD2 NIP
+		ADD2 #0003 ADD2
+		( label cap: the buffer at sb+0x80 holds 256 bytes, the open
+		  len travels as a byte )
+		DUP2 #0100 GTH2 ?&lcap
+		NIP
 		;fswalk-req JSR2
 		DUP #03 EQU ?&apark
 		POP ( the done^ )
@@ -129,6 +138,18 @@
 	&ab
 		#02 JMP2r
 
+	&ncap
+			POP2
+		;fswalk-e-name ;fswalk-freeze-msg JSR2
+	&lcap
+			POP2
+		;fswalk-e-label ;fswalk-freeze-msg JSR2
+
 
 	&apark
 		POP #03 JMP2r
+
+( msg* -- ; print the message to stderr and freeze — the diagnostics
+  live here, the helper in fswalk.tal )
+@fswalk-e-name "name-cap-exceeded 0a 00
+@fswalk-e-label "req-label-cap-exceeded 0a 00
