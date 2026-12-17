@@ -13,14 +13,25 @@
   return frame and JMP2r returns to the scheduler with the park code.
   Call them only where the return stack beneath the component's own
   frame is exactly the scheduler's dispatch frame. )
-( val^ off^ -- ; store a byte at sb+off )
-@pk-st ( val^ off^ -- )
+( val^ off* -- ; store a byte at sb+off )
+@pk-st ( val^ off* -- )
 	.k-jt-state LDZ2 JSR2 ADD2 STA
 	JMP2r
 
-( off^ -- val^ )
-@pk-ld ( off^ -- val^ )
+( off* -- val^ )
+@pk-ld ( off* -- val^ )
 	.k-jt-state LDZ2 JSR2 ADD2 LDA
+	JMP2r
+
+( val* off* -- ; store a short at sb+off — the value sits under the
+  computed address, the STA2 pops the address first )
+@pk-st2 ( val* off* -- )
+	.k-jt-state LDZ2 JSR2 ADD2 STA2
+	JMP2r
+
+( off* -- val* )
+@pk-ld2 ( off* -- val* )
+	.k-jt-state LDZ2 JSR2 ADD2 LDA2
 	JMP2r
 
 
