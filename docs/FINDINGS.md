@@ -2623,3 +2623,53 @@ rewrite exploded the diff; textsort.tal exceeded the 200-line lint and split int
 (component machine, 152 lines) + textsort-sort.tal (the sort machinery, ~110) with a
 `~lib/fbp/textsort-sort.tal` include at the top of the component file — drifblim resolves it
 project-root-relative, transitively through the fixture's component include.
+
+## Session 34 — mapfield: the msgpack record collector; the manifest cap bites a third time
+
+`data/mapfield` (lib/fbp/mapfield.tal + -collect.tal + -keys.tal, the 200-line split)
+collected five real defect classes before its suite went green:
+
+**The sub-label include placement.** Splitting a component across files only works
+when the included module's `&sub-labels` resolve into the component's scope — the
+include must sit INSIDE the `@comp-*` body, not at file top (textsort-sort.tal's
+top-level `@ts-*` labels were the exception, not the rule).
+
+**The pk-ld2/JCI leak class.** `pk-ld2` pushes a SHORT; a following `?&label` (JCI)
+consumes only a BYTE — the high byte rides the stack into the rest of the flow.
+Every short-typed pk-ld2 result feeding a conditional needs `ORA` (fold to one byte)
+or an explicit POP before the jump.
+
+**The `?&label` fall-through POP class.** `?&label` (JCI) CONSUMES the flag byte;
+the fall-through path has nothing left. A `POP` after `?&label` underflows and wraps
+the WST to 255 — the 255-wrap cascade (session 33) again, this time through a
+helper's park-propagation result.
+
+**The mask-cell confusion.** The poll mask is ONE cell (sb+0) with per-port BITS
+(01/02/04/08, merge.tal's idiom) — not per-port cells. "Fixing" a drain's mask to a
+per-port cell address wrote bit 04 into the latch-flag cell and corrupted the
+collection state.
+
+**The SWP2/ROT dispatch class (the emit's record send).** `#002a pk-ld2 NIP` gives
+the reclen as a BYTE (3 stack bytes total); `SWP2` needs two shorts (4 bytes) —
+underflow, and the record buffer's address came out as garbage (0x6900 instead of
+sb+0x150). Passing the len as a SHORT "fixes" the SWP2 but then k-create's byte-len
+pop LEAKS the high byte through the whole ip-data path, shifting the memcpy's
+src/dst by one. The correct form: keep the len a byte and use `ROT` (a 3-byte
+rotation: [len addr*] → [addr* len]) before the port push.
+
+**Also:** the first-wins probe (mapf-has) and the marker compare (mapf-cmp) both
+had the GTH off-by-one exit (compare past the end); the flush's tail-clear stored
+the ABSOLUTE table address (state+0x50) instead of the offset 0x50, sending every
+subsequent pair store out of bounds (into the sob's memory); and the non-marker
+key's len-mismatch path leaked its slot — six "Uid"/"Fn"/"dup" slots owned at the
+DONE check, freezing at k-scanloop/viol.
+
+**THE MANIFEST CAP BITES AGAIN:** uxnflo/mapfield's entry pushed
+manifests/uxnflo.json to 12,530 bytes — past manstrip's m-buf (|2800..|5800, 12KB),
+truncating the file mid-JSON: "malformed-json". Compacted: dropped the unconsumed
+"npm"/"loader" fields (nothing in graphc/manstrip reads them) and trimmed the
+description — 12,262/12,288 bytes, 26 bytes of headroom. THE NEXT COMPONENT ENTRY
+(file/writer, ~200 bytes) will blow the cap again. The durable fix — a streaming
+manifest scan in manstrip (FINDINGS session 16's sketch) — keeps being deferred;
+with the .rec manifest migration planned, the JSON cap dies with the format. Until
+then: each new entry needs a fresh compaction pass.

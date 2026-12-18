@@ -1,0 +1,146 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( data-mapfield-graph.tal — the graph fixture for data-mapfield-test:
+  the test driver, the collector, the string observer, the gt tables.
+  Graph: the driver streams key/value packets on its two out-ports —
+  two records separated by the "%end" marker key, a duplicate key
+  (first wins), a UTF-8 value, and an empty value (must never bind) —
+  then closes both streams. The collector builds one MsgPack map per
+  marker and ships it to the observer, whose out conn runs at cap 1
+  so the record sends park mid-flow.
+  Expected records: {Uid:u-1 Fn:Zo<e-acute> dup:first} and {Uid:u-2};
+  the empty-value record stays empty and is never emitted. )
+
+( test driver: out0 feeds the field port, out1 the value port; the
+  steps walk a 4-byte row table [src* len port]; a block advances the
+  step (the wake's retry delivers THAT ip). State: +00 step +01 row* )
+@comp-driver ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&cont
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&resend
+	POP
+	!k-freeze
+	&fresh
+		POP
+		!&loop
+	&resend
+		POP
+		#00 #03fa ;pk-st JSR2
+		!&loop
+	&cont
+		#00 #03fb ;pk-st JSR2
+		!&loop
+	&loop
+		#0000 ;pk-ld JSR2
+		#0f EQU ?&do-eos
+		#0000 ;pk-ld JSR2 #00 SWP #0004 MUL2 ;t-steps ADD2 #0001 ;pk-st2 JSR2
+		#0001 ;pk-ld2 JSR2 LDA2
+		#0001 ;pk-ld2 JSR2 INC2 INC2 LDA
+		#0001 ;pk-ld2 JSR2 INC2 INC2 INC2 LDA
+		;ip-str JSR2
+		DUP ?&sent
+		POP
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		#02 JMP2r
+	&sent
+		DUP #03 EQU ?&arena
+		POP
+		#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+		!&loop
+	&arena JMP2r
+	&do-eos
+		#00 .k-jt-close LDZ2 JSR2
+		#01 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+
+( string observer: len-prefixed records; +00 count, +01 cursor* (init
+  4), +03 scratch, +04.. records )
+@comp-sob ( -- )
+	&loop
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park
+		DUP #02 EQU ?&done
+		POP SWP
+		DUP #01 EQU ?&data
+		DUP #02 EQU ?&brk
+		DUP #03 EQU ?&brk
+		!k-freeze
+	&brk
+		POP .k-jt-drop LDZ2 JSR2 !&loop
+	&park
+		POP pk-recv-park
+	&done
+		POP #00 JMP2r
+	&data
+		POP
+		#003d ;pk-st JSR2
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		#0003 ;pk-st JSR2
+		#0001 ;pk-ld2 JSR2
+		#0000 EQU2 ?&init
+		!&count
+		&init
+			#0004 #0001 ;pk-st2 JSR2
+		&count
+			#0000 ;pk-ld JSR2 INC #0000 ;pk-st JSR2
+			#0003 ;pk-ld JSR2
+			.k-jt-state LDZ2 JSR2 INC2 LDA2
+			.k-jt-state LDZ2 JSR2 ADD2
+			STA
+			.k-jt-state LDZ2 JSR2 INC2 LDA2
+			.k-jt-state LDZ2 JSR2 ADD2
+			INC2
+			#0003 ;pk-ld JSR2
+			#00 SWP
+			;k-memcpy JSR2
+			POP2 POP2
+			.k-jt-state LDZ2 JSR2 INC2
+			DUP2 LDA2
+			#0003 ;pk-ld JSR2
+			#00 SWP
+			INC2
+			ADD2
+			SWP2
+			STA2
+			#003d ;pk-ld JSR2
+			.k-jt-drop LDZ2 JSR2
+			!&loop
+
+@g-classes =comp-driver =comp-mapfield =comp-sob
+
+@gt-nodes 03
+	0000 0000 00 00 02
+	0007 0000 01 03 01
+	000e 0000 02 01 00
+@gt-edges 03
+	00 00 01 00 04
+	00 01 01 01 04
+	01 00 02 00 01
+@gt-iips 01
+	01 02 01 03 04 0000
+@gt-names "driver 00 "mapfield 00 "sob 00
+@gt-data "%end
+
+@t-steps
+	=t-r0 03 00
+	=t-r1 03 01
+	=t-r2 02 00
+	=t-r3 04 01
+	=t-r4 03 00
+	=t-r5 05 01
+	=t-r6 03 00
+	=t-r7 06 01
+	=t-r8 04 00
+	=t-r9 03 00
+	=t-ra 03 01
+	=t-rb 04 00
+	=t-rc 05 00
+	=t-rd 00 01
+	=t-re 04 00
+@t-r0 "Uid @t-r1 "u-1 @t-r2 "Fn
+@t-r3 5a 6f c3 a9
+@t-r4 "dup @t-r5 "first @t-r6 "dup @t-r7 "second
+@t-r8 "%end @t-r9 "Uid @t-ra "u-2 @t-rb "%end
+@t-rc "Empty @t-rd 00 @t-re "%end

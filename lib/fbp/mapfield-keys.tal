@@ -1,0 +1,122 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/mapfield-keys.tal — the key and value packet handlers for
+  mapfield.tal: the port dispatch, the key latch (the marker test on
+  the key: len match then the bytes), the value stash, the first-wins
+  probe and the pair-table store. Every consumed packet's arena slot
+  drops here. Requires the collect module's mapf-cmp/mapf-has/
+  mapf-flush and the sb-util helpers. )
+
+	&data
+		POP
+		#003d ;pk-st JSR2
+		#003e ;pk-ld JSR2 #00 EQU ?&f-key
+		!&f-val
+	&f-key
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		( [addr* len^] — the key: cap 31, latch, then the marker test )
+		DUP #20 GTH ?&k-cap
+		#0001 ;pk-st JSR2
+		( [addr*] — the key copies to the latch at sb+03: the stack
+		  order is already ( src dst len ) — addr, then the dst, then
+		  the len — no swap )
+		.k-jt-state LDZ2 JSR2 #0003 ADD2
+		#0001 ;pk-ld JSR2 #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		#01 #0002 ;pk-st JSR2
+		( the marker test: len match, then the bytes — a len mismatch
+		  can't be the marker: drop the key's slot, resume the flow )
+		#0001 ;pk-ld JSR2 #002c ;pk-ld JSR2 EQU ?&k-cmp
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2 !&loop
+	&k-cmp
+		;mapf-cmp JSR2 ?&k-mark
+		( the non-marker key: the slot drops, the flow resumes )
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2 !&loop
+	&k-mark
+		( the marker key's slot drops; the record flushes — a blocked
+		  send parks the record's slot and the activation ends with
+		  park code 2: a loop into the poll here would clobber the
+		  pending send's resume id with the recv park )
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2
+		;mapf-flush JSR2
+		?&mk-park
+		!&loop
+	&mk-park #02 JMP2r
+	&k-cap
+		POP2
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2
+		;mapf-field-cap ;mapf-freeze JSR2
+	&f-val
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		( [addr* len^] — an empty value drops: it must never bind to
+		  the next record's key (the marker line's own value is empty
+		  and may queue behind the next field's key) )
+		DUP #00 EQU ?&v-empty
+		( the stash: the vlen at sb+0x23, the vaddr at sb+0x24 — both
+		  BEFORE the latch check: the has() probe and the pair store
+		  read the parked cells. pk-st pops the val byte (the len) and
+		  pk-st2 the value short (the addr) — the stash consumes the
+		  pair off the stack )
+		#0023 ;pk-st JSR2
+		#0024 ;pk-st2 JSR2
+		#0002 ;pk-ld JSR2 ?&v-latched
+		( no latch: a stray value drops — the stack is already empty )
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2 !&loop
+	&v-empty
+		( [addr* len^] — the slot drops whole )
+		POP2 POP
+		#00 #0002 ;pk-st JSR2
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2 !&loop
+	&v-latched
+		( first wins: the latched key already in the table drops )
+		;mapf-has JSR2 ?&v-dup
+		( room: tail + 2 + klen + vlen <= sb+0x150 )
+		#0028 ;pk-ld2 JSR2
+		#0001 ;pk-ld JSR2 #00 SWP ADD2
+		INC2
+		#0023 ;pk-ld JSR2 #00 SWP ADD2
+		INC2
+		.k-jt-state LDZ2 JSR2 #0150 ADD2
+		( LTH2 consumes both operands; the non-taken path falls
+		  through to the freeze with an empty stack )
+		LTH2 ?&v-room
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2
+		;mapf-table-cap ;mapf-freeze JSR2
+	&v-room
+		( klen byte: the value pushes first, the address — the state
+		  base plus the tail OFFSET — second; STA pops the addr )
+		#0001 ;pk-ld JSR2
+		#0028 ;pk-ld2 JSR2 .k-jt-state LDZ2 JSR2 ADD2
+		STA
+		( the key bytes: the latch copies to the table )
+		.k-jt-state LDZ2 JSR2 #0003 ADD2
+		#0028 ;pk-ld2 JSR2 INC2 .k-jt-state LDZ2 JSR2 ADD2
+		#0001 ;pk-ld JSR2 #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		( vlen byte at tail+1+klen )
+		#0023 ;pk-ld JSR2
+		#0028 ;pk-ld2 JSR2 INC2 #0001 ;pk-ld JSR2 #00 SWP ADD2
+		.k-jt-state LDZ2 JSR2 ADD2
+		STA
+		( the value bytes: the arena payload copies to the table )
+		#0024 ;pk-ld2 JSR2
+		#0028 ;pk-ld2 JSR2 INC2 #0001 ;pk-ld JSR2 #00 SWP INC2 ADD2
+		.k-jt-state LDZ2 JSR2 ADD2
+		#0023 ;pk-ld JSR2 #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		( count++ ; the tail advances past 2+klen+vlen — the OFFSET form )
+		#0026 ;pk-ld JSR2 INC #0026 ;pk-st JSR2
+		#0028 ;pk-ld2 JSR2
+		#0001 ;pk-ld JSR2 #00 SWP INC2 ADD2
+		#0023 ;pk-ld JSR2 #00 SWP INC2 ADD2
+		#0028 ;pk-st2 JSR2
+		( the latch clears )
+		#00 #0002 ;pk-st JSR2
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2 !&loop
+	&v-dup
+		#00 #0002 ;pk-st JSR2
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2 !&loop

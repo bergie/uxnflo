@@ -1,0 +1,137 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/mapfield-collect.tal — the collection machinery for
+  mapfield.tal: the marker compare, the first-wins key probe, the
+  record encode (mp/enc-map + mp/enc-str over the pair table), and
+  the send. Requires mp-zp/mpwrite (the encoders) and ip.tal (the
+  data send). )
+
+( the latched key vs the marker: a byte loop over sb+03 vs sb+2d )
+@mapf-cmp ( -- f^ )
+	#00 .k-c STZ
+	&mc-loop
+		( exit when the cursor reaches the latch len: all bytes matched )
+		.k-c LDZ #0001 ;pk-ld JSR2 LTH ?&mc-cmp
+		!&mc-yes
+	&mc-cmp
+		.k-c LDZ #00 SWP #0003 ADD2 ;pk-ld JSR2
+		.k-c LDZ #00 SWP #002d ADD2 ;pk-ld JSR2
+		EQU ?&mc-next
+		#00 JMP2r
+	&mc-next
+		.k-c LDZ INC .k-c STZ
+		!&mc-loop
+	&mc-yes
+		#01 JMP2r
+
+( the latched key's presence in the pair table )
+@mapf-has ( -- f^ )
+	( the walk: entries are [klen^ key.. vlen^ val..]; the loop exits
+	  when the cursor REACHES the count (LTH tests under, the equal
+	  case falls out — GTH would run one iteration past the end) )
+	#0026 ;pk-ld JSR2 ?&h-go
+	#00 JMP2r
+	&h-go
+		#00 .k-c STZ
+		( the walk pointer rides .k-t2/.k-t3: no kernel calls run
+		  between the pk-ld reads, so the pair stays intact )
+		.k-jt-state LDZ2 JSR2 #0050 ADD2 .k-t2 STZ2
+		&h-loop
+			.k-c LDZ #0026 ;pk-ld JSR2 LTH ?&h-body
+			!&h-no
+		&h-body
+			.k-t2 LDZ2 LDA #0001 ;pk-ld JSR2 EQU ?&h-kcmp
+			!&h-next
+		&h-kcmp
+			#00 .k-n STZ
+			&hc-loop
+				.k-n LDZ #0001 ;pk-ld JSR2 LTH ?&hc-cmp
+				!&h-yes
+			&hc-cmp
+				.k-t2 LDZ2 .k-n LDZ #00 SWP ADD2 INC2 LDA
+				.k-n LDZ #00 SWP #0003 ADD2 ;pk-ld JSR2
+				EQU ?&hc-next
+				!&h-next
+			&hc-next
+				.k-n LDZ INC .k-n STZ
+				!&hc-loop
+		&h-next
+			( p += 2 + klen + vlen )
+			.k-t2 LDZ2 INC2
+			.k-t2 LDZ2 LDA #00 SWP ADD2
+			DUP2 LDA #00 SWP INC2 ADD2
+			.k-t2 STZ2
+			.k-c LDZ INC .k-c STZ
+			!&h-loop
+		&h-no
+			#00 JMP2r
+	&h-yes
+		#01 JMP2r
+
+@mapf-flush ( -- 0 | 2 ; the f-len path's emit-send result rides out,
+  so a blocked record send propagates as park code 2 )
+	#00 #0002 ;pk-st JSR2
+	#0026 ;pk-ld JSR2 ?&f-body
+	#00 JMP2r
+	&f-body
+		.k-jt-state LDZ2 JSR2 #0150 ADD2 .mp/op STZ2
+		#0026 ;pk-ld JSR2 #00 SWP ;mp/enc-map JSR2
+		#0026 ;pk-ld JSR2 .k-c STZ
+		.k-jt-state LDZ2 JSR2 #0050 ADD2 .k-t2 STZ2
+		&f-walk
+			.k-c LDZ ?&f-pair
+			( the record length: op - sb+0x150 ; the 255-byte IP cap )
+			.mp/op LDZ2 .k-jt-state LDZ2 JSR2 #0150 ADD2 SUB2
+			DUP2 #0100 LTH2 ?&f-len
+			POP2 ;mapf-rec-cap ;mapf-freeze JSR2
+		&f-len
+			#002a ;pk-st2 JSR2
+			( the table clears before the send — the tail reset stores
+			  the OFFSET 0x50, not an absolute address: pk-st2 already
+			  adds the state base to the off )
+			#00 #0026 ;pk-st JSR2
+			#0050 #0028 ;pk-st2 JSR2
+			!mapf-emit-send
+		&f-pair
+			( the key str )
+			.k-t2 LDZ2 DUP2 LDA #00 SWP SWP2 INC2 SWP2
+			;mp/enc-str JSR2
+			.k-t2 LDZ2 INC2 .k-t2 LDZ2 LDA #00 SWP ADD2 .k-t2 STZ2
+			( the value str )
+			.k-t2 LDZ2 DUP2 LDA #00 SWP SWP2 INC2 SWP2
+			;mp/enc-str JSR2
+			( the walk advances past the vlen byte and the value bytes )
+			.k-t2 LDZ2 INC2 .k-t2 LDZ2 LDA #00 SWP ADD2
+			.k-t2 STZ2
+			.k-c LDZ #01 SUB .k-c STZ
+			!&f-walk
+@mapf-emit-send ( -- 0 | 2 )
+	( 2 = the record send blocked: the caller propagates park code 2
+	  — a loop here would clobber the pending send's resume id with
+	  the recv park )
+		( the reclen as a BYTE, rotated under the buffer addr: ip-data
+		  takes ( src* len^ port^ ) — ROT moves the 1-byte len past
+		  the 2-byte src; a SWP2 here would underflow (3 bytes on the
+		  stack) and a short len would leak its high byte through
+		  the k-create's byte-len pop )
+		#002a ;pk-ld2 JSR2 NIP
+		.k-jt-state LDZ2 JSR2 #0150 ADD2
+		ROT
+		#00
+		;ip-data JSR2
+		DUP ?&es-ok
+		POP
+		#02 JMP2r
+		&es-ok
+			POP
+			#00 JMP2r
+
+( msg* -- ; the diagnostic freeze )
+@mapf-freeze ( msg* -- )
+	&pr LDAk ?&p2 !&pe
+	&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe POP2 #0a #19 DEO
+	!k-freeze
+
+@mapf-field-cap "field-cap-exceeded 0a 00
+@mapf-table-cap "table-cap-exceeded 0a 00
+@mapf-rec-cap "record-cap-exceeded 0a 00
