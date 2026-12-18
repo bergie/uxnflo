@@ -1,0 +1,151 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/textsort.tal — the layer-0 text-line sorter, doc 3 data/textsort.
+  in (port 0): line packets, each carrying a sort-key prefix terminated
+  by the first TAB; the payload follows. out (port 0): the payload parts
+  (prefix and TAB stripped), in ascending byte order of the full lines.
+  Equal prefixes order by their payloads byte-ascending — the graph
+  embeds secondary keys in the payload. Lines without a TAB pass through
+  whole (the prefix is optional for pass-through use).
+  Lines buffer in the state block until the in stream ends, then the
+  insertion sort (lib/fbp/textsort-sort.tal) runs over a 4-byte index
+  array, and the payloads emit one per activation step.
+  HARD CAP: the row table holds 0x2f0 bytes and the index 32 rows — an
+  overflow freezes with table-cap-exceeded.
+  Park discipline (SPEC 3.9): the buffer phase never sends; the emit
+  phase sends one packet per activation step (resume id 2 handled by
+  pk-send-resume, the emit cursor at sb+0x06 advancing past the consumed
+  packet on a block; an arena-full park, id 7, re-runs the same emit).
+  State block: +00 emit-cursor^ +02 count^ +04 tail* +06 sort/scan
+  scratch +08 sort scratch +10..2ff the row table [len^ bytes..]
+  +300..37f the index [start* len^ pad]. sb tail +0x3ec+ = park. )
+
+~lib/fbp/textsort-sort.tal
+
+@comp-textsort ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&cont
+	#03fa ;pk-ld JSR2
+	DUP #00 EQU ?&fresh
+	DUP #07 EQU ?&emit-rerun
+	POP POP !k-freeze
+	&fresh
+		POP
+		( the row table tail: sb+0x10 )
+		.k-jt-state LDZ2 JSR2 #0010 ADD2 #0008 ;pk-st2 JSR2
+		!&loop
+	&cont
+		( the marker byte was consumed by the ?&cont jump )
+		#00 #03fb ;pk-st JSR2 !&emit-next
+	&emit-rerun
+		POP #00 #03fa ;pk-st JSR2 !&emit-next
+
+	( phase 0: buffer the rows until the in stream ends )
+	&loop
+		#0000 ;pk-ld JSR2
+		.k-jt-poll LDZ2 JSR2
+		DUP ?&ready
+		POP2
+		( the in stream is dead: sort, then emit )
+		;ts-sort JSR2
+		#00 #0006 ;pk-st JSR2
+		!&emit-next
+	&ready
+		POP POP
+		#00 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&park-recv
+		DUP #02 EQU ?&eos-in
+		POP SWP
+		DUP #01 EQU ?&in-data
+		DUP #03 EQU ?&in-drop
+		!k-freeze
+	&park-recv
+		POP pk-recv-park
+	&in-drop
+		POP .k-jt-drop LDZ2 JSR2 !&loop
+	&eos-in
+		POP #0000 ;pk-ld JSR2 #01 ORA #0000 ;pk-st JSR2 !&loop
+
+	&in-data
+		POP
+		#003d ;pk-st JSR2
+		#003d ;pk-ld JSR2
+		.k-jt-ipdata LDZ2 JSR2
+		( [addr* len^] — stash the len, pop the addr short: the budget:
+		  count < 32 and the tail room covers len+1 ; the len parks at sb+1 )
+		#0001 ;pk-st JSR2
+		POP2
+		#0002 ;pk-ld JSR2 INC #20 LTH ?&ts-budget
+		;ts-line-cap ;ts-freeze JSR2
+	&ts-budget
+		.k-jt-state LDZ2 JSR2 #0300 ADD2
+		#0008 ;pk-ld2 JSR2
+		SUB2
+		#0001 ;pk-ld JSR2 #00 SWP INC2
+		LTH2 ?&ts-cap
+		!&ts-append
+	&ts-cap
+		;ts-line-cap ;ts-freeze JSR2
+	&ts-append
+		( the row bytes land at the table tail ; then the index entry )
+		#003d ;pk-ld JSR2 .k-jt-ipdata LDZ2 JSR2 #00 SWP
+		#0008 ;pk-ld2 JSR2 SWP2
+		;k-memcpy JSR2
+		POP2 POP2
+		( the index: start = tail - (state+0x10) ; entry = state+0x300+count*4 )
+		#0008 ;pk-ld2 JSR2
+		.k-jt-state LDZ2 JSR2 #0010 ADD2 SUB2
+		#0002 ;pk-ld JSR2 #00 SWP #0004 MUL2
+		.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2
+		STA2
+		#0001 ;pk-ld JSR2
+		#0002 ;pk-ld JSR2 #00 SWP #0004 MUL2
+		.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2 INC2 INC2
+		STA
+		( count++ ; tail += len+1 )
+		#0002 ;pk-ld JSR2 INC #0002 ;pk-st JSR2
+		#0008 ;pk-ld2 JSR2 #0001 ;pk-ld JSR2 #00 SWP INC2 ADD2
+		#0008 ;pk-st2 JSR2
+		#003d ;pk-ld JSR2 .k-jt-drop LDZ2 JSR2
+		!&loop
+
+( the emit loop: one payload per activation step )
+&emit-next
+	#0006 ;pk-ld JSR2 DUP #0002 ;pk-ld JSR2 LTH ?&emit-one
+	POP
+	( the rows are all out: close the out, done )
+	#00 .k-jt-close LDZ2 JSR2
+	#00 JMP2r
+&emit-one
+	.k-w STZ
+	#00 .k-c STZ
+	&em-scan
+		.k-c LDZ .k-w LDZ ;ts-ent-len JSR2 LTH ?&em-scan-b
+		!&em-whole
+	&em-scan-b
+		.k-w LDZ .k-c LDZ ;ts-byte JSR2 #09 EQU ?&em-tab
+		.k-c LDZ INC .k-c STZ
+		!&em-scan
+	&em-whole
+		( no TAB: the whole row is the payload )
+		.k-w LDZ ;ts-row JSR2
+		.k-w LDZ ;ts-ent-len JSR2
+		!&em-send
+	&em-tab
+		( the payload = the row past the TAB )
+		.k-w LDZ ;ts-row JSR2 .k-c LDZ #00 SWP INC2 ADD2
+		.k-w LDZ ;ts-ent-len JSR2 .k-c LDZ INC SUB
+		!&em-send
+	&em-send
+		#00 ;ip-str JSR2
+		DUP ?&em-sent
+		POP
+		( blocked: the packet rides the parked slot — advance )
+		#0006 ;pk-ld JSR2 INC #0006 ;pk-st JSR2
+		#02 JMP2r
+		&em-sent
+		DUP #03 EQU ?&em-arena
+		POP
+		#0006 ;pk-ld JSR2 INC #0006 ;pk-st JSR2
+		!&emit-next
+		&em-arena JMP2r
+

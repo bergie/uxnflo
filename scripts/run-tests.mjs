@@ -57,6 +57,7 @@ const suites = [
   ['test/data-tee-test.tal', null],
   ['test/data-lines-test.tal', null],
   ['test/data-keyval-test.tal', null],
+  ['test/data-textsort-test.tal', null],
   ['test/data-delay-test.tal', null],
   ['test/logic-toggle-test.tal', null],
   ['test/logic-sticky-test.tal', null],

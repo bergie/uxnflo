@@ -1,0 +1,107 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/textsort-sort.tal — the sorting machinery for textsort.tal:
+  an in-activation insertion sort over the 4-byte index array at
+  sb+0x300, plus the entry accessors. Runs between sends with no parks,
+  so the zp scratch (.k-w/.k-m/.k-n/.k-c/.k-t2) is safe to borrow. )
+
+( row_i > row_j — byte-wise; equal prefixes order by length )
+( the insertion sort: stable, byte-wise over the rows; runs in one
+  activation — no sends, no parks — so the zp scratch is safe )
+@ts-sort ( -- ; the insertion sort: stable, byte-wise )
+	#01 .k-w STZ
+	&ts-o
+		.k-w LDZ #0002 ;pk-ld JSR2 LTH ?&ts-o-body
+		!&ts-sorted
+	&ts-o-body
+		.k-w LDZ .k-m STZ
+		&ts-i
+			.k-m LDZ ?&ts-i-cmp
+			!&ts-o-next
+		&ts-i-cmp
+			.k-m LDZ #01 SUB .k-m LDZ ;ts-cmp JSR2 ?&ts-swap
+			!&ts-o-next
+		&ts-swap
+			( scratch sb+4..7 = entry[m-1] )
+			.k-m LDZ #01 SUB #00 SWP #0004 MUL2
+			.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2
+			#0004 .k-jt-state LDZ2 JSR2 ADD2
+			#0004 ;k-memcpy JSR2
+			POP2 POP2
+			( entry[m-1] = entry[m] )
+			.k-m LDZ #00 SWP #0004 MUL2
+			.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2
+			.k-m LDZ #01 SUB #00 SWP #0004 MUL2
+			.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2
+			#0004 ;k-memcpy JSR2
+			POP2 POP2
+			( entry[m] = scratch )
+			#0004 .k-jt-state LDZ2 JSR2 ADD2
+			.k-m LDZ #00 SWP #0004 MUL2
+			.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2
+			#0004 ;k-memcpy JSR2
+			POP2 POP2
+			.k-m LDZ #01 SUB .k-m STZ
+			!&ts-i
+		&ts-o-next
+			.k-w LDZ INC .k-w STZ
+			!&ts-o
+	&ts-sorted
+		#00 #0006 ;pk-st JSR2
+		JMP2r
+
+@ts-cmp ( i^ j^ -- f^ )
+	( the compared pair parks at .k-t2/.k-n: the sort's own .k-m scratch stays intact )
+	.k-n STZ
+	.k-t2 STZ
+	#00 .k-c STZ
+	&ts-c-loop
+		.k-c LDZ .k-t2 LDZ ;ts-ent-len JSR2 LTH ?&ts-c-byte
+		.k-c LDZ .k-n LDZ ;ts-ent-len JSR2 LTH ?&ts-c-byte
+		( both exhausted: the longer row is the greater )
+		.k-t2 LDZ ;ts-ent-len JSR2
+		.k-n LDZ ;ts-ent-len JSR2
+		GTH
+		JMP2r
+	&ts-c-byte
+		.k-t2 LDZ .k-c LDZ ;ts-byte JSR2
+		.k-n LDZ .k-c LDZ ;ts-byte JSR2
+		.k-c LDZ INC .k-c STZ
+		( a > b decides swap ; a < b decides keep ; equal keeps scanning )
+		GTH ?&ts-c-greater
+		.k-t2 LDZ .k-c LDZ #01 SUB ;ts-byte JSR2
+		.k-n LDZ .k-c LDZ #01 SUB ;ts-byte JSR2
+		LTH ?&ts-c-less
+		!&ts-c-loop
+	&ts-c-greater
+		#01 JMP2r
+	&ts-c-less
+		#00 JMP2r
+
+@ts-ent-len ( i^ -- len^ )
+	#00 SWP #0004 MUL2
+	.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2
+	INC2 INC2 LDA
+	JMP2r
+
+@ts-byte ( i^ k^ -- byte )
+	STH
+	#00 SWP #0004 MUL2
+	.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0010 ADD2 ADD2
+	STHr #00 SWP ADD2 LDA
+	JMP2r
+
+@ts-row ( i^ -- row* )
+	#00 SWP #0004 MUL2
+	.k-jt-state LDZ2 JSR2 #0300 ADD2 ADD2 LDA2
+	.k-jt-state LDZ2 JSR2 #0010 ADD2 ADD2
+	JMP2r
+
+( msg* -- ; the diagnostic freeze )
+@ts-freeze ( msg* -- )
+	&pr LDAk ?&p2 !&pe
+	&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe POP2 #0a #19 DEO
+	!k-freeze
+
+@ts-line-cap "table-cap-exceeded 0a 00
