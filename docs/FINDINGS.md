@@ -2581,3 +2581,45 @@ because the `&in-data` corruption wrapped the stack pointer and made the
 violation invisible. The tee fixes are held uncommitted until the EOS/park
 interplay that leaves the pair unsent is fixed; the contacts e2e runs with
 them from the working tree.
+
+## Session 33 — textsort: the 255-wrap cascade, strict-vs-nonstrict gating, and the byte/short widening class
+
+`data/textsort` (lib/fbp/textsort.tal + lib/fbp/textsort-sort.tal, commit cfc8868) took a dozen
+empirical fixes. The reusable findings:
+
+**The 255-wrap cascade:** a single ±1 stack imbalance anywhere in a component turns into silent
+mass corruption downstream — the WST pointer wraps 0→255 on the first pop-from-empty, and every
+subsequent store lands at garbage addresses (the index-entry lens stored into low RAM; k-drop's
+wake loop read junk). One trace hook logging `wstPtr` per activation boundary (loop/budget/append
+label entries) localizes the first ±1 in minutes; hand-simulating the whole block does not.
+
+**uxncli (non-strict) is not a gate:** the vendored uxncli runs the JS engine with `strict:false`,
+so WST underflows slide (junk is popped, execution continues). A TAP suite can pass 7/7 under
+uxncli while `make test` (runner.js `strict:true`) faults with WST_UNDERFLOW. Two real bugs were
+found only through the harness: a leftover `POP` after `LTH ?&body` in ts-sort's o-loop (the LTH
+plus JCI already consume both operands), and `POP2` after the emit-exhaustion check where only one
+byte remained. Always run the suite through `scripts/run-tests.mjs` before committing.
+
+**The byte/short widening class (pk-ld results are one byte):** every arithmetic use of a
+`pk-ld` result against a short opcode needs `#00 SWP` widening first — `MUL2` (the entry-offset
+`count*4`), `LTH2`/`GTH2`, `ADD2`. Same for `STHr` feeding `ADD2` (ts-byte's `STHr ADD2` paired
+the lone k byte with the sb address's low byte; `STHr #00 SWP ADD2` is the fix). INC2 on a byte
+(em-tab's `.k-c LDZ INC2`) is the same class. Symptom pattern: a store or read lands at an address
+whose high byte is the *other* operand's byte.
+
+**Shared zp scratch across JSR2 calls:** ts-cmp stashed its compared pair in `.k-m`/`.k-n` —
+clobbering the caller's `.k-m` (the insertion sort's inner cursor), so every swap ran on the wrong
+entry pair and one emit went zero-length. ts-cmp now parks `i` in `.k-t2` (safe: the sort runs in
+one activation, no kernel calls between sends). Rule: helpers called from a loop that keeps state
+in a zp cell must not touch that cell.
+
+**Three-way byte compare:** `GTH ?&swap / !&loop` treats "a<b" (decided: stop, keep) the same as
+"equal" (keep scanning), so a later byte flips the verdict ('b' vs 'n' at k=0 lost to 'o' vs 'a'
+at k=3). The byte path needs the explicit triage: GTH→swap, reload and LTH→stop-with-0, else
+continue.
+
+**Also:** `git checkout` restored the compact single-line manifest format after a json.dumps
+rewrite exploded the diff; textsort.tal exceeded the 200-line lint and split into textsort.tal
+(component machine, 152 lines) + textsort-sort.tal (the sort machinery, ~110) with a
+`~lib/fbp/textsort-sort.tal` include at the top of the component file — drifblim resolves it
+project-root-relative, transitively through the fixture's component include.
