@@ -38,6 +38,7 @@
 @file3-svc ( -- )
 	&loop
 		#00a0 ;file-svc-cycle JSR2
+		DUP #03 EQU ?&sendp
 		DUP #02 EQU ?&parked
 		DUP #01 EQU ?&closed
 		POP ( 0 = served )
@@ -58,6 +59,7 @@
 @file4-svc ( -- )
 	&loop
 		#00a0 ;file-svc-cycle JSR2
+		DUP #03 EQU ?&sendp
 		DUP #02 EQU ?&parked
 		DUP #01 EQU ?&closed
 		POP ( 0 = served )

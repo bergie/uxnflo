@@ -47,7 +47,15 @@
 	&phase-adv
 		#0083 ;pk-ld JSR2 #0082 ;pk-st JSR2
 		#00 #03fb ;pk-st JSR2
+		( the reply-done sentinel: a retried close went through — the
+		  flow is idle, do not re-enter the piece stream )
+		#0082 ;pk-ld JSR2 #ff EQU ?&phase-done
 		!&flow-reply
+	&phase-done
+			#00 #0086 ;pk-st JSR2
+			#00 #0082 ;pk-st JSR2
+			#00
+			JMP2r
 	&fresh
 		POP ( the flow phase )
 		#00 .k-jt-recv LDZ2 JSR2
