@@ -40,11 +40,15 @@
   for the handle column's colon join )
 @recr-append-str ( src* -- )
 	.k-jt-state LDZ2 JSR2 #02a0 ADD2 LDA2
-	SWP2
-	DUP2 ;s-len JSR2
-	SWP2
+	( [src*, wp*] — OVR2 keeps a src copy: s-len consumes one and
+	  k-memcpy wants src dst len — the old SWP2 DUP2 s-len SWP2 chain
+	  fed it wp, len, src instead, so the tab-string address became
+	  the length and the copy rampaged through memory )
+	OVR2
+	;s-len JSR2
 	;k-memcpy JSR2
-	( wp = dst-end )
+	( returns [dst-end, src-end] — the new wp = dst-end )
+	POP2
 	.k-jt-state LDZ2 JSR2 #02a0 ADD2
 	STA2
 	JMP2r

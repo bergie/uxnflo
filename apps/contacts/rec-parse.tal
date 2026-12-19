@@ -61,7 +61,11 @@
 	&send-cont
 		#00 #03fb ;pk-st JSR2 ( consume the completion marker )
 		#003c ;pk-ld JSR2
-		( the completed site: 1-6 a field, 7 the close, 8 the loop )
+		( the retried send went through — advance past the completed
+		  site: the pre-retry code re-emitted the same site, sending a
+		  duplicate IP that shifted every later field one slot right )
+		INC
+		( the site: 1-6 a field, 7 the close, 8 the loop )
 		DUP #08 GTH ?&f-loop
 		#003c ;pk-st JSR2
 		!&f-emit

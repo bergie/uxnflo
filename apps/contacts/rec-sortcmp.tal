@@ -156,7 +156,7 @@
 			!&fs
 	&fe
 		POP2r
-	POP2
+	( p-end stays: the contract returns it )
 	JMP2r
 
 ( row* set* -- ; scan the row's uid (f0) and fn (f1) bounds into the
@@ -219,7 +219,7 @@
 		.k-jt-state LDZ2 JSR2 #0362 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #0360 ADD2 LDA2
 		SUB2
-		LTH ?&ahave
+		LTH2 ?&ahave
 		!&adone
 	&ahave
 		( ca = fold(A fn[i]) )
@@ -232,7 +232,7 @@
 		.k-jt-state LDZ2 JSR2 #036a ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #0368 ADD2 LDA2
 		SUB2
-		LTH ?&bhave
+		LTH2 ?&bhave
 		( b done, a has more: A > B )
 		#01
 		JMP2r
@@ -276,7 +276,7 @@
 		.k-jt-state LDZ2 JSR2 #035e ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #035c ADD2 LDA2
 		SUB2
-		LTH ?&ahave
+		LTH2 ?&ahave
 		!&adone
 	&ahave
 		.k-jt-state LDZ2 JSR2 #035c ADD2 LDA2
@@ -286,7 +286,7 @@
 		.k-jt-state LDZ2 JSR2 #0366 ADD2 LDA2
 		.k-jt-state LDZ2 JSR2 #0364 ADD2 LDA2
 		SUB2
-		LTH ?&bhave
+		LTH2 ?&bhave
 		#01
 		JMP2r
 	&bhave
