@@ -1099,7 +1099,7 @@
 			POP
 			#0000 .c-s5 STZ2
 		&load
-			.c-s1 LDZ2 ;m-buf #3000 ;fl-load JSR2
+			.c-s1 LDZ2 ;m-buf #3100 ;fl-load JSR2
 			DUP2 #0000 EQU2 ?&mfail
 			;fl-scan-man JSR2
 			( the next segment? )

@@ -1,0 +1,87 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/filewrite-flow.tal — the send sites and the reply drain for
+  filewrite.tal, included INSIDE comp-filewrite so the &labels resolve
+  into the component's scope: the REQ open (label [op][path NUL]),
+  the REQ close (plus the conn close that ends the request stream),
+  and the reply drain (the service's open/data/close brackets drop;
+  the reply EOS ends the flow). The diagnostic freeze and the path cap
+  message live here too. )
+
+	&req-open
+		( the label: op at sb+0x1a0, the path at sb+0x1a1, the NUL.
+		  the memcpy pops src then dst then len, so the src pushes
+		  first, the dst second, the widened len last )
+		#03 #01a0 ;pk-st JSR2
+		.k-jt-state LDZ2 JSR2 #0003 ADD2
+		.k-jt-state LDZ2 JSR2 #01a1 ADD2
+		#0002 ;pk-ld JSR2 #00 SWP
+		;k-memcpy JSR2
+		POP2 POP2
+		( the label's NUL terminator at sb+0x1a1+len: the val pushes
+		  first, then the addr short, then the widened len — ADD2
+		  finishes the addr and STA pops the short and the val. The
+		  old SWP/ROT-ROT sequence byte-swapped the addr short and
+		  the NUL landed at a garbage address, so the label had no
+		  terminator and fd-open read past the path )
+		#00
+		.k-jt-state LDZ2 JSR2 #01a1 ADD2
+		#0002 ;pk-ld JSR2 #00 SWP
+		ADD2
+		STA
+		( the open: label len = 1 + path len + 1 — op, path, NUL —
+		  the site becomes 1 so a completed-retry wake continues at
+		  the chunk )
+		#01 #008a ;pk-st JSR2
+		#0002 ;pk-ld JSR2 INC INC
+		.k-jt-state LDZ2 JSR2 #01a0 ADD2
+		ROT
+		#00
+		;ip-open JSR2
+		DUP ?&f-sent
+		POP
+		#02 JMP2r
+	&f-sent
+		DUP #03 EQU ?&f-arena
+		POP
+		#01 #0084 ;pk-st JSR2
+		!&req-chunk
+	&f-arena JMP2r
+	&req-close
+		( the site stays 3: a completed-retry wake routes to the
+		  res drain; the success path overwrites below )
+		#00
+		;ip-close JSR2
+		DUP ?&c-sent
+		POP
+		#02 JMP2r
+	&c-sent
+		DUP #03 EQU ?&c-arena
+		POP
+		#01 #008c ;pk-st JSR2
+		( the REQ stream ends: close the conn so the service's fresh
+		  recv yields eos — the close bracket alone leaves the conn
+		  open and the service parks forever )
+		#00 .k-jt-close LDZ2 JSR2
+		!&res-drain
+	&c-arena JMP2r
+
+	&res-drain
+		#02 .k-jt-recv LDZ2 JSR2
+		DUP #00 EQU ?&r-park
+		DUP #02 EQU ?&r-done
+		POP SWP
+		DUP #01 EQU ?&r-data
+		DUP #02 EQU ?&r-brk
+		DUP #03 EQU ?&r-brk
+		!k-freeze
+	&r-park POP pk-recv-park
+	&r-brk POP .k-jt-drop LDZ2 JSR2 !&res-drain
+	&r-done
+		( the eos carries no IP: the flag is the only return byte —
+		  the old k-drop here freed a spurious slot (the flag byte
+		  read as a slot number) )
+		POP
+		#00 JMP2r
+	&r-data
+		POP #003d ;pk-st JSR2 #003d ;pk-ld JSR2
+		.k-jt-drop LDZ2 JSR2 !&res-drain

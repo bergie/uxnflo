@@ -1,0 +1,136 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( data-filewrite-test.tal — the layer-0 library component: file/writer.
+  Graph: the driver streams "alpha" "beta" "gamma" then ends the
+  stream; the writer's path IIP carries "fw-test.tsv". The writer opens
+  the REQ with the label [op=03][path NUL] on out0, streams one data IP
+  per chunk, closes, and drains the file service's reply stream on res.
+  The real file2-svc boundary writes tmp/ci/fw-test.tsv.
+  Expected: the file's bytes = "alphabeta" + "gamma" (the three chunks
+  in order), the writer and the service done, no leaks. The file's
+  content reads back through the File device at t-main. )
+
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $1 &pad $4 &type $1 &write $1 &error $1
+|a0 @File &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|d0 @AgentTest &plan $2 &assert $1 &mark $1 &check $1 &pad $1 &msg $2 &pad2 $2 &snap-addr $2 &snap-len $2 &pad3 $1 &done $1
+
+~src/kernel.tal
+~lib/fbp/filedev.tal
+~src/k1/sb-util.tal
+~src/k1/file-svc.tal
+~lib/fbp/ip.tal
+~lib/fbp/filewrite.tal
+~test/tap.tal
+~test/fx/data-filewrite-graph.tal
+
+( pid^ -- sb* ; the state block of the given process )
+@t-sb ( pid^ -- sb* )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 #0009 ADD2
+	JMP2r
+
+( pid^ -- f^ ; is the process done — status 5? )
+@t-p-done ( pid^ -- f^ )
+	#00 SWP DUP2 #0600 MUL2 SWP2 #0010 MUL2 ADD2
+	;k-pcbs ADD2 INC2 INC2 LDA #05 EQU
+	JMP2r
+
+( slot^ -- f^ ; is the arena slot free — owner 0xff? )
+@t-free ( slot^ -- f^ )
+	#00 SWP #0104 MUL2 ;k-arena ADD2 LDA #ff EQU
+	JMP2r
+
+( -- f^ ; read tmp/ci/fw-test.tsv through the File device and compare
+  with the expected bytes "alphabeta" + "gamma". The read length goes
+  to the length port BEFORE the read trigger (filedev.tal order), and
+  success reads back the BYTES READ — so the length is the buffer size,
+  not 0. The compare walks 14 bytes with the cursor in the zero-page
+  scratch (.k-c) and the flag in .k-s1 — no kernel call is in flight at
+  t-main, so the scratch is free )
+	( the device ports: the DOT notation — a byte literal per port;
+	  the semicolon form emits a 2-byte literal and DEO2 pops only
+	  the low byte, leaking the high and corrupting the value )
+@t-file-ok ( -- f^ )
+	;tf-name .File/name DEO2
+	#0100 .File/length DEO2
+	;tf-buf .File/read DEO2
+	#01 .k-s1 STZ
+	#00 .k-c STZ
+	&t-b
+		.k-c LDZ #0e EQU ?&t-e
+		.k-c LDZ #00 SWP ;tf-buf ADD2 LDA
+		.k-c LDZ #00 SWP ;tf-exp ADD2 LDA
+		EQU ?&t-next
+		#00 .k-s1 STZ
+	&t-next
+		.k-c LDZ INC .k-c STZ
+		!&t-b
+	&t-e
+		.k-s1 LDZ
+	JMP2r
+
+@t-main ( -- )
+	tap-init
+	#0005 tap-plan
+	( 1: vm state = 0 )
+	.System/state DEI #00 EQU
+	;t-msg-state tap-ok
+	( 2: all three processes done )
+	#01 STH
+	#0000
+	&t-done
+		DUP #03 EQU ?&t-doned
+		DUP ;t-p-done JSR2
+		STHr SWP AND STH
+		INC !&t-done
+	&t-doned
+		POP
+	STHr
+	;t-msg-done tap-ok
+	( 3: the arena is free )
+	#01 STH
+	#0000
+	&t-arena
+		DUP #10 EQU ?&t-arena-d
+		DUP ;t-free JSR2
+		STHr SWP AND STH
+		INC !&t-arena
+	&t-arena-d
+		POP
+	STHr
+	;t-msg-arena tap-ok
+	( 4: the file's bytes = the three chunks in order )
+	;t-file-ok JSR2
+	;t-msg-file tap-ok
+	( 5: the read returned the 14 expected bytes — success reads
+	  back the byte count on the File device )
+	;tf-name .File/name DEO2
+	#0100 .File/length DEO2
+	;tf-buf .File/read DEO2
+	.File/success DEI2 #000e EQU2
+	;t-msg-ok tap-ok
+	tap-done
+	JMP2r
+
+@t-msg-state "vm 20 "state 20 "3d 20 30 00
+@t-msg-done "all 20 "done 00
+@t-msg-arena "arena 20 "free 00
+@t-msg-file "file 20 "bytes 00
+@t-msg-ok "read 20 "ok 00
+
+@tf-name "fw-test.tsv 00
+@tf-buf $100
+@tf-exp
+	61 6c 70 68 61 62 65 74 61 67 61 6d 6d 61
+
+@k-cfg
+	=gt-nodes =gt-edges =gt-iips =gt-names =gt-data =g-classes =t-main =meta
+	=k-pcbs =k-conn =k-arrays =k-arena
+	0000 e800 00
+
+@meta 00
+	"uxnflo-filewrite 00
+	01
+	56 0050
+
+~src/k-ram.tal

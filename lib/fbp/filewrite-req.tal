@@ -1,0 +1,31 @@
+( SPDX-License-Identifier: EUPL-1.2 )
+( lib/fbp/filewrite-req.tal — the chunk-send helper for filewrite.tal:
+  one ip-data of the sb-resident chunk buffer. The buffer addr is two
+  bytes, the len one, so the stack is already in ip-data's
+  ( src* len^ port^ ) pop order — no reorder needed. The send site
+  (sb+0x8a) becomes 2 before the send so a completed-retry wake
+  resumes the loop. The return is ip-data's raw done^ — 1 sent,
+  0 would-block, 3 arena — the caller branches on it: only after the
+  close bracket and the reply EOS does the flow return park code 0. )
+
+@fw-req-chunk ( -- )
+	#02 #008a ;pk-st JSR2
+	( the stack is already in ip-data's ( src len ) order: the
+	  buffer addr is a short, the len a byte — no reorder needed )
+	.k-jt-state LDZ2 JSR2 #0090 ADD2
+	#0086 ;pk-ld JSR2
+	#00
+	;ip-data JSR2
+	( the raw done^ stays on the stack: 1 sent / 0 block / 3 arena —
+  the caller's &req-chunk branch continues the loop on 1, returns
+  park code 2 on 0, and parks on 3 )
+	JMP2r
+
+( -- ; the diagnostic freeze )
+@fw-freeze ( msg* -- )
+	&pr LDAk ?&p2 !&pe
+	&p2 DUP2 LDA #19 DEO INC2 !&pr
+	&pe POP2 #0a #19 DEO
+	!k-freeze
+
+@fw-path-cap "path-cap-exceeded 0a 00

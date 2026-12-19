@@ -118,23 +118,25 @@
 
 |4000 @g-buf $1000 ( the main graph JSON, NUL-terminated )
 |5000 @s-buf $1000 ( the subgraph JSON, loaded one expansion at a time )
-|6000 @m-buf $3000 ( the manifest, loaded one at a time: 12KB — the
-  compact library manifest is ~11KB and fl-load truncates at the cap )
-|9000 @p-pool $1000 ( the interned strings and the raw data tokens )
-|a000 @n-buf $0180 ( the nodes: count + 8-byte records: id, comp, flag )
-|a180 @e-buf $0300 ( the edges: 8-byte records: src, sport, tgt, tport )
-|a480 @i-buf $0200 ( the inits: 8-byte records: data, tgt, tport )
-|a680 @sn-buf $0100 ( the subgraph's nodes, one load at a time )
-|a780 @se-buf $0200 ( the subgraph's edges )
-|a980 @si-buf $0180 ( the subgraph's inits )
-|ab00 @it-buf $0080 ( the subgraph's inports: 8-byte records: alias, proc, port )
-|ab80 @ot-buf $0080 ( the subgraph's outports )
-|ac00 @mi-buf $0080 ( the main graph's inports )
-|ac80 @mo-buf $0080 ( the main graph's outports )
-|ad00 @st-buf $0080 ( the sub-table: 8-byte records: name, path )
-|ad80 @o-buf $2800 ( the output JSON )
-|d580 @a-buf $0100 ( the four arg slots, $40 each, NUL-terminated )
-|d680 @pf-buf $0080 ( the expansion prefix: "<node>-" NUL-terminated )
+|6000 @m-buf $3100 ( the manifest, loaded one at a time: 12KB — the
+  compact library manifest is ~12KB and fl-load truncates at the cap;
+  grown one notch past the old $3000 — the cap dies with the .rec
+  manifest migration )
+|9100 @p-pool $1000 ( the interned strings and the raw data tokens )
+|a100 @n-buf $0180 ( the nodes: count + 8-byte records: id, comp, flag )
+|a280 @e-buf $0300 ( the edges: 8-byte records: src, sport, tgt, tport )
+|a580 @i-buf $0200 ( the inits: 8-byte records: data, tgt, tport )
+|a780 @sn-buf $0100 ( the subgraph's nodes, one load at a time )
+|a880 @se-buf $0200 ( the subgraph's edges )
+|aa80 @si-buf $0180 ( the subgraph's inits )
+|ac00 @it-buf $0080 ( the subgraph's inports: 8-byte records: alias, proc, port )
+|ac80 @ot-buf $0080 ( the subgraph's outports )
+|ad00 @mi-buf $0080 ( the main graph's inports )
+|ad80 @mo-buf $0080 ( the main graph's outports )
+|ae00 @st-buf $0080 ( the sub-table: 8-byte records: name, path )
+|ae80 @o-buf $2800 ( the output JSON )
+|d680 @a-buf $0100 ( the four arg slots, $40 each, NUL-terminated )
+|d780 @pf-buf $0080 ( the expansion prefix: "<node>-" NUL-terminated )
 
 ~apps/flatten-lib.tal
 ~apps/flatten-expand.tal
