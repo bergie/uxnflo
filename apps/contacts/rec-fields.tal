@@ -73,8 +73,10 @@
 		POP
 		!&wf
 	&wsp
-		( the space branch: the EQU consumed the byte )
-		.k-i LDZ INC .rec/zj STZ
+		( the space branch: the EQU consumed the byte; the NUL must
+		  replace the space itself, so the index is i — an INC here
+		  leaves the space as the value's last byte )
+		.k-i LDZ .rec/zj STZ
 	&wi
 		.k-i LDZ INC .k-i STZ
 		!&wl
