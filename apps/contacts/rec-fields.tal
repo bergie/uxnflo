@@ -49,21 +49,28 @@
 	#00 .rec/zj STZ ( the last space's index; 0 = none — an address never
 	  starts with a space )
 	&wl
-		( i >= len ? finish )
+		( i >= len ? finish — the widened i and the s-len short both
+		  compare as shorts: a byte-mode LTH leaves both highs on the
+		  stack and the loop leaks 2 bytes per iteration )
 		.k-i LDZ #00 SWP
 		.k-jt-state LDZ2 JSR2 #00c0 ADD2
 		;s-len JSR2
-		LTH ?&wb
+		LTH2 ?&wb
 		!&wf
 	&wb
 		( c = addr[i] )
 		.k-jt-state LDZ2 JSR2 #00c0 ADD2
 		.k-i LDZ #00 SWP ADD2 LDA
-		DUP #00 EQU ?&wf
+		DUP #00 EQU ?&wfn
 		#20 EQU ?&wsp
-		POP
+		( the fall-through: the space EQU consumed the byte )
 		!&wi
+	&wfn
+		( the NUL branch: the DUP'd byte remains — drop it )
+		POP
+		!&wf
 	&wsp
+		( the space branch: the EQU consumed the byte )
 		.k-i LDZ INC .rec/zj STZ
 	&wi
 		.k-i LDZ INC .k-i STZ
@@ -105,7 +112,7 @@
 	( already condemned: stop scanning )
 	.k-jt-state LDZ2 JSR2 #01f9 ADD2 LDA ?&rl-done
 	( the colon )
-	;rec-find-colon
+	;rec-find-colon JSR2
 	DUP #ff EQU ?&rl-d
 	.rec/zj STZ ( the colon offset — a byte, no widening: a `#00 SWP`
 	  here would leak the padding byte on every line )

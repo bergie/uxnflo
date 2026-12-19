@@ -13,6 +13,7 @@
 @p-sbutil "src/k1/sb-util.tal 00
 @p-ip "lib/fbp/ip.tal 00
 @p-deps "manifests/uxnflo-deps.json 00
+@p-pad "lib/fbp/mp-zp.tal 00
 @p-comma ", 00
 @p-tail 5d 7d
 @e-usage "usage: 20 "manstrip.rom 20 "<graph.json> 20 "<m1,m2> 20 "<out.json> 20 "<out.tal> 0a
@@ -326,7 +327,7 @@
 			#0000 .c-m2 LDZ2 STA
 			.c-m2 LDZ2 .c-m2 STZ2
 			&call
-				.c-m1 LDZ2 ;m-buf #3100 ;ms-load JSR2
+				.c-m1 LDZ2 ;m-buf #3400 ;ms-load JSR2
 				( the load-fail: an empty manifest )
 				DUP2 #0000 EQU2 ?&mfail
 				POP2
@@ -461,6 +462,26 @@
   lets the hand-ordered arrays control the layout. c-i = the name
   index, m1/m2 = the walk cells. )
 @ms-includes ( -- )
+	( the zero-page pads first: the deps file's pad entries (the mp
+	  components' arrays lead with lib/fbp/mp-zp.tal — the pad declares
+	  zero-page cells before |0100, so it must lead the include list).
+	  One scan: the pad marker "-zp.tal" in the deps file → emit the pad
+	  line first; the dedup in ms-line-n keeps it single )
+	;p-deps ;d-buf #2000 ;ms-load JSR2
+	DUP2 #0000 EQU2 ?&pld
+	POP2
+	!&pads
+	&pld
+		POP2
+		;e-deps ;ms-fail JSR2
+	&pads
+		( the pad: find the first "mp-zp.tal" occurrence in the deps )
+		;d-buf ;ms-pad-scan JSR2
+		?&pemit
+		!&pdone
+		&pemit
+		;p-pad ;ms-line-s JSR2
+	&pdone
 	( the names )
 	#00 .c-i STZ
 	&names
@@ -536,6 +557,29 @@
 		;p-sbutil ;ms-line-s JSR2
 		;p-ip ;ms-line-s JSR2
 		JMP2r
+
+( -- f^ ; the deps file contains a zero-page pad? the "-zp.tal" marker )
+@ms-pad-scan ( -- f^ )
+	;d-buf .c-h1 STZ2
+	&scan
+		.c-h1 LDZ2 LDA #00 EQU ?&no
+		.c-h1 LDZ2 LDA #2d EQU ?&try
+		&adv
+			.c-h1 LDZ2 INC2 .c-h1 STZ2
+			!&scan
+		&try
+			.c-h1 LDZ2 ;ms-pad-lit #0007 ;ms-mem-eq JSR2 ?&yes
+			( the '-' not followed by the pad tail: advance one )
+			.c-h1 LDZ2 INC2 .c-h1 STZ2
+			!&scan
+		&yes
+		#01
+		JMP2r
+		&no
+		#00
+		JMP2r
+
+@ms-pad-lit "-zp.tal 00
 
 ( str* -- ; a NUL-terminated line: ms-line-n with the strlen )
 @ms-line-s ( str* -- )
@@ -829,7 +873,7 @@
 	&hdr
 		;p-tail #0002 ;ms-append JSR2
 		( the deps )
-		;p-deps ;d-buf #1800 ;ms-load JSR2
+		;p-deps ;d-buf #2000 ;ms-load JSR2
 		DUP2 #0000 EQU2 ?&ld
 		POP2
 		!&run2
@@ -853,8 +897,10 @@
 |9000 @o-buf $2800 ( the stripped manifest )
 |b800 @n-buf $0500 ( the used names: count + 32-byte entries )
 |bd00 @i-buf $0500 ( the include lines, \n-separated, NUL-terminated )
-|1000 @d-buf $1800 ( the deps file, NUL-terminated; past the ROM image )
-|2800 @m-buf $3100 ( the manifest, loaded one at a time; the JSON
-  manifest grows per component — grown one notch past the old $3000,
-  the cap dies with the .rec manifest migration )
-|5900 @a-buf $0100 ( the four arg slots, $40 each, NUL-terminated )
+|1000 @d-buf $2000 ( the deps file, NUL-terminated; past the ROM image —
+  grown past the old $1800: the deps file grows per component and the
+  cap dies with the .rec manifest migration )
+|3000 @m-buf $3400 ( the manifest, loaded one at a time; the JSON manifest grows per
+  component — grown past the old $3000 twice, the cap dies with the
+  .rec manifest migration )
+|6400 @a-buf $0100 ( the four arg slots, $40 each, NUL-terminated )

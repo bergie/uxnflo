@@ -1,0 +1,25 @@
+# apps/contacts/contacts-fbp.fbp — the .fbp-only contacts slice: the
+# same fixture scope walked, line-split, key/value split, collected
+# into MsgPack records per %rec marker, sorted by the Fn value read
+# back out of each record, and appended to index.tsv through the file
+# boundary. Every component is a library component — zero hand-written
+# Uxntal in the graph.
+'contacts/personal' -> rebuild Fswalk(uxnflo/fswalk)
+Fswalk path -> req File1(uxnflo/file1)
+File1 data -> listing Fswalk
+Fswalk tasks -> in Lines(uxnflo/lines)
+'%rec' -> eorec Lines
+Lines out -> in Keyval(uxnflo/keyval)
+Keyval key -> field Mapfield(uxnflo/mapfield)
+Keyval value -> in Mapfield
+'%rec' -> eorec Mapfield
+Mapfield out -> in Tee(uxnflo/tee)
+Tee out -> record Getstr(uxnflo/getstr)
+'Fn' -> key Getstr
+Getstr out -> left Concat(uxnflo/concat)
+Tee clone -> right Concat
+Concat out -> in Textsort(uxnflo/textsort)
+Textsort out -> in Fwrite(uxnflo/filewrite)
+'index.tsv' -> path Fwrite
+Fwrite out -> req File2(uxnflo/file2)
+File2 reply -> res Fwrite

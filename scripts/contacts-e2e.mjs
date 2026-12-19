@@ -111,16 +111,26 @@ let stripPath, incPath;
 	const emittedFiles = [];
 	const mainTal = path.join(root, 'tmp/contacts-e2e/main.tal');
 	const head = fs.readFileSync(path.join(root, 'apps/contacts/contacts-main.tal'), 'utf8');
-	const lines = [head.trimEnd()];
+	const lines = head.trimEnd().split("\n");
 	for (const l of ['~lib/fbp/str.tal', '~lib/fbp/filedev.tal']) {
 		if (fragPulls.has(l.slice(1))) continue;
 		lines.push(l);
 		emittedFiles.push(l.slice(1));
 	}
+	// the zero-page pads (the mp-zp) must precede the kernel: hoist them
+	// above the head's '~src/kernel.tal' line, dedup'd against it
+	const headLines = lines.slice();
+	const kernelIdx = headLines.indexOf('~src/kernel.tal');
+	const padLines = incLines.filter((l) => /-zp\.tal$/.test(l.trim().slice(1)));
+	if (kernelIdx >= 0 && padLines.length) {
+		lines.splice(kernelIdx, 0, ...padLines);
+		for (const l of padLines) emittedFiles.push(l.slice(1));
+	}
 	for (const l of incLines) {
 		if (l === '~src/kernel.tal') continue;
+		if (padLines.includes(l)) continue;
 		const f = l.slice(1);
-		if (emittedFiles.some((e) => pulls(e).includes(f))) continue;
+		if (emittedFiles.includes(f) || emittedFiles.some((e) => pulls(e).includes(f))) continue;
 		lines.push(l);
 		emittedFiles.push(f);
 	}

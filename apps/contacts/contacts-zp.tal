@@ -1,8 +1,8 @@
 ( SPDX-License-Identifier: EUPL-1.2 )
 ( apps/contacts/contacts-zp.tal — the contacts POC's zero-page cells,
   mp-zp's pattern: declarations reserve space, included at the top of
-  the ROM before any |0100 code. 0x74 is free — mp occupies 0x70..0x73,
-  the kernel's block ends at 0x6f. A decode/parse must complete within
+  the ROM before any |0100 code. 0x91 is free — the kernel's cells run 0x30..0x90
+  (the mp cells 0x70..0x73 only exist when the mp components are linked). A decode/parse must complete within
   one activation — the ZP ownership rule. )
 
-|0074 @rec/zj $1
+|0091 @rec/zj $1
