@@ -83,17 +83,22 @@
 		#003d ;pk-st JSR2
 		#003d ;pk-ld JSR2
 		.k-jt-ipdata LDZ2 JSR2
+		( [addr*, len^] — the ip rides the sb stash, never the stack:
+		  a byte-odd flow shifts every short op below it )
 		#00 SWP
 		( dst = sb + counter * 0x40 )
 		.k-jt-state LDZ2 JSR2 #02a2 ADD2 LDA
 		#00 SWP
 		#0040 MUL2
 		.k-jt-state LDZ2 JSR2 ADD2
+		( [addr*, dst*, len*] — k-memcpy's arg order )
 		SWP2
 		;k-memcpy JSR2
+		( returns [dst-end*, src-end*] — drop the src end and
+		  NUL-terminate the slot at dst-end: payloads carry no NUL,
+		  and s-len would otherwise read stale bytes from the
+		  previous contact )
 		POP2
-		( NUL-terminate the slot: payloads carry no NUL, and s-len
-		  would otherwise read stale bytes from the previous contact )
 		#0000 SWP2 STA2
 		( field counter++, capped at six — extras drop )
 		.k-jt-state LDZ2 JSR2 #02a2 ADD2 LDA
@@ -107,10 +112,6 @@
 		&ddone
 		#003d ;pk-ld JSR2
 		.k-jt-drop LDZ2 JSR2
-		( the packet payload address outlived the copy: the drop freed
-		  the slot, the pointer is dead — leaving it would leak two
-		  stack bytes per field )
-		POP2
 		!&loop
 	&close
 		POP ( the flag=2 ) .k-jt-drop LDZ2 JSR2

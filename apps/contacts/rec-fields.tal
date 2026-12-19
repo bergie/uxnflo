@@ -37,7 +37,10 @@
 	DUP2 ;s-len JSR2 ( len )
 	STH2r SWP2 ( src dst len )
 	;k-memcpy JSR2
-	POP2 POP2
+	POP2 ( the src-end; k-memcpy returns dst-end under src-end )
+	( NUL-terminate the slot: the slot keeps the previous value's
+	  tail bytes, and s-len/rec-drop-label would read into them )
+	#0000 SWP2 STA2
 	JMP2r
 
 ( -- ; drop the trailing label from the raddr slot: NUL-terminate at
@@ -107,6 +110,13 @@
 
 ( -- ; process the complete line in the buffer )
 @rec-line ( -- )
+	( NUL-terminate the line at its length first: the buffer keeps
+	  the previous line's bytes past the current one, and every
+	  s-len/s-eq/scan below would read into them )
+	#00
+	.k-jt-state LDZ2 JSR2 #0190 ADD2
+	.k-jt-state LDZ2 JSR2 #01f0 ADD2 LDA2
+	ADD2 STA
 	( the first line: the %rec: header — a mismatch condemns the file )
 	.k-jt-state LDZ2 JSR2 #01f7 ADD2 LDA ?&hdr
 	( already condemned: stop scanning )
@@ -177,7 +187,11 @@
 		.k-jt-state LDZ2 JSR2 #0080 ADD2
 		;s-len JSR2
 		ADD2
-		#00 SWP .k-i STZ
+		( the offset short's hi byte is always 00 (the line cap is
+		  94): NIP takes the low byte — a `#00 SWP` here would swap
+		  the pushed 00 under the offset and leave both bytes as
+		  working-stack junk, +2 per Route line )
+		NIP .k-i STZ
 		.k-jt-state LDZ2 JSR2 #0190 ADD2
 		.k-i LDZ #00 SWP ADD2 LDA
 		#20 EQU ?&rsp
