@@ -70,6 +70,7 @@ test:
 	node scripts/fbpc-check-goldens.mjs
 	node scripts/fbpc-check-rejects.mjs
 	node scripts/fbpc-e2e.mjs
+	node scripts/contacts-e2e.mjs
 	sh scripts/build-graph.sh apps/hello/hello.fbp
 	@out=`$(UXNCLI) build/hello.rom`; \
 	case "$$out" in *"Hello, World!"*) echo "graph smoke: OK";; *) echo "graph smoke: FAIL: $$out"; exit 1;; esac

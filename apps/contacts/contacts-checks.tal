@@ -53,19 +53,19 @@
 	.t-len LDZ2 .t-glen LDZ2 EQU2 ?&lenok
 	#00 .t-ok STZ
 	&lenok
-	( the bytes )
-	#00 .t-i STZ
+	( the bytes: the counter is a short — 618 exceeds a byte's wrap )
+	#0000 .t-cmp STZ2
 	&cmp
-		.t-i LDZ #00 SWP .t-glen LDZ2 LTH2 ?&cmpb
+		.t-cmp LDZ2 .t-glen LDZ2 LTH2 ?&cmpb
 		!&cmpd
 	&cmpb
-		;t-got .t-i LDZ2 ADD2 LDA
-		;t-cap0 .t-i LDZ2 ADD2 LDA
+		;t-got .t-cmp LDZ2 ADD2 LDA
+		;t-cap0 .t-cmp LDZ2 ADD2 LDA
 		EQU ?&cmpn
 		#00 .t-ok STZ
 		!&cmpd
 	&cmpn
-		.t-i LDZ INC .t-i STZ
+		.t-cmp LDZ2 INC2 .t-cmp STZ2
 		!&cmp
 	&cmpd
 	.t-ok LDZ ;m-gold tap-ok

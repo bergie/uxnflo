@@ -12,6 +12,7 @@
 @t-ok $1
 @t-len $2
 @t-glen $2
+@t-cmp $2
 
 ~apps/contacts/contacts-zp.tal
 ~src/kernel.tal
