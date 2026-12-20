@@ -47,6 +47,17 @@
 	#01 #03fa ;pk-st JSR2
 	#01 POP2r JMP2r
 
+( conn^ id^ -- ; like pk-recv-park-id but unwinding the calling
+  subroutine's frame as well. For recv parks entered from inside a
+  nested call the single POP2r returns to the caller's post-call
+  continuation, which then misreads the park code as a done^ value;
+  the double POP2r ends the activation at the sched, so the resume
+  id re-enters the entry from the top )
+@pk-recv-park-id-nested ( conn^ id^ -- )
+	#03fa ;pk-st JSR2 ( the id is on top )
+	#03f0 ;pk-st JSR2
+	#01 POP2r POP2r JMP2r
+
 ( conn^ -- ; blocked send: park the conn, resume id 2, park code 2 )
 @pk-send-park ( conn^ -- )
 	pk-park-send

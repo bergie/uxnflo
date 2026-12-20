@@ -50,7 +50,8 @@
 		POP ( the flag=2 )
 		!k-freeze
 	&chunks-park
-	#06 ;pk-recv-park-id JSR2
+			POP ( the flag=0: the conn follows )
+	#06 ;pk-recv-park-id-nested JSR2
 	&data
 		POP ( the kind )
 		DUP ( the ip saved for the drop; the park's POP2r discards the RST

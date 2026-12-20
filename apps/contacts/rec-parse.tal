@@ -22,9 +22,11 @@
   short-aligned. )
 
 ( -- done^ ; emit one field data IP from the site's slot: the slot is
-  (site-1) * 0x40 into the state block )
+  (site-1) * 0x40 into the state block — widened to a short first: a
+  byte MUL wraps (site 5's 4*0x40=0x100 wraps to 0x00 and re-uid's the
+  field, site 6's 5*0x40 wraps to 0x40 and re-fn's it) )
 @rec-emit-field ( site^ -- done^ )
-	#01 SUB #40 MUL #00 SWP
+	#01 SUB #00 SWP #0040 MUL2
 	.k-jt-state LDZ2 JSR2 ADD2
 	DUP2 ;s-len JSR2
 	NIP ( s-len yields a short; ip-data takes the low byte )

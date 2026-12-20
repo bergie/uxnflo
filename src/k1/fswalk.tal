@@ -74,7 +74,9 @@
 		POP ( the resume id )
 		!fswalk-entries/ropen-recv
 	&resume-fwd
-		POP ( the resume id )
+		( the unknown-id path already consumed the id with its final
+		  POP — this POP was masked by leaked park junk and underflows
+		  on a clean stack )
 		;fswalk-forward JSR2
 		DUP #03 EQU ?&apark
 		#00 EQU ?fswalk-entries/ab

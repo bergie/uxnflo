@@ -75,3 +75,57 @@
 		POP
 		#00 .k-jt-close LDZ2 JSR2
 		#00 JMP2r
+
+( -- ; File 1 boundary: serve requests until the REQ stream closes )
+@file1-svc ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&cont
+	&loop
+		#a0 ;file-svc-cycle JSR2
+		DUP #03 EQU ?&send-parked
+		DUP #02 EQU ?&parked
+		DUP #01 EQU ?&closed
+		POP ( 0 = served )
+		!&loop
+	&parked
+		DUP #03 EQU ?&send-parked
+		POP
+		#01 JMP2r ( the recv park: the conn already at sb+0x3f0, resume id 1 )
+	&send-parked
+		POP
+		#02 JMP2r ( the send park: the conn already at sb+0x3f0, resume id 2 )
+	&closed
+		POP
+		( the REQ stream closed: end the reply stream too — otherwise
+		  the downstream drain parks on an open conn forever )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&cont
+		!&loop
+
+( -- ; File 2 boundary: serve requests until the REQ stream closes )
+@file2-svc ( -- )
+	;pk-send-resume JSR2
+	#03fb ;pk-ld JSR2 ?&cont
+	&loop
+		#b0 ;file-svc-cycle JSR2
+		DUP #03 EQU ?&send-parked
+		DUP #02 EQU ?&parked
+		DUP #01 EQU ?&closed
+		POP ( 0 = served )
+		!&loop
+	&parked
+		DUP #03 EQU ?&send-parked
+		POP
+		#01 JMP2r ( the recv park: the conn already at sb+0x3f0, resume id 1 )
+	&send-parked
+		POP
+		#02 JMP2r ( the send park: the conn already at sb+0x3f0, resume id 2 )
+	&closed
+		POP
+		( the REQ stream closed: end the reply stream too — otherwise
+		  the downstream drain parks on an open conn forever )
+		#00 .k-jt-close LDZ2 JSR2
+		#00 JMP2r
+	&cont
+		!&loop

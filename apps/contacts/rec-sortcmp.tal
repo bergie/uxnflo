@@ -167,16 +167,15 @@
 	DUP2 LDA2 .k-s1 STZ2 ( the len )
 	INC2 INC2 .k-s2 STZ2 ( data )
 	( bend = data + len )
-	.k-s2 LDZ2 .k-s1 LDZ2 ADD2 .k-s2 STZ2
-	( f0: s0 = data @set+0, e0 = scan @set+2 )
-	.k-s1 LDZ2 .k-s3 LDZ2 STA2
-	.k-s1 LDZ2 .k-s2 LDZ2 ;recsort-scan JSR2
+	( f0: s0 = data @set+0, e0 = scan(data, data+len) @set+2 )
+	.k-s2 LDZ2 .k-s3 LDZ2 STA2
+	.k-s2 LDZ2 .k-s2 LDZ2 .k-s1 LDZ2 ADD2 ;recsort-scan JSR2
 	.k-s3 LDZ2 #0002 ADD2 STA2
-	( f1: s1 = e0+1 @set+4, e1 = scan @set+6 )
+	( f1: s1 = e0+1 @set+4, e1 = scan(e0+1, data+len) @set+6 )
 	.k-s3 LDZ2 #0002 ADD2 LDA2 INC2
 	.k-s3 LDZ2 #0004 ADD2 STA2
 	.k-s3 LDZ2 #0004 ADD2 LDA2
-	.k-s2 LDZ2 ;recsort-scan JSR2
+	.k-s2 LDZ2 .k-s1 LDZ2 ADD2 ;recsort-scan JSR2
 	.k-s3 LDZ2 #0006 ADD2 STA2
 	JMP2r
 
@@ -188,6 +187,7 @@
 	( A: idx[j-1] )
 	.rec/zj LDZ #01 SUB #00 SWP
 	.k-jt-state LDZ2 JSR2 #0370 ADD2 ADD2 LDA
+	#00 SWP
 	;recsort-row JSR2
 	DUP2 .k-jt-state LDZ2 JSR2 #037c ADD2 STA2
 	.k-jt-state LDZ2 JSR2 #035c ADD2
@@ -195,6 +195,7 @@
 	( B: idx[j] )
 	.rec/zj LDZ #00 SWP
 	.k-jt-state LDZ2 JSR2 #0370 ADD2 ADD2 LDA
+	#00 SWP
 	;recsort-row JSR2
 	DUP2 .k-jt-state LDZ2 JSR2 #037e ADD2 STA2
 	.k-jt-state LDZ2 JSR2 #0364 ADD2
@@ -240,15 +241,14 @@
 		.k-jt-state LDZ2 JSR2 #0368 ADD2 LDA2
 		.k-i LDZ #00 SWP ADD2 LDA
 		;recsort-fold JSR2
-		( ca vs cb )
+		( ca vs cb: the LTH consumes both — no POP after the branch.
+		  cb < ca means A's byte is the greater: A > B )
 		DUP .rec/zj LDZ EQU ?&eqb
-		.rec/zj LDZ LTH ?&lt0
-		POP
-		#01
-		JMP2r
-	&lt0
-		POP
+		.rec/zj LDZ LTH ?&gt1
 		#00
+		JMP2r
+	&gt1
+		#01
 		JMP2r
 	&eqb
 		POP
@@ -293,13 +293,11 @@
 		.k-jt-state LDZ2 JSR2 #0364 ADD2 LDA2
 		.k-i LDZ #00 SWP ADD2 LDA
 		DUP .rec/zj LDZ EQU ?&eqb
-		.rec/zj LDZ LTH ?&lt0
-		POP
-		#01
-		JMP2r
-	&lt0
-		POP
+		.rec/zj LDZ LTH ?&gt1
 		#00
+		JMP2r
+	&gt1
+		#01
 		JMP2r
 	&eqb
 		POP
