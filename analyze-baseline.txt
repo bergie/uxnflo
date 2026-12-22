@@ -3,31 +3,47 @@
 # deliberately absent; findings whose key starts with a listed line are
 # suppressed. Burn entries down as the findings are fixed.
 #
-# Triaged intentional:
+# Triaged intentional (the tool's blind spots — see the notes, do not
+# silently re-triage):
 # - INDIRECT_CALL: the FBP dispatch tables (b-e-*, scan-e-*, e-*, p-*,
 #   d-e-*, w-e-*) and the kernel's park/resume dispatch (k-post, k-reset,
-#   k-scanloop, ms-fail) are by-design indirection.
-# - EXIT_DIVERGENCE on the k1 park/resume helpers (pk-*-park, pk-send-resume):
-#   the resume parks leave through a JMP2r to a restored context; the
-#   inference cannot pair the park exit with its resume entry.
+#   k-sched, k-scanloop, ms-fail, fl-fail) are by-design indirection.
+# - k1/sb-util pk-* parks: the park helpers END the activation — POP2r
+#   drops the component's return frame and JMP2r returns to the scheduler
+#   with the park code. The caller-visible contract is net 0 (the park
+#   paths never return); the inference counts the park-code byte as a
+#   pushed value, so the annotations read one off. No annotation can
+#   express this; needs an upstream convention for activation-ending
+#   helpers.
+# - fail-exit idiom (comp-build's build-fail, comp-scan's scan-err,
+#   manstrip's ms-fail, flatten's fl-fail): these end in !k-freeze and
+#   never return, but the inference applies their net and continues —
+#   every caller that merges a fail path with a clean path reports
+#   EXIT_DIVERGENCE/PATH_DIVERGENCE, and the min-clamp poisons callee
+#   nets downstream (comp-scan's negative depths). Needs upstream
+#   halting-exit detection.
+# - DUP/EQU dispatch on an internally-loaded byte (graphc scan-phase,
+#   graphc scan-lex, fbpc scan-lex, scan-word-body): the branch targets
+#   POP a byte the routine loaded itself (pk-ld/LDA), so the caller sees
+#   +1 while the inference nets 0. Structural: the dispatch idiom always
+#   leaves the dispatched byte at the targets.
+# - SIGNATURE_MISMATCH on multi-exit routines: the inferred net is the
+#   LAST exit processed in worklist order, not an aggregate — a stable
+#   mismatch requires all exits to agree. Combined with the fail-exit
+#   blind spot these reports are unstable; triage via --trace first-visits.
 #
-# Needs per-routine triage:
-# - SIGNATURE_MISMATCH on the compiler pipelines (comp-*, manstrip-lib,
-#   flatten-lib/expand/emit): mostly declared-signature drift — routines
-#   return values the annotations predate (e.g. build-upsert returns the
-#   interned name). Fix the annotations, then drop the entries.
-# - EXIT_DIVERGENCE / PATH_DIVERGENCE elsewhere: fail-exits leave through
-#   System/state; the inference cannot see non-returning exits. Verify per
-#   routine before accepting permanently.
+# Fixed in the 2026-12-18 round (do not re-add): build-render's phase-
+# byte leak at the DUP/EQU dispatch (the leak grew one byte per rendered
+# record), graphc scan-push-num's SFT2/AND2-vs-STA byte leak per number
+# token, graphc scan-phase's POP POP underflow on an out-of-range phase,
+# ms-note-used's stray POP2 underflow after the eq flag JCI, and the
+# MISSING_METADATA_HEADER pair (manstrip, flatten now register @meta).
 #
 # Known gaps to fix at the source (entries here only until fixed):
-# - MISSING_METADATA_HEADER: apps/flatten.tal and apps/manstrip.tal lack
-#   the ';meta #06 DEO2' registration.
 # - MODULE_TOO_LARGE: app component modules exceed the 200-line cap of
 #   app.md §8; the repo gate (make lint) only enforces src/ and lib/.
 apps/fbpc/comp-build.tal: EXIT_DIVERGENCE: @build-close:
 apps/fbpc/comp-build.tal: EXIT_DIVERGENCE: @build-open:
-apps/fbpc/comp-build.tal: EXIT_DIVERGENCE: @build-render:
 apps/fbpc/comp-build.tal: EXIT_DIVERGENCE: @build-stream:
 apps/fbpc/comp-build.tal: EXIT_DIVERGENCE: @build-tok-interned:
 apps/fbpc/comp-build.tal: EXIT_DIVERGENCE: @build-token:
@@ -56,17 +72,13 @@ apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-derive-src+106:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-elem-token+163:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-exp-one+78:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-open+227:
-apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-render+0:
+apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-render+1211:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-stream+12:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-tok-interned+31:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-tok-num+85:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-token+46:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @build-validate+150:
 apps/fbpc/comp-build.tal: PATH_DIVERGENCE: @comp-build+77:
-apps/fbpc/comp-build.tal: SIGNATURE_MISMATCH: @build-close:
-apps/fbpc/comp-build.tal: SIGNATURE_MISMATCH: @build-export:
-apps/fbpc/comp-build.tal: SIGNATURE_MISMATCH: @build-render:
-apps/fbpc/comp-build.tal: SIGNATURE_MISMATCH: @build-upsert:
 apps/fbpc/comp-drive.tal: EXIT_DIVERGENCE: @comp-drive:
 apps/fbpc/comp-drive.tal: INDIRECT_CALL: @d-e-form:
 apps/fbpc/comp-drive.tal: MODULE_TOO_LARGE: file
@@ -184,10 +196,8 @@ apps/flatten-lib.tal: SIGNATURE_MISMATCH: @fl-parse-sub:
 apps/flatten-lib.tal: SIGNATURE_MISMATCH: @fl-scan-man:
 apps/flatten.tal: EXIT_DIVERGENCE: @on-console:
 apps/flatten.tal: MISSING_METADATA_HEADER: first
-apps/flatten.tal: MISSING_METADATA_HEADER: no
-apps/flatten.tal: PATH_DIVERGENCE: @main+25:
+apps/flatten.tal: PATH_DIVERGENCE: @main+31:
 apps/flatten.tal: PATH_DIVERGENCE: @on-console+62:
-apps/flatten.tal: SIGNATURE_MISMATCH: @main:
 apps/graphc/comp-build.tal: EXIT_DIVERGENCE: @build-close:
 apps/graphc/comp-build.tal: EXIT_DIVERGENCE: @build-data-blob:
 apps/graphc/comp-build.tal: EXIT_DIVERGENCE: @build-nibval:
@@ -270,7 +280,6 @@ apps/graphc/comp-scan.tal: PATH_DIVERGENCE: @scan-load+58:
 apps/graphc/comp-scan.tal: PATH_DIVERGENCE: @scan-str+33:
 apps/graphc/comp-scan.tal: SIGNATURE_MISMATCH: @scan-lex:
 apps/graphc/comp-scan.tal: SIGNATURE_MISMATCH: @scan-phase:
-apps/graphc/comp-scan.tal: SIGNATURE_MISMATCH: @scan-push-num:
 apps/graphc/comp-write.tal: EXIT_DIVERGENCE: @comp-write:
 apps/graphc/comp-write.tal: INDIRECT_CALL: @w-e-form:
 apps/graphc/comp-write.tal: MODULE_TOO_LARGE: file
@@ -325,10 +334,8 @@ apps/manstrip.tal: EXIT_DIVERGENCE: @on-console:
 apps/manstrip.tal: INDIRECT_CALL: @ms-fail-name:
 apps/manstrip.tal: INDIRECT_CALL: @ms-fail:
 apps/manstrip.tal: MISSING_METADATA_HEADER: first
-apps/manstrip.tal: MISSING_METADATA_HEADER: no
-apps/manstrip.tal: PATH_DIVERGENCE: @main+25:
+apps/manstrip.tal: PATH_DIVERGENCE: @main+31:
 apps/manstrip.tal: PATH_DIVERGENCE: @on-console+52:
-apps/manstrip.tal: SIGNATURE_MISMATCH: @main:
 apps/manstrip.tal: SIGNATURE_MISMATCH: @on-console:
 src/k-abi.tal: EXIT_DIVERGENCE: @k-recv-try:
 src/k-abi.tal: EXIT_DIVERGENCE: @k-send-try:
