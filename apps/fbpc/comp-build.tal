@@ -371,9 +371,11 @@
 	;b-c-prnd ;b-lit JSR2
 	JMP2r
 
-( kind^ -- ; the export directive's tokens: the first interned
-  word = node.port (the dot splits it), the second = the alias )
-@build-export ( kind^ -- )
+( off* kind^ -- ; the export directive's tokens: the first interned
+  word = node.port (the dot splits it), the second = the alias. The
+  interned offset arrives beneath the kind — the export stage records
+  it )
+@build-export ( off* kind^ -- )
 	.c-s3 STZ
 	;build-sb JSR2 #007f ADD2 LDA
 	#00 EQU ?&bexp-v
@@ -494,8 +496,9 @@
 	&bad2
 		;b-e-form ;build-fail JSR2
 
-( payload^ -- ; close brackets )
-@build-close ( payload^ -- )
+( payload^ -- flag^ ; close brackets. Returns the emit-pending
+  flag: the caller renders and streams when it is 1 )
+@build-close ( payload^ -- flag^ )
 	.c-s3 STZ
 	.c-s3 LDZ #04 EQU ?&file
 	;build-sb JSR2 #0004 ADD2 LDA
@@ -1016,8 +1019,9 @@
 		( the return: the old top )
 		JMP2r
 
-( name* comp* -- ; declare or update a process )
-@build-upsert ( name* comp* -- )
+( name* comp* -- id* ; declare or update a process: the
+  interned name doubles as the node id, also on the update path )
+@build-upsert ( name* comp* -- id* )
 	.b-off2 STZ2
 	.b-off STZ2
 	.b-off LDZ2
@@ -1415,7 +1419,11 @@
 		;b-c-end ;b-lit JSR2
 		#01
 		JMP2r
+	( the dispatch's DUP/EQU leaves the phase byte on the stack at
+	  every branch: each target consumes it before its own work —
+	  the fall-through POP above does the same for phase 8 )
 	&nodes-h
+		POP ( the phase byte )
 		( the segment boundary: yield before this step )
 		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&nodes-h1
 		#00
@@ -1433,6 +1441,7 @@
 		#03 ;build-sb JSR2 #003c ADD2 STA
 		!&dispatch
 	&nodes
+		POP ( the phase byte )
 	&nloop
 		;build-sb JSR2 #0036 ADD2 LDA #00 SWP ( idx* )
 		;build-sb JSR2 #001a ADD2 LDA2 ( n* )
@@ -1470,6 +1479,7 @@
 		!&dispatch
 	( the edges section )
 	&edges-h
+		POP ( the phase byte )
 		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&edges-h1
 		#00
 		JMP2r
@@ -1483,6 +1493,7 @@
 		#05 ;build-sb JSR2 #003c ADD2 STA
 		!&dispatch
 	&edges
+		POP ( the phase byte )
 	&eloop
 		;build-sb JSR2 #0037 ADD2 LDA #00 SWP ( idx* )
 		;build-sb JSR2 #001c ADD2 LDA2 ( n* )
@@ -1536,6 +1547,7 @@
 		!&dispatch
 	( the inits section )
 	&inits-h
+		POP ( the phase byte )
 		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&inits-h1
 		#00
 		JMP2r
@@ -1549,6 +1561,7 @@
 		#07 ;build-sb JSR2 #003c ADD2 STA
 		!&dispatch
 	&inits
+		POP ( the phase byte )
 	&iloop
 		;build-sb JSR2 #0039 ADD2 LDA #00 SWP ( idx* )
 		;build-sb JSR2 #001e ADD2 LDA2 ( n* )
@@ -1600,6 +1613,7 @@
 	  park-resumes: a mid-pass yield re-enters the loop at its own
 	  sb index, never before its header )
 	&exps
+		POP ( the phase byte )
 		;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&exps1
 		#00
 		JMP2r
@@ -1647,6 +1661,7 @@
 			#00 ;build-sb JSR2 #005d ADD2 STA
 			#02 ;build-sb JSR2 #003f ADD2 STA
 		&exp-out
+			( the sub-phase check consumed the byte: no POP needed )
 		&exp-o
 			( the segment boundary: yield before this record )
 			;build-sb JSR2 #0040 ADD2 LDA2 #1800 LTH2 ?&exp-o1
@@ -1676,6 +1691,7 @@
 			;b-c-obr ;b-lit JSR2
 			#0a ;b-put JSR2
 		&exp-done
+			( the count check consumed the byte: no POP needed )
 			#08 ;build-sb JSR2 #003c ADD2 STA
 			!&dispatch
 

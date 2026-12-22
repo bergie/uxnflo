@@ -183,7 +183,8 @@
 				.c-h3 LDZ2 INC2 .c-h3 STZ2
 				!&d
 			&dup
-				POP2
+				( the flag was consumed by the JCI: the stack is empty —
+				  the old POP2 underflowed here, reading below the base )
 				.c-h3 LDZ2
 				JMP2r
 		&new

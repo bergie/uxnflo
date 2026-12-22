@@ -135,7 +135,9 @@
 	DUP #0b EQU ?&pb
 	DUP #0c EQU ?&pc
 	DUP #0d EQU ?&pd
-	POP POP
+	( the fall-through discards the loaded phase byte — the old
+	  POP POP underflowed on any out-of-range phase )
+	POP
 	#00
 	JMP2r
 
@@ -296,10 +298,12 @@
 	  second cell (0x5d) is d-top's high byte — the ring:4 metadata
 	  number set the data-pool cursor to 0x0400 and the IIP payload
 	  appended into the output buffer )
-	.c-s1 LDZ2 #08 SFT2
+	( SFT2/AND2 leave a short; STA consumes 3 — the NIP drops the
+	  shifted-out high byte so no byte leaks per token )
+	.c-s1 LDZ2 #08 SFT2 NIP
 	;scan-sb JSR2 #0046 ADD2
 	STA
-	.c-s1 LDZ2 #00ff AND2
+	.c-s1 LDZ2 #00ff AND2 NIP
 	;scan-sb JSR2 #0047 ADD2
 	STA
 	;scan-sb JSR2 #0046 ADD2 #02 #01 #02 ;scan-emit JSR2
