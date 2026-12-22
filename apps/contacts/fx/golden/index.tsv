@@ -1,0 +1,7 @@
+uid	fn	primary_handle	rns_hash	categories
+a1a1a1a1-1111-4e8b-9d21-0c8e5a112233	alice cooper	xmpp:alice@example.org		
+b2b2b2b2-2222-4e8b-9d21-0c8e5a112233	Bob Brown			
+c3c3c3c3-3333-4e8b-9d21-0c8e5a112233	Chloé Dupont	lxmf:8c4f9c2b1e0d7a6c5b4a3f2e1d0c9b8a		sailing
+d4d4d4d4-4444-4e8b-9d21-0c8e5a112233	dana Test	meshtastic:!9e8d7c6b	3b7a1c9d0e2f4a6b8c0d2e4f6a8b0c2d	
+e5e5e5e5-5555-4e8b-9d21-0c8e5a112233	Eve Email	email:eve@example.net	4b7a1c9d0e2f4a6b8c0d2e4f6a8b0c2d	sailing,friends
+7f3b9c12-4a10-4e8b-9d21-0c8e5a112233	Mark Qvist	lxmf:8a4f9c2b1e0d7a6c5b4a3f2e1d0c9b8a	3b7a1c9d0e2f4a6b8c0d2e4f6a8b0c2d	reticulum,dev

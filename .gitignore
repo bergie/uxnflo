@@ -8,3 +8,6 @@ node_modules/
 graphs/*.tal
 apps/fbpc/tasks/
 index.tsv
+# the contacts POC's committed golden fixture ships under the run-output
+# ignore — unignore it so CI has its byte-exact compare target
+!apps/contacts/fx/golden/index.tsv
