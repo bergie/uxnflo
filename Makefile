@@ -116,6 +116,35 @@ lint:
 		fi; \
 	done; exit $$rc
 
+# Dev-time static analysis (advisory, not on the build path): the pi-uxn
+# linters over the ~include tree — source rules plus whole-program stack
+# inference over the assembled bytes — one entry per shipped ROM family.
+# Needs Node and a pi-uxn install; skips silently when either is absent,
+# so the zero-install build path never sees it. Accepted findings live in
+# analyze-baseline.txt (see its header for the triage notes).
+#
+# The ./$path entry form dodges a lint.mjs argument-parser bug: it treats
+# every token starting with "app" or "lib" as the mode argument, which
+# drops any "apps/..." entry path (flagged for pi-uxn upstream).
+PIUXN ?= $(HOME)/.pi/agent/npm/node_modules/@meri-imperiumi/pi-uxn
+
+ANALYZE_ENTRIES := src/kernel.tal:lib \
+	apps/fbpc/main.tal:app \
+	apps/graphc/main.tal:app \
+	apps/contacts/contacts-main.tal:app \
+	apps/manstrip.tal:app \
+	apps/flatten.tal:app
+
+analyze:
+	@if ! command -v node >/dev/null 2>&1 || [ ! -f "$(PIUXN)/scripts/lint.mjs" ]; then \
+		echo "analyze: skipped (node or pi-uxn not found; set PIUXN)"; \
+	else \
+		for e in $(ANALYZE_ENTRIES); do \
+			f=$${e%%:*}; m=$${e##*:}; \
+			node $(PIUXN)/scripts/lint.mjs ./"$$f" "$$m" --baseline analyze-baseline.txt; \
+		done; \
+	fi
+
 # Vendoring audit (utility.md §6.6): sha256 over each vendored copy and
 # local upstream source against vendor/vendor.json.
 vendor:
@@ -124,4 +153,4 @@ vendor:
 clean:
 	rm -rf build toolchain
 
-.PHONY: all probe-include check test graph lint vendor clean
+.PHONY: all probe-include check test graph lint analyze vendor clean
