@@ -47,6 +47,7 @@
 ( -- ; the boot: arm the console vector, then halt — the args pump
   back in through the vector and the last one runs the flatten )
 @main ( -- )
+	;meta #06 DEO2 ( register the metadata header )
 	;a-buf .c-p STZ2
 	;on-console #10 DEO2
 	( no args: print the usage and exit 1 )
@@ -141,3 +142,9 @@
 ~apps/flatten-lib.tal
 ~apps/flatten-expand.tal
 ~apps/flatten-emit.tal
+
+@meta 00
+	"flatten 0a "uxnflo(90K) 20 "subgraph 20 "flattener 0a "By 20 "the 20 "uxnflo 20 "project 0a "8 20 "Dec 20 "2026 00
+	02
+	56 0050  ( Varvara 80K )
+	57 005a  ( Volvelle platform 90K )
